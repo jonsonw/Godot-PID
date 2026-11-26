@@ -4,20 +4,27 @@ extends Control
 #
 # The canvas RED-PEN MARK overlay (W15 patch / ADR-49 D3). ONE Control per canvas, attached
 # as a child of GPCanvas2D: it draws every mark of the active sheet (converted from world
-# coordinates per frame, so zoom / pan never desyncs) and, in EDIT MODE, consumes the mouse
-# to raise new marks. Rendering is open to EVERYONE (a designer must see the reviewer's pen);
-# EDIT MODE (drawing / clearing) is reviewer-only, enforced here via GP_CAP_REVIEW_ANNOTATE.
+# coordinates per frame, so zoom / pan never desyncs) and, in EDIT MODE, consumes the mouse.
+# 2026-11-26 second ruling: marks are EDITABLE OBJECTS — click selects, drag moves, endpoint
+# handles reshape, double-click edits text IN PLACE (LineEdit overlay, no popup window),
+# every mutation goes through the dedicated mark stack (GPReviewCoordinator ops) and is
+# undoable. Rendering is open to EVERYONE; EDIT MODE is reviewer-only via
+# GP_CAP_REVIEW_ANNOTATE. Interaction model / 交互模型:
+#   press on empty space  = draw a new stroke (armed tool);
+#   press on a mark       = edit intent — click selects, drag moves the whole mark,
+#                           a handle drag reshapes (line / arrow / text);
+#   double-click on text  = in-place text edit (any tool); text tool clicks text directly.
 # 画布**红笔标注** overlay（W15 补丁 / ADR-49 D3）。每张画布一个 Control，挂为 GPCanvas2D
-# 的子节点：逐帧把活动图纸的全部标注从世界坐标换算绘制（缩放平移永不脱靶）；**编辑模式**
-# 下消费鼠标提出新标注。**渲染对所有人开放**（设计者必须看到校审者的红笔）；编辑模式
-#（画 / 清除）仅校审者 —— 经 GP_CAP_REVIEW_ANNOTATE 在此执法。
+# 的子节点：逐帧绘制活动图纸的全部标注（世界坐标换算，缩放平移不脱靶），**编辑模式**下消费
+# 鼠标。2026-11-26 二次拍板：标注升级为**可编辑对象** —— 点选、拖移、端点手柄改形、双击
+# **就地**改字（LineEdit 覆盖层，不再弹窗）；一切变更走**专属标注命令栈**（协调器 op），
+# 可撤销。渲染对所有人开放；编辑模式仅校审者（GP_CAP_REVIEW_ANNOTATE 执法）。
 #
-# Layering / 分层纪律: this is a UI-ONLY consumer of the core model (GPReviewMark) and the
-# session state (GPReviewCoordinator); the io layer never sees this file. No lambda captures
-# (R7: member Callables only); anchors via set_anchors_and_offsets_preset (R8).
-# 本文件是 core 模型（GPReviewMark）与会话状态（GPReviewCoordinator）的 **纯 UI** 消费方；
-# io 层永不见此文件。无 lambda 捕获（R7：只用成员 Callable）；锚点走
-# set_anchors_and_offsets_preset（R8）。
+# Layering / 分层纪律: UI-ONLY consumer of GPReviewMark + GPReviewCoordinator; the pure
+# edit geometry lives in GPMarkEdit; no lambda captures (R7); anchors via
+# set_anchors_and_offsets_preset (R8).
+# 本文件是 GPReviewMark 与 GPReviewCoordinator 的**纯 UI** 消费方；纯编辑几何住 GPMarkEdit；
+# 无 lambda 捕获（R7）；锚点走 set_anchors_and_offsets_preset（R8）。
 #
 # Coding rule: every variable declares its type explicitly.
 # 编码规范：所有变量均显式声明类型。
@@ -26,30 +33,39 @@ extends Control
 # 红笔的统一外观 —— 在此决定，永不入档。
 const GP_PEN_COLOR: Color = Color(0.85, 0.1, 0.1, 0.9)
 const GP_PEN_WIDTH: float = 2.5
+# Selection highlight. / 选中高亮。
+const GP_SEL_COLOR: Color = Color(0.95, 0.75, 0.1, 0.95)
 
 # The host canvas (world<->screen conversion + gpSheet). / 宿主画布（世界↔屏幕换算 + gpSheet）。
 var gpCanvas: GPCanvas2D = null
 
-# Edit mode: false = render-only (mouse passes through), true = drawing tools armed.
-# 编辑模式：false = 只渲染（鼠标穿透），true = 绘图工具就绪。
+# Edit mode: false = render-only (mouse passes through), true = tools armed.
+# 编辑模式：false = 只渲染（鼠标穿透），true = 工具就绪。
 var gpEditMode: bool = false
 
-# The armed tool kind. Tool SELECTION moved to the review toolbox (2026-11-26 user
-# ruling: tools live in the left panel, no second click); the canvas-top toolbar is gone.
-# 当前选中的笔型。笔型**选择**已移入校审工具箱（2026-11-26 用户拍板：工具住左侧面板，
-# 不再二次点击）；画布顶部浮条已移除。
+# The armed tool kind. Tool SELECTION lives in the review toolbox.
+# 当前选中的笔型。笔型**选择**住在校审工具箱。
 var gpTool: String = "freehand"
 
-# Draft points of the stroke in progress (world coords). / 进行中笔迹的草稿点（世界系）。
-var _gpDraft: Array = []
+# The selected mark id (validated against the sheet on every use).
+# 选中标注的 id（每次使用都对照图纸校验）。
+var gpSelectedId: String = ""
 
-# Draft start point for line / arrow. / 直线 / 箭头的草稿起点。
-var _gpDraftStart: Vector2 = Vector2.ZERO
+# Drag state: "" = idle, "draw" = new stroke, "point" = endpoint drag, "move" = whole move.
+# 拖拽状态："" = 空闲，"draw" = 新笔，"point" = 端点拖拽，"move" = 整体拖移。
+var _gpDragKind: String = ""
+var _gpDragHandle: int = -1
+# Working point list (WORLD Vector2) during a drag. / 拖拽期间的工作点列（世界系 Vector2）。
+var _gpWorkPts: Array = []
+# Original world pts + press point for the move diff. / move 的原始世界点列与按下点。
+var _gpMoveOrig: Array = []
+var _gpMoveFrom: Vector2 = Vector2.ZERO
 
-# The text-input window (built lazily, ADR-48 discipline). / 文字输入窗（惰性构建，ADR-48 纪律）。
-var _gpTextWin: Window = null
-var _gpTextEdit: LineEdit = null
-var _gpTextPt: Vector2 = Vector2.ZERO
+# The in-place text editor (a LineEdit overlay — NO popup window, 2026-11-26 ruling).
+# 就地文字编辑器（LineEdit 覆盖层 —— **不弹窗**，2026-11-26 拍板）。
+var _gpTextEd: LineEdit = null
+var _gpTextEdId: String = ""
+var _gpTextEdPt: Vector2 = Vector2.ZERO
 
 
 # Attach (idempotently) a mark layer to a canvas. Returns the layer, or null with no canvas.
@@ -90,7 +106,9 @@ func gpSetEditMode(gpOn: bool) -> void:
 	else:
 		gpEditMode = false
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_gpDraft = []
+		gpSelectedId = ""
+		_gpDropDrag()
+		_gpCloseTextEd()
 	queue_redraw()
 
 
@@ -101,6 +119,17 @@ func gpSheetId() -> String:
 	return gpCanvas.gpSheet.gpId
 
 
+# Delete the selected mark (undoable); true when something was deleted.
+# 删除选中的标注（可撤销）；有删除返回 true。
+func gpDeleteSelected() -> bool:
+	var gpSel: Dictionary = _gpSelectedMark()
+	if gpSel.is_empty():
+		return false
+	var gpOk: bool = GPReviewCoordinator.gpDeleteMark(gpSelectedId)
+	gpSelectedId = ""
+	return gpOk
+
+
 func _gui_input(gpEvent: InputEvent) -> void:
 	if not gpEditMode:
 		return
@@ -109,57 +138,106 @@ func _gui_input(gpEvent: InputEvent) -> void:
 		if gpMb.button_index != MOUSE_BUTTON_LEFT:
 			return
 		if gpMb.pressed:
-			_gpOnPress(gpMb.position)
+			_gpOnPress(gpMb.position, gpMb.double_click)
 		else:
 			_gpOnRelease(gpMb.position)
 		accept_event()
 	elif gpEvent is InputEventMouseMotion:
 		var gpMm: InputEventMouseMotion = gpEvent as InputEventMouseMotion
-		if not _gpDraft.is_empty():
-			if gpTool == GPReviewMark.GP_KIND_FREEHAND:
-				_gpDraft.append(_gpWorld(gpMm.position))
-			elif gpTool == GPReviewMark.GP_KIND_LINE \
-					or gpTool == GPReviewMark.GP_KIND_ARROW:
-				# Live preview: keep updating the second draft point while dragging.
-				# 实时预览：拖动过程中持续更新第二个草稿点。
-				_gpDraft = [_gpDraftStart, _gpWorld(gpMm.position)]
-		accept_event()
+		_gpOnMotion(gpMm.position)
 
 
-func _gpOnPress(gpLocal: Vector2) -> void:
-	match gpTool:
-		GPReviewMark.GP_KIND_TEXT:
-			_gpOpenTextWin(gpLocal)
-		GPReviewMark.GP_KIND_LINE, GPReviewMark.GP_KIND_ARROW:
-			_gpDraftStart = _gpWorld(gpLocal)
-			_gpDraft = [_gpWorld(gpLocal)]
-		_:
-			_gpDraft = [_gpWorld(gpLocal)]
+func _gpOnPress(gpLocal: Vector2, gpDouble: bool) -> void:
+	var gpWorld: Vector2 = _gpWorld(gpLocal)
+	var gpHitId: String = GPMarkEdit.gpHitMark(
+		GPReviewCoordinator.gpCommentsMarkups(), gpSheetId(), gpCanvas, gpLocal)
+	# The text tool edits text marks directly and creates on empty space.
+	# 文字工具：点中文字标就地编辑，点空白就地新建。
+	if gpTool == GPReviewMark.GP_KIND_TEXT:
+		var gpTextHit: Dictionary = _gpMarkById(gpHitId)
+		if not gpTextHit.is_empty() \
+				and str(gpTextHit.get("kind", "")) == GPReviewMark.GP_KIND_TEXT:
+			_gpOpenTextEd(gpTextHit)
+		else:
+			_gpOpenTextEd({}, gpWorld)
+		return
+	# Any tool: double-click on a text mark = in-place edit.
+	# 任意工具：双击文字标 = 就地编辑。
+	var gpHit: Dictionary = _gpMarkById(gpHitId)
+	if gpDouble and not gpHit.is_empty() \
+			and str(gpHit.get("kind", "")) == GPReviewMark.GP_KIND_TEXT:
+		_gpOpenTextEd(gpHit)
+		return
+	# Endpoint handles of the selected mark take precedence (reshape).
+	# 已选中笔迹的端点手柄优先（改形）。
+	var gpSel: Dictionary = _gpSelectedMark()
+	if not gpSel.is_empty():
+		var gpHi: int = GPMarkEdit.gpHandleAt(GPMarkEdit.gpHandles(gpSel, gpCanvas), gpLocal)
+		if gpHi >= 0:
+			_gpDragKind = "point"
+			_gpDragHandle = gpHi
+			_gpMoveOrig = _gpWorldPtsOf(gpSel)
+			_gpWorkPts = _gpMoveOrig.duplicate()
+			return
+	if not gpHit.is_empty():
+		# Body hit: select + whole-move drag. / 点中笔迹：选中并整体拖移。
+		gpSelectedId = str(gpHit.get("id", ""))
+		_gpDragKind = "move"
+		_gpMoveFrom = gpWorld
+		_gpMoveOrig = _gpWorldPtsOf(gpHit)
+		_gpWorkPts = _gpMoveOrig.duplicate()
+		return
+	# Empty space: deselect, start a new stroke. / 空白处：取消选中，开始新一笔。
+	gpSelectedId = ""
+	_gpDragKind = "draw"
+	_gpWorkPts = [gpWorld]
+
+
+func _gpOnMotion(gpLocal: Vector2) -> void:
+	if _gpDragKind == "":
+		return
+	if _gpDragKind == "draw":
+		if gpTool == GPReviewMark.GP_KIND_FREEHAND:
+			_gpWorkPts.append(_gpWorld(gpLocal))
+		elif gpTool == GPReviewMark.GP_KIND_LINE \
+				or gpTool == GPReviewMark.GP_KIND_ARROW:
+			# Live preview: the second point tracks the pointer. / 实时预览：第二点跟随指针。
+			if not _gpWorkPts.is_empty():
+				_gpWorkPts = [_gpWorkPts[0] as Vector2, _gpWorld(gpLocal)]
+	elif _gpDragKind == "point":
+		_gpWorkPts = GPMarkEdit.gpWithPoint(_gpWorkPts, _gpDragHandle, _gpWorld(gpLocal))
+	elif _gpDragKind == "move":
+		_gpWorkPts = GPMarkEdit.gpTranslated(_gpMoveOrig, _gpWorld(gpLocal) - _gpMoveFrom)
+	accept_event()
 
 
 func _gpOnRelease(gpLocal: Vector2) -> void:
-	if gpTool == GPReviewMark.GP_KIND_TEXT:
-		return
-	var gpEnd: Vector2 = _gpWorld(gpLocal)
-	match gpTool:
-		GPReviewMark.GP_KIND_LINE, GPReviewMark.GP_KIND_ARROW:
-			if gpEnd.distance_to(_gpDraftStart) < 2.0:
-				_gpDraft = []
-				return
-			_gpCommit([_gpDraftStart, gpEnd])
-		_:
-			if _gpDraft.size() < 2:
-				_gpDraft = []
-				return
-			_gpCommit(_gpDraft.duplicate())
-	_gpDraft = []
+	if _gpDragKind == "draw":
+		match gpTool:
+			GPReviewMark.GP_KIND_LINE, GPReviewMark.GP_KIND_ARROW:
+				if _gpWorkPts.size() == 2 and (_gpWorkPts[0] as Vector2).distance_to(
+						_gpWorkPts[1] as Vector2) >= 2.0:
+					_gpCommit(_gpWorkPts)
+			_:
+				if _gpWorkPts.size() >= 2:
+					_gpCommit(_gpWorkPts)
+	elif _gpDragKind == "point" or _gpDragKind == "move":
+		var gpSel: Dictionary = _gpSelectedMark()
+		if not gpSel.is_empty() and GPMarkEdit.gpMoved(_gpMoveOrig, _gpWorkPts):
+			var gpAfter: Dictionary = gpSel.duplicate(true)
+			gpAfter["pts"] = GPReviewMark.gpSerializePts(_gpWorkPts)
+			GPReviewCoordinator.gpUpdateMark(gpSel, gpAfter)
+	_gpDropDrag()
 
 
-# Append one committed mark to the session review state. The draft points are Vector2
-# (the UI's internal form); gpSerializePts is the ONE bridge into the archive's [x, y]
-# law before gpNormalize enforces it.
-# 把一条成形的标注写入会话校审状态。草稿点是 Vector2（UI 内部形态）；gpNormalize 执法前
-# 由 gpSerializePts 作为**唯一桥梁**转成存档的 [x, y] 形态。
+func _gpDropDrag() -> void:
+	_gpDragKind = ""
+	_gpDragHandle = -1
+	_gpWorkPts = []
+	_gpMoveOrig = []
+
+
+# Commit a freshly drawn stroke. / 落一笔新画的笔迹。
 func _gpCommit(gpPts: Array) -> void:
 	var gpMark: Dictionary = {
 		"sheet_id": gpSheetId(),
@@ -172,11 +250,127 @@ func _gpCommit(gpPts: Array) -> void:
 	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpMark)
 	if gpNorm.is_empty():
 		return
-	GPReviewCoordinator.gpAddMarkup(gpNorm)
+	var gpStored: Dictionary = GPReviewCoordinator.gpAddMarkup(gpNorm)
+	gpSelectedId = str(gpStored.get("id", ""))
 
+
+# ---- in-place text editor / 就地文字编辑器 ----
+
+# Open the overlay editor: gpMark non-empty = edit that mark; empty = create at gpNewWorld.
+# 打开覆盖编辑器：gpMark 非空 = 编辑该标注；空 = 在 gpNewWorld 新建。
+func _gpOpenTextEd(gpMark: Dictionary, gpNewWorld: Vector2 = Vector2.ZERO) -> void:
+	_gpCloseTextEd()
+	_gpDropDrag()
+	if gpMark.is_empty():
+		_gpTextEdId = ""
+		_gpTextEdPt = gpNewWorld
+		_gpEnsureTextEd().text = ""
+	else:
+		var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpMark)
+		if gpNorm.is_empty():
+			return
+		_gpTextEdId = str(gpNorm.get("id", ""))
+		var gpP: Array = (gpNorm.get("pts", []) as Array)[0] as Array
+		_gpTextEdPt = Vector2(float(gpP[0]), float(gpP[1]))
+		_gpEnsureTextEd().text = str(gpNorm.get("text", ""))
+	var gpScr: Vector2 = gpCanvas.gpScreenFromWorld(_gpTextEdPt)
+	_gpTextEd.position = gpScr + Vector2(0.0, -13.0)
+	_gpTextEd.size = Vector2(220.0, 26.0)
+	_gpTextEd.visible = true
+	_gpTextEd.grab_focus()
+	_gpTextEd.caret_column = _gpTextEd.text.length()
+
+
+func _gpEnsureTextEd() -> LineEdit:
+	if _gpTextEd == null:
+		_gpTextEd = LineEdit.new()
+		_gpTextEd.visible = false
+		_gpTextEd.text_submitted.connect(_gpCommitTextEd)
+		_gpTextEd.focus_exited.connect(_gpCommitTextEd)
+		add_child(_gpTextEd)
+	return _gpTextEd
+
+
+func _gpCommitTextEd(_gpT: String = "") -> void:
+	# focus_exited also fires after we hide the editor — the visibility guard keeps the
+	# double commit out. / 我们隐藏编辑器后 focus_exited 仍会触发 —— 可见性守卫挡住二次提交。
+	if _gpTextEd == null or not _gpTextEd.visible:
+		return
+	var gpText: String = _gpTextEd.text.strip_edges()
+	var gpEditingId: String = _gpTextEdId
+	var gpPt: Vector2 = _gpTextEdPt
+	_gpTextEd.visible = false
+	_gpTextEdId = ""
+	_gpTextEdPt = Vector2.ZERO
+	if gpText == "":
+		return
+	if gpEditingId != "":
+		# Edit: same id, new text (undoable). / 编辑：同 id 改字（可撤销）。
+		var gpBefore: Dictionary = _gpMarkById(gpEditingId)
+		if gpBefore.is_empty() or str(gpBefore.get("text", "")) == gpText:
+			return
+		var gpAfter: Dictionary = gpBefore.duplicate(true)
+		gpAfter["text"] = gpText
+		GPReviewCoordinator.gpUpdateMark(gpBefore, gpAfter)
+		return
+	# Create: one text mark at the anchor. / 新建：锚点处一条文字标注。
+	var gpMark: Dictionary = {
+		"sheet_id": gpSheetId(),
+		"author": GPPermissions.gpSessionUser,
+		"at": Time.get_datetime_string_from_system(),
+		"kind": GPReviewMark.GP_KIND_TEXT,
+		"pts": GPReviewMark.gpSerializePts([gpPt]),
+		"text": gpText,
+	}
+	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpMark)
+	if not gpNorm.is_empty():
+		var gpStored: Dictionary = GPReviewCoordinator.gpAddMarkup(gpNorm)
+		gpSelectedId = str(gpStored.get("id", ""))
+
+
+func _gpCloseTextEd() -> void:
+	if _gpTextEd != null:
+		_gpTextEd.visible = false
+	_gpTextEdId = ""
+	_gpTextEdPt = Vector2.ZERO
+
+
+# ---- lookups / 查找 ----
 
 func _gpWorld(gpLocal: Vector2) -> Vector2:
 	return gpCanvas.gpWorldFromScreen(gpLocal)
+
+
+func _gpMarkById(gpId: String) -> Dictionary:
+	if gpId == "":
+		return {}
+	for gpRaw in GPReviewCoordinator.gpCommentsMarkups():
+		var gpM: Dictionary = gpRaw as Dictionary
+		if str(gpM.get("id", "")) == gpId:
+			return gpM
+	return {}
+
+
+# The selected mark, validated (missing / other sheet = silently deselected).
+# 选中的标注，带校验（已删 / 已切图纸 = 静默取消选中）。
+func _gpSelectedMark() -> Dictionary:
+	if gpSelectedId == "":
+		return {}
+	var gpM: Dictionary = _gpMarkById(gpSelectedId)
+	if gpM.is_empty() or str(gpM.get("sheet_id", "")) != gpSheetId():
+		gpSelectedId = ""
+		return {}
+	return gpM
+
+
+# World-space points of one mark (normalized). / 一条标注的世界系点列（已归一化）。
+func _gpWorldPtsOf(gpM: Dictionary) -> Array:
+	var gpOut: Array = []
+	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpM)
+	for gpRawP in gpNorm.get("pts", []) as Array:
+		var gpP: Array = gpRawP as Array
+		gpOut.append(Vector2(float(gpP[0]), float(gpP[1])))
+	return gpOut
 
 
 # ---- drawing / 绘制 ----
@@ -184,20 +378,63 @@ func _gpWorld(gpLocal: Vector2) -> Vector2:
 func _draw() -> void:
 	if gpCanvas == null or gpCanvas.gpSheet == null:
 		return
+	var gpSel: Dictionary = _gpSelectedMark()
 	var gpMarks: Array = GPReviewMark.gpForSheet(
 		GPReviewCoordinator.gpCommentsMarkups(), gpSheetId())
 	for gpRaw in gpMarks:
-		_gpDrawOne(gpRaw as Dictionary)
-	if not _gpDraft.is_empty() and gpTool != GPReviewMark.GP_KIND_TEXT:
-		# The draft lives in WORLD coords (like committed marks); draw_line expects LOCAL
-		# (screen) coords, so the same world->screen conversion applies BEFORE drawing —
-		# otherwise the live preview lands wherever raw world numbers happen to point.
-		# 草稿与已提交标注同住**世界系**；draw_line 吃的是**本地（屏幕）坐标**，绘制前必须
-		# 过同一道世界→屏幕换算 —— 否则实时预览会落在裸世界数值所指的任意位置（不跟手）。
-		var gpScr: Array = []
-		for gpRawP in _gpDraft:
-			gpScr.append(gpCanvas.gpScreenFromWorld(gpRawP as Vector2))
-		_gpDrawStroke(gpScr, gpTool)
+		var gpM: Dictionary = gpRaw as Dictionary
+		# A mark being dragged is drawn from its working copy, not the stored one.
+		# 拖拽中的标注以工作副本绘制，不画存量形态。
+		if (_gpDragKind == "point" or _gpDragKind == "move") \
+				and str(gpM.get("id", "")) == gpSelectedId:
+			continue
+		_gpDrawOne(gpM)
+	# The live draft / working shape. / 实时草稿 / 工作形态。
+	if _gpDragKind == "draw" and gpTool != GPReviewMark.GP_KIND_TEXT \
+			and not _gpWorkPts.is_empty():
+		_gpDrawWorkPts(gpTool)
+	elif (_gpDragKind == "point" or _gpDragKind == "move") and not _gpWorkPts.is_empty():
+		_gpDrawWorkPts(str(gpSel.get("kind", "")))
+	# Selection adornments. / 选中装饰。
+	if not gpSel.is_empty():
+		_gpDrawSelection(gpSel)
+
+
+func _gpDrawWorkPts(gpKind: String) -> void:
+	var gpScr: Array = []
+	for gpRawP in _gpWorkPts:
+		gpScr.append(gpCanvas.gpScreenFromWorld(gpRawP as Vector2))
+	_gpDrawStroke(gpScr, gpKind)
+
+
+func _gpDrawSelection(gpSel: Dictionary) -> void:
+	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpSel)
+	if gpNorm.is_empty():
+		return
+	var gpKind: String = str(gpNorm.get("kind", ""))
+	var gpWorldPts: Array = _gpWorldPtsOf(gpSel)
+	if gpWorldPts.is_empty():
+		return
+	if gpKind == GPReviewMark.GP_KIND_FREEHAND:
+		# A bbox outline. / 包围盒描边。
+		var gpMin: Vector2 = gpCanvas.gpScreenFromWorld(gpWorldPts[0] as Vector2)
+		var gpMax: Vector2 = gpMin
+		for gpRawP in gpWorldPts:
+			var gpS: Vector2 = gpCanvas.gpScreenFromWorld(gpRawP as Vector2)
+			gpMin = Vector2(minf(gpMin.x, gpS.x), minf(gpMin.y, gpS.y))
+			gpMax = Vector2(maxf(gpMax.x, gpS.x), maxf(gpMax.y, gpS.y))
+		draw_rect(Rect2(gpMin - Vector2(4.0, 4.0), gpMax - gpMin + Vector2(8.0, 8.0)),
+			GP_SEL_COLOR, false, 1.5)
+		return
+	# Endpoint handles: white squares with a red rim. / 端点手柄：白方块红边。
+	for gpRawP in gpWorldPts:
+		var gpS: Vector2 = gpCanvas.gpScreenFromWorld(gpRawP as Vector2)
+		draw_rect(Rect2(gpS - Vector2(GPMarkEdit.GP_HANDLE, GPMarkEdit.GP_HANDLE),
+			Vector2(GPMarkEdit.GP_HANDLE * 2.0, GPMarkEdit.GP_HANDLE * 2.0)),
+			Color.WHITE, true)
+		draw_rect(Rect2(gpS - Vector2(GPMarkEdit.GP_HANDLE, GPMarkEdit.GP_HANDLE),
+			Vector2(GPMarkEdit.GP_HANDLE * 2.0, GPMarkEdit.GP_HANDLE * 2.0)),
+			GP_PEN_COLOR, false, 1.5)
 
 
 func _gpDrawOne(gpM: Dictionary) -> Dictionary:
@@ -206,10 +443,7 @@ func _gpDrawOne(gpM: Dictionary) -> Dictionary:
 	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpM)
 	if gpNorm.is_empty():
 		return {}
-	var gpPts: Array = []
-	for gpRawP in gpNorm.get("pts", []) as Array:
-		var gpP: Array = gpRawP as Array
-		gpPts.append(gpCanvas.gpScreenFromWorld(Vector2(float(gpP[0]), float(gpP[1]))))
+	var gpPts: Array = GPMarkEdit.gpScreenPts(gpNorm, gpCanvas)
 	_gpDrawStroke(gpPts, str(gpNorm.get("kind", "")))
 	if str(gpNorm.get("kind", "")) == GPReviewMark.GP_KIND_TEXT:
 		_gpDrawText(gpPts[0] as Vector2, str(gpNorm.get("text", "")))
@@ -247,51 +481,3 @@ func _gpDrawText(gpAt: Vector2, gpText: String) -> void:
 	var gpFont: Font = get_theme_default_font()
 	draw_string(gpFont, gpAt + Vector2(0.0, 14.0), gpText,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 16, GP_PEN_COLOR)
-
-
-# ---- text input window / 文字输入窗 ----
-
-func _gpOpenTextWin(gpLocal: Vector2) -> void:
-	# ADR-48: build hidden, show via popup_centered, never unresizable.
-	# ADR-48：构建即隐藏、popup_centered 显示、永不可不缩放。
-	_gpTextPt = _gpWorld(gpLocal)
-	if _gpTextWin == null:
-		_gpTextWin = Window.new()
-		_gpTextWin.title = I18n.gpTr("review.marks_text_title")
-		_gpTextWin.unresizable = false
-		_gpTextWin.visible = false
-		_gpTextWin.min_size = Vector2i(320, 90)
-		var gpV: VBoxContainer = VBoxContainer.new()
-		gpV.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_gpTextWin.add_child(gpV)
-		_gpTextEdit = LineEdit.new()
-		_gpTextEdit.placeholder_text = I18n.gpTr("review.marks_text_hint")
-		gpV.add_child(_gpTextEdit)
-		var gpOk: Button = Button.new()
-		gpOk.text = I18n.gpTr("review.marks_text_ok")
-		gpOk.pressed.connect(_gpCommitText)
-		gpV.add_child(gpOk)
-		add_child(_gpTextWin)
-	_gpTextEdit.text = ""
-	_gpTextWin.popup_centered()
-	_gpTextEdit.grab_focus()
-
-
-func _gpCommitText() -> void:
-	var gpText: String = _gpTextEdit.text.strip_edges()
-	if gpText != "" and gpCanvas != null:
-		var gpMark: Dictionary = {
-			"sheet_id": gpSheetId(),
-			"author": GPPermissions.gpSessionUser,
-			"at": Time.get_datetime_string_from_system(),
-			"kind": GPReviewMark.GP_KIND_TEXT,
-			# Same ONE bridge as _gpCommit: a raw Vector2 must never reach gpNormalize.
-			# 与 _gpCommit 同一条**唯一桥梁**：裸 Vector2 永不直达 gpNormalize。
-			"pts": GPReviewMark.gpSerializePts([_gpTextPt]),
-			"text": gpText,
-		}
-		var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpMark)
-		if not gpNorm.is_empty():
-			GPReviewCoordinator.gpAddMarkup(gpNorm)
-	_gpTextWin.hide()
-	queue_redraw()

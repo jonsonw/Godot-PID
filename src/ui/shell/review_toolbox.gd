@@ -156,6 +156,21 @@ func _ready() -> void:
 		gpClear.text = I18n.gpTr("review.marks_clear")
 		gpClear.pressed.connect(gpClearSheet)
 		gpV.add_child(gpClear)
+		# The mark stack controls: undo / redo / delete-selected. All ride the dedicated
+		# review mark stack (NOT the main GPCommandStack).
+		# 标注栈控制键：撤销 / 重做 / 删除所选。全部走**专属**校审标注栈（非主 GPCommandStack）。
+		var gpUndoBtn: Button = Button.new()
+		gpUndoBtn.text = I18n.gpTr("review.marks_undo")
+		gpUndoBtn.pressed.connect(gpUndoMarks)
+		gpV.add_child(gpUndoBtn)
+		var gpRedoBtn: Button = Button.new()
+		gpRedoBtn.text = I18n.gpTr("review.marks_redo")
+		gpRedoBtn.pressed.connect(gpRedoMarks)
+		gpV.add_child(gpRedoBtn)
+		var gpDelBtn: Button = Button.new()
+		gpDelBtn.text = I18n.gpTr("review.marks_del")
+		gpDelBtn.pressed.connect(gpDeleteSelected)
+		gpV.add_child(gpDelBtn)
 		var gpExit: Button = Button.new()
 		gpExit.text = I18n.gpTr("review.marks_exit")
 		gpExit.pressed.connect(gpExitMarks)
@@ -214,13 +229,62 @@ func gpExitMarks() -> void:
 		gpLayer.gpSetEditMode(false)
 
 
+# Clear THIS sheet's marks as ONE batch op (undoable). The old code called a nonexistent
+# GPMarkLayer.gpClearSheet (the crash of 2026-11-26 15:52) — the clear lives at the
+# COORDINATOR level now, like every other mark mutation.
+# 把**本图**标注作为一个批量 op 清除（可撤销）。旧代码调用了不存在的 GPMarkLayer.gpClearSheet
+#（2026-11-26 15:52 的崩溃）—— 清除如今与其它标注变更一样住在**协调器**层。
 func gpClearSheet() -> void:
+	var gpSheet: GPSheet = _gpRequireSheet()
+	if gpSheet == null:
+		return
+	var gpN: int = GPReviewCoordinator.gpClearSheetMarks(gpSheet.gpId)
+	if gpN > 0:
+		_gpMarkDirty()
+		gpHost.gpSetState("status.marks_cleared", [gpN])
+	gpRefresh()
+
+
+func gpUndoMarks() -> void:
+	if gpHost == null:
+		return
+	if GPReviewCoordinator.gpUndo():
+		_gpMarkDirty()
+		gpHost.gpSetState("status.marks_undone", [])
+
+
+func gpRedoMarks() -> void:
+	if gpHost == null:
+		return
+	if GPReviewCoordinator.gpRedo():
+		_gpMarkDirty()
+		gpHost.gpSetState("status.marks_redone", [])
+
+
+func gpDeleteSelected() -> void:
 	if gpHost == null:
 		return
 	var gpLayer: GPMarkLayer = GPMarkLayer.gpAttach(gpHost.gpActiveCanvas())
-	if gpLayer != null:
-		gpLayer.gpClearSheet()
-		gpRefresh()
+	if gpLayer == null:
+		return
+	if gpLayer.gpDeleteSelected():
+		_gpMarkDirty()
+		gpHost.gpSetState("status.marks_deleted", [])
+
+
+func _gpMarkDirty() -> void:
+	if gpHost != null and gpHost.gpDocManager != null:
+		gpHost.gpDocManager.gpMarkDirty()
+
+
+# The active sheet or null (with an honest status). / 活动图纸或 null（附如实状态）。
+func _gpRequireSheet() -> GPSheet:
+	if gpHost == null or gpHost.gpCenter == null:
+		return null
+	var gpSheet: GPSheet = gpHost.gpCenter.gpActiveSheet()
+	if gpSheet == null:
+		gpHost.gpSetState("status.no_sheet", [])
+	return gpSheet
 
 
 # Notify the sheet's designer: allowed only when the sheet's comments are ALL closed

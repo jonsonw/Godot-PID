@@ -29,6 +29,14 @@ extends RefCounted
 # 会话校审状态（已归一化）。空字典 = 尚未载入存档。
 static var gpReview: Dictionary = {}
 
+# The dedicated REVIEW MARK undo / redo stacks (op records; GPReviewMarkStack applies
+# them). Separate from the main GPCommandStack on purpose — marks must not trip the
+# ownership gate or the audit.
+# 红笔标注**专属**撤销 / 重做栈（op 记录；由 GPReviewMarkStack 应用）。刻意与主
+# GPCommandStack 分离 —— 标注不得触碰归属闸或审计。
+static var gpUndoStack: Array = []
+static var gpRedoStack: Array = []
+
 # Whether the loaded archive carries a member roster (the D4 order-1 input).
 # 载入的存档是否带成员名单（D4 判定序 1 的输入）。
 static var gpHasRoster: bool = false
@@ -38,15 +46,19 @@ static var gpHasRoster: bool = false
 # 全部重置（测试与关闭工程的静态卫生）。
 static func gpReset() -> void:
 	gpReview = {}
+	gpUndoStack = []
+	gpRedoStack = []
 	gpHasRoster = false
 
 
 # Sync from a load payload's "review" key (already normalized by GPReviewIo) and the
-# roster presence. / 从载入载荷的 "review" 键（GPReviewIo 已归一化）与名单存在性同步。
+# roster presence. Legacy markups get ids backfilled here.
+# 从载入载荷的 "review" 键（GPReviewIo 已归一化）与名单存在性同步。旧档标注在此回填 id。
 static func gpSyncFromPayload(gpPayloadReview: Dictionary, gpMembers: Array) -> void:
 	gpReview = gpPayloadReview
 	if gpReview.is_empty():
 		gpReview = GPReviewIo.gpEmptyReview()
+	gpReview["markups"] = GPReviewMark.gpEnsureIds(gpReview.get("markups", []) as Array)
 	gpHasRoster = not gpMembers.is_empty()
 
 
@@ -112,13 +124,95 @@ static func gpAddSignoff(gpRecord: Dictionary) -> void:
 	gpReview["signoffs"] = gpSigns
 
 
-# Append one markup stroke (red pen; never in the loop). / 追加一条红笔笔迹（不进闭环）。
-static func gpAddMarkup(gpStroke: Dictionary) -> void:
+# ---- mark op plumbing / 标注操作管线 ----
+
+# Push an op onto the undo stack (clears redo). / 把 op 压入撤销栈（清空重做栈）。
+static func gpPushOp(gpOp: Dictionary) -> void:
+	gpUndoStack.append(gpOp)
+	gpRedoStack = []
+
+
+# Append one markup stroke (red pen; never in the loop). Ids are ensured over the whole
+# list, the add op is recorded, and the STORED mark (with its id) is returned.
+# 追加一条红笔笔迹（不进闭环）。对全表确保 id、记录 add op，返回**落库后**的标注（带 id）。
+static func gpAddMarkup(gpStroke: Dictionary) -> Dictionary:
 	if gpReview.is_empty():
 		gpReview = GPReviewIo.gpEmptyReview()
 	var gpMarks: Array = (gpReview.get("markups", []) as Array).duplicate(true)
 	gpMarks.append(gpStroke)
-	gpReview["markups"] = gpMarks
+	var gpEnsured: Array = GPReviewMark.gpEnsureIds(gpMarks)
+	gpReview["markups"] = gpEnsured
+	var gpStored: Dictionary = gpEnsured[gpEnsured.size() - 1] as Dictionary
+	gpPushOp(GPReviewMarkStack.gpOpAdd(gpStored))
+	return gpStored
+
+
+# Delete one mark by id (undoable). / 按 id 删除一条标注（可撤销）。
+static func gpDeleteMark(gpMarkId: String) -> bool:
+	var gpMarks: Array = gpCommentsMarkups()
+	for gpI in range(gpMarks.size()):
+		var gpM: Dictionary = gpMarks[gpI] as Dictionary
+		if str(gpM.get("id", "")) == gpMarkId:
+			var gpOp: Dictionary = GPReviewMarkStack.gpOpDel([gpM], gpI)
+			gpPushOp(gpOp)
+			gpReview["markups"] = GPReviewMarkStack.gpApply(gpMarks, gpOp, true)
+			return true
+	return false
+
+
+# Clear every mark of one sheet as ONE batch op (undoable). / 把一张图纸的全部标注作为
+# **一个批量 op** 清除（可撤销）。
+static func gpClearSheetMarks(gpSheetId: String) -> int:
+	var gpMarks: Array = gpCommentsMarkups()
+	var gpVictims: Array = []
+	var gpIdx: int = -1
+	for gpI in range(gpMarks.size()):
+		var gpM: Dictionary = gpMarks[gpI] as Dictionary
+		if str(gpM.get("sheet_id", "")) == gpSheetId:
+			if gpIdx < 0:
+				gpIdx = gpI
+			gpVictims.append(gpM)
+	if gpVictims.is_empty():
+		return 0
+	var gpOp: Dictionary = GPReviewMarkStack.gpOpDel(gpVictims, gpIdx)
+	gpPushOp(gpOp)
+	gpReview["markups"] = GPReviewMarkStack.gpApply(gpMarks, gpOp, true)
+	return gpVictims.size()
+
+
+# Move / retype one mark (before / after share the id; undoable).
+# 移动 / 改写一条标注（前后同 id；可撤销）。
+static func gpUpdateMark(gpBefore: Dictionary, gpAfter: Dictionary) -> bool:
+	if gpReview.is_empty() or gpBefore.is_empty():
+		return false
+	var gpOp: Dictionary = GPReviewMarkStack.gpOpMod(gpBefore, gpAfter)
+	gpPushOp(gpOp)
+	gpReview["markups"] = GPReviewMarkStack.gpApply(gpCommentsMarkups(), gpOp, true)
+	return true
+
+
+# Undo the last mark op; true when applied. / 撤销最近一个标注 op；有动作返回 true。
+static func gpUndo() -> bool:
+	if gpUndoStack.is_empty():
+		return false
+	var gpOp: Dictionary = gpUndoStack.pop_back() as Dictionary
+	if gpReview.is_empty():
+		gpReview = GPReviewIo.gpEmptyReview()
+	gpReview["markups"] = GPReviewMarkStack.gpApply(gpCommentsMarkups(), gpOp, false)
+	gpRedoStack.append(gpOp)
+	return true
+
+
+# Redo the last undone op; true when applied. / 重做最近被撤销的 op；有动作返回 true。
+static func gpRedo() -> bool:
+	if gpRedoStack.is_empty():
+		return false
+	var gpOp: Dictionary = gpRedoStack.pop_back() as Dictionary
+	if gpReview.is_empty():
+		gpReview = GPReviewIo.gpEmptyReview()
+	gpReview["markups"] = GPReviewMarkStack.gpApply(gpCommentsMarkups(), gpOp, true)
+	gpUndoStack.append(gpOp)
+	return true
 
 
 # All markups (read-only view). / 全部红笔标注（只读视图）。

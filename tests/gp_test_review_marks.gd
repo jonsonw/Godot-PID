@@ -247,3 +247,118 @@ func gpTestToolboxDecisionMatrix() -> void:
 		"the no-gate local bypass must keep the palette")
 	GPPermissions.gpClearSession()
 	GPReviewCoordinator.gpReset()
+
+
+# The dedicated mark stack: add / del / mod ops forward AND backward, order restoration.
+# 专属标注栈：add / del / mod op 的正向与逆向，顺序恢复。
+func gpTestMarkStackOps() -> void:
+	var gpA: Dictionary = GPReviewMark.gpNormalize(
+		{"sheet_id": "s1", "pts": [[0.0, 0.0], [1.0, 1.0]]})
+	gpA["id"] = "mk-a"
+	var gpB: Dictionary = GPReviewMark.gpNormalize(
+		{"sheet_id": "s1", "kind": "arrow", "pts": [[2.0, 0.0], [3.0, 1.0]]})
+	gpB["id"] = "mk-b"
+	# add: forward appends, backward removes. / add：正向追加，逆向移除。
+	gpEq(GPReviewMarkStack.gpApply([gpA], GPReviewMarkStack.gpOpAdd(gpB), true).size(), 2,
+		"a forward add must append")
+	gpEq(GPReviewMarkStack.gpApply([gpA, gpB], GPReviewMarkStack.gpOpAdd(gpB), false).size(), 1,
+		"the add's undo must remove the added mark")
+	# del single: forward removes, backward restores AT THE ORIGINAL INDEX.
+	# del 单笔：正向移除，逆向按**原位**恢复。
+	var gpDelOp: Dictionary = GPReviewMarkStack.gpOpDel([gpA], 0)
+	var gpAfterDel: Array = GPReviewMarkStack.gpApply([gpA, gpB], gpDelOp, true)
+	gpEq(gpAfterDel.size(), 1, "a forward del must remove the victim")
+	gpEq(str((gpAfterDel[0] as Dictionary).get("id", "")), "mk-b",
+		"the survivor must keep its id")
+	var gpRestored: Array = GPReviewMarkStack.gpApply(gpAfterDel, gpDelOp, false)
+	gpEq(gpRestored.size(), 2, "the del's undo must restore the victim")
+	gpEq(str((gpRestored[0] as Dictionary).get("id", "")), "mk-a",
+		"the restore must return to the ORIGINAL position")
+	# del batch (the clear-sheet shape). / del 批量（清除本图形态）。
+	var gpClrOp: Dictionary = GPReviewMarkStack.gpOpDel([gpA, gpB], 0)
+	gpEq(GPReviewMarkStack.gpApply([gpA, gpB], gpClrOp, true).size(), 0,
+		"a batch del must empty the list")
+	gpEq(GPReviewMarkStack.gpApply([], gpClrOp, false).size(), 2,
+		"a batch del's undo must restore everything")
+	# mod: forward takes after, backward takes before. / mod：正向取 after，逆向取 before。
+	var gpMoved: Dictionary = gpB.duplicate(true)
+	gpMoved["pts"] = [[20.0, 0.0], [30.0, 1.0]]
+	var gpModOp: Dictionary = GPReviewMarkStack.gpOpMod(gpB, gpMoved)
+	var gpModF: Array = GPReviewMarkStack.gpApply([gpA, gpB], gpModOp, true)
+	gpEq(float((((gpModF[1] as Dictionary).get("pts", []) as Array)[0] as Array)[0]), 20.0,
+		"the forward mod must take the AFTER shape")
+	var gpModB: Array = GPReviewMarkStack.gpApply(gpModF, gpModOp, false)
+	gpEq(float((((gpModB[1] as Dictionary).get("pts", []) as Array)[0] as Array)[0]), 2.0,
+		"the backward mod must restore the BEFORE shape")
+
+
+# Ids: backfilled deterministically, existing ids untouched, no collisions, idempotent.
+# id：确定性回填，已有 id 不动，不撞号，幂等。
+func gpTestEnsureIds() -> void:
+	var gpFilled: Array = GPReviewMark.gpEnsureIds([
+		{"kind": "line", "pts": [[0.0, 0.0], [1.0, 1.0]]},
+		{"kind": "line", "pts": [[2.0, 0.0], [3.0, 1.0]], "id": "custom-7"},
+		{"kind": "line", "pts": [[4.0, 0.0], [5.0, 1.0]]},
+	])
+	gpEq(str((gpFilled[1] as Dictionary).get("id", "")), "custom-7",
+		"an existing id must survive untouched")
+	gpCheck(str((gpFilled[0] as Dictionary).get("id", "")) != "",
+		"a blank id must be backfilled")
+	gpCheck(str((gpFilled[0] as Dictionary).get("id", "")) \
+			!= str((gpFilled[2] as Dictionary).get("id", "")),
+		"two backfilled ids must not collide")
+	var gpAgain: Array = GPReviewMark.gpEnsureIds(gpFilled)
+	gpEq(str((gpAgain[0] as Dictionary).get("id", "")),
+		str((gpFilled[0] as Dictionary).get("id", "")),
+		"a re-pass must be idempotent (stable ids)")
+
+
+# Coordinator undo / redo across add / update / delete / clear-sheet.
+# 协调器跨 追加 / 修改 / 删除 / 清除本图 的撤销与重做。
+func gpTestCoordinatorUndoRedo() -> void:
+	GPReviewCoordinator.gpReset()
+	GPReviewCoordinator.gpSyncFromPayload({}, [])
+	var gpStored: Dictionary = GPReviewCoordinator.gpAddMarkup(
+		GPReviewMark.gpNormalize(
+			{"sheet_id": "s1", "kind": "arrow", "pts": [[0.0, 0.0], [10.0, 0.0]]}))
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 1, "the add must land")
+	gpCheck(str(gpStored.get("id", "")) != "", "the stored mark must carry an assigned id")
+	gpCheck(GPReviewCoordinator.gpUndo(), "an undo must be available after an add")
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 0, "the undo must remove the mark")
+	gpCheck(GPReviewCoordinator.gpRedo(), "a redo must be available after an undo")
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 1, "the redo must bring the mark back")
+	# update (move) / 修改（拖移）。
+	var gpBefore: Dictionary = GPReviewCoordinator.gpCommentsMarkups()[0] as Dictionary
+	var gpAfter: Dictionary = gpBefore.duplicate(true)
+	gpAfter["pts"] = [[100.0, 0.0], [110.0, 0.0]]
+	gpCheck(GPReviewCoordinator.gpUpdateMark(gpBefore, gpAfter), "an update must apply")
+	gpEq(float((((GPReviewCoordinator.gpCommentsMarkups()[0] as Dictionary)
+		.get("pts", []) as Array)[0] as Array)[0]), 100.0, "the moved point must ride")
+	gpCheck(GPReviewCoordinator.gpUndo(), "the update must be undoable")
+	gpEq(float((((GPReviewCoordinator.gpCommentsMarkups()[0] as Dictionary)
+		.get("pts", []) as Array)[0] as Array)[0]), 0.0,
+		"the undo must restore the ORIGINAL shape")
+	# delete + undo / 删除与撤销删除。
+	gpCheck(GPReviewCoordinator.gpDeleteMark(str(gpAfter.get("id", ""))),
+		"a delete by id must apply")
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 0,
+		"the delete must remove the mark")
+	gpCheck(GPReviewCoordinator.gpUndo(), "the delete must be undoable")
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 1,
+		"the delete's undo must restore the mark")
+	# clear sheet as ONE batch op, foreign sheets survive, undo restores. NOTE: the
+	# restored s1 arrow from the block above is still in the list, so s1 owns TWO marks.
+	# 清除本图为一个批量 op，外部图纸幸存，撤销恢复。注：上一块撤销恢复的 s1 箭头仍在表中，
+	# 故 s1 名下有**两条**。
+	GPReviewCoordinator.gpAddMarkup(GPReviewMark.gpNormalize(
+		{"sheet_id": "s1", "pts": [[0.0, 0.0], [1.0, 1.0]]}))
+	GPReviewCoordinator.gpAddMarkup(GPReviewMark.gpNormalize(
+		{"sheet_id": "s2", "pts": [[0.0, 0.0], [1.0, 1.0]]}))
+	gpEq(GPReviewCoordinator.gpClearSheetMarks("s1"), 2,
+		"the clear must report its victims (the restored arrow included)")
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 1,
+		"only foreign sheets' marks must survive the clear")
+	gpCheck(GPReviewCoordinator.gpUndo(), "the clear must be undoable")
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 3,
+		"the clear's undo must restore the sheet's marks")
+	GPReviewCoordinator.gpReset()

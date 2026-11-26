@@ -79,6 +79,9 @@ static func gpNormalize(gpRaw: Variant) -> Dictionary:
 	if not gpOk:
 		return {}
 	return {
+		# Identity for selection / undo (empty on legacy archives until gpEnsureIds
+		# backfills). / 选中与撤销的身份键（旧档为空，由 gpEnsureIds 回填）。
+		"id": str(gpD.get("id", "")),
 		"sheet_id": str(gpD.get("sheet_id", "")),
 		"author": str(gpD.get("author", "")),
 		"at": str(gpD.get("at", "")),
@@ -86,6 +89,30 @@ static func gpNormalize(gpRaw: Variant) -> Dictionary:
 		"pts": gpPts,
 		"text": str(gpD.get("text", "")).strip_edges(),
 	}
+
+
+# Backfill stable ids over a mark list: keeps existing ids, fills the blanks and resolves
+# collisions with deterministic "mk-N" names. Pure; called on load (legacy archives) and
+# after every append. / 为标注表回填稳定 id：保留已有 id，空缺与撞号用确定的 "mk-N" 补齐。
+# 纯函数；载入（旧档）与每次追加后调用。
+static func gpEnsureIds(gpMarks: Array) -> Array:
+	var gpOut: Array = []
+	var gpUsed: Dictionary = {}
+	var gpNext: int = 0
+	for gpRaw in gpMarks:
+		var gpM: Dictionary = (gpRaw as Dictionary).duplicate(true)
+		var gpId: String = str(gpM.get("id", ""))
+		if gpId == "" or gpUsed.has(gpId):
+			gpId = ""
+			while gpId == "":
+				var gpCand: String = "mk-%d" % gpNext
+				gpNext += 1
+				if not gpUsed.has(gpCand):
+					gpId = gpCand
+			gpM["id"] = gpId
+		gpUsed[gpId] = true
+		gpOut.append(gpM)
+	return gpOut
 
 
 # Normalize a whole mark list, preserving order. / 归一化整张标注表，保持顺序。
