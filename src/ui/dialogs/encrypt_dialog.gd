@@ -1,0 +1,140 @@
+class_name GPEncryptDialog
+extends RefCounted
+# Copyright © 2026 Jonson Wang
+#
+# The archive ENCRYPTION dialog (W15 B5 / ADR-41 D6), manager-only, ADR-48 window. Three
+# modes, picked by the TARGET FILE's state:
+#   plaintext            -> SET a password (encrypt in place);
+#   encrypted + unlocked -> CHANGE the password;
+#   encrypted + locked   -> UNLOCK the session (the required first step before opening a
+#                           locked archive — the identity gate and every read need it).
+# 存档**加密**弹窗（W15 B5 / ADR-41 D6），仅管理者，ADR-48 窗口。按目标文件状态三态：
+#   明文档 → 设置密码（就地加密）；
+#   加密且已解锁 → 更改密码；
+#   加密且锁定 → 解锁会话（打开锁定存档的**前置步骤** —— 身份门与一切读取都需要）。
+#
+# The two standing warnings (honesty first): a forgotten password is UNRECOVERABLE (the
+# MAC makes brute force the only path), and autosave / .bak stay PLAINTEXT by design (I2).
+# 两条常置警示（诚实优先）：忘记密码**不可恢复**（MAC 使暴力破解成为唯一路径）；
+# 自动保存 / .bak 按设计保持**明文**（I2）。
+#
+# Coding rule: every variable declares its type explicitly.
+# 编码规范：所有变量显式声明类型。
+
+# Open the dialog for the CURRENT archive. / 为**当前**存档打开弹窗。
+static func gpOpen(gpHost: GPShellHost) -> void:
+	if not GPPermissions.gpCanEncrypt():
+		gpHost.gpSetState("review.err_manager_only", [])
+		return
+	var gpPath: String = gpHost.gpIdentity.gpCurrentArchivePath()
+	if gpPath == "":
+		gpHost.gpSetState("io.crypto_no_archive", [])
+		return
+	var gpEncrypted: bool = GPCryptoContainer.gpIsEncrypted(gpPath)
+	var gpUnlocked: bool = GPCryptoContainer.gpIsUnlocked(gpPath)
+	var gpWin: Window = Window.new()
+	gpWin.title = I18n.gpTr("crypto.title")
+	gpWin.unresizable = false
+	gpWin.visible = false
+	gpWin.min_size = Vector2i(560, 340)
+	var gpRoot: Control = Control.new()
+	gpRoot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gpRoot.custom_minimum_size = Vector2(540, 300)
+	gpWin.add_child(gpRoot)
+	var gpV: VBoxContainer = VBoxContainer.new()
+	gpV.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gpRoot.add_child(gpV)
+	var gpMode: Label = Label.new()
+	gpMode.text = I18n.gpTr("crypto.mode_change") if gpEncrypted and gpUnlocked \
+		else (I18n.gpTr("crypto.mode_unlock") if gpEncrypted else I18n.gpTr("crypto.mode_set"))
+	gpV.add_child(gpMode)
+	var gpFile: Label = Label.new()
+	gpFile.text = gpPath.get_file()
+	gpV.add_child(gpFile)
+	# The standing warnings. / 常置警示。
+	var gpWarn: Label = Label.new()
+	gpWarn.text = I18n.gpTr("crypto.warn_irrecoverable") + "\n" + I18n.gpTr("crypto.warn_plaintext")
+	gpWarn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gpWarn.custom_minimum_size = Vector2(0, 64)
+	gpV.add_child(gpWarn)
+	var gpRow: HBoxContainer = HBoxContainer.new()
+	gpV.add_child(gpRow)
+	var gpLbl: Label = Label.new()
+	gpLbl.text = I18n.gpTr("crypto.pw_new") if not gpEncrypted or gpUnlocked \
+		else I18n.gpTr("crypto.pw_current")
+	gpRow.add_child(gpLbl)
+	var gpPw: LineEdit = LineEdit.new()
+	gpPw.secret = true
+	gpPw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gpRow.add_child(gpPw)
+	# Change mode also asks for the NEW password twice.
+	# 改密模式还需输入新密码两遍。
+	var gpRow2: HBoxContainer = HBoxContainer.new()
+	var gpConfirm: LineEdit = LineEdit.new()
+	if gpEncrypted and gpUnlocked:
+		gpV.add_child(gpRow2)
+		var gpLbl2: Label = Label.new()
+		gpLbl2.text = I18n.gpTr("crypto.pw_new")
+		gpRow2.add_child(gpLbl2)
+		gpConfirm.secret = true
+		gpConfirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gpRow2.add_child(gpConfirm)
+	var gpBtn: Button = Button.new()
+	if gpEncrypted and gpUnlocked:
+		gpBtn.text = I18n.gpTr("crypto.btn_change")
+		gpBtn.pressed.connect(gpChangePressed.bind(gpHost, gpPath, gpPw, gpConfirm, gpWin))
+	elif gpEncrypted:
+		gpBtn.text = I18n.gpTr("crypto.btn_unlock")
+		gpBtn.pressed.connect(gpUnlockPressed.bind(gpHost, gpPath, gpPw, gpWin))
+	else:
+		gpBtn.text = I18n.gpTr("crypto.btn_set")
+		gpBtn.pressed.connect(gpSetPressed.bind(gpHost, gpPath, gpPw, gpConfirm, gpWin))
+	gpV.add_child(gpBtn)
+	var gpClose: Button = Button.new()
+	gpClose.text = I18n.gpTr("sl.close")
+	gpClose.pressed.connect(gpWin.queue_free)
+	gpV.add_child(gpClose)
+	gpHost.add_child(gpWin)
+	gpWin.popup_centered()
+
+
+# SET: encrypt the plaintext archive; password min 6 chars (the shipped rule).
+# 设置：加密明文存档；密码最少 6 位（与出厂规则一致）。
+static func gpSetPressed(gpHost: GPShellHost, gpPath: String, gpPw: LineEdit,
+		gpConfirm: LineEdit, gpWin: Window) -> void:
+	var gpP: String = gpPw.text
+	if gpP.length() < 6:
+		gpHost.gpSetState("identity.pw_too_short", [])
+		return
+	if gpConfirm != null and gpConfirm.text != gpP:
+		gpHost.gpSetState("identity.pw_mismatch", [])
+		return
+	var gpRes: GPIOResult = GPCryptoContainer.gpEncryptFile(gpPath, gpP)
+	gpFinish(gpHost, gpRes, gpWin)
+
+
+# UNLOCK: verify + bind the session. / 解锁：验证并绑定会话。
+static func gpUnlockPressed(gpHost: GPShellHost, gpPath: String, gpPw: LineEdit,
+		gpWin: Window) -> void:
+	var gpRes: GPIOResult = GPCryptoContainer.gpUnlock(gpPath, gpPw.text)
+	gpFinish(gpHost, gpRes, gpWin)
+
+
+# CHANGE: re-encrypt with the new password (the session must already be unlocked).
+# 更改：用新密码重加密（会话须已解锁）。
+static func gpChangePressed(gpHost: GPShellHost, gpPath: String, gpPw: LineEdit,
+		gpConfirm: LineEdit, gpWin: Window) -> void:
+	var gpNew: String = gpConfirm.text
+	if gpNew.length() < 6:
+		gpHost.gpSetState("identity.pw_too_short", [])
+		return
+	var gpRes: GPIOResult = GPCryptoContainer.gpChangePassword(gpPath, gpNew)
+	gpFinish(gpHost, gpRes, gpWin)
+
+
+static func gpFinish(gpHost: GPShellHost, gpRes: GPIOResult, gpWin: Window) -> void:
+	if not gpRes.gpIsOk():
+		gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpCode])
+		return
+	gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpCode])
+	gpWin.queue_free()

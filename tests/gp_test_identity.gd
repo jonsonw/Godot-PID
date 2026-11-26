@@ -350,7 +350,11 @@ func gpTestSelfServicePasswordChangeKeepsRoles() -> void:
 		str(gpM.get("email", ""))).get("ok", false)),
 		"the password-only re-credential must succeed")
 	var gpAfter: Dictionary = GPCMemberRoster.gpFind(gpMembers, "admin")
-	gpEq(str(gpAfter.get("roles", []) as Array), str(["manager"] as Array),
+	# T-1 (2026-11-24): the shipped seed stacks ["manager", "designer"] (ADR-49 D1) so
+	# the expectation rides through with the NEW stacked vocabulary.
+	# T-1（2026-11-24）：出厂种子叠加 ["manager", "designer"]（ADR-49 D1），期望值随新
+	# 叠加词表走。
+	gpEq(str(gpAfter.get("roles", []) as Array), str(["manager", "designer"] as Array),
 		"the roles must ride through untouched")
 	gpEq(str(gpAfter.get("display_name", "")), "Boss", "the display name must ride through")
 	gpEq(str(gpAfter.get("email", "")), "boss@example.com", "the email must ride through")

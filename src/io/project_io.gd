@@ -45,7 +45,11 @@ static func gpWriteProject(gpGraph: GPPIDGraph, gpPath: String, gpAuthor: String
 	var gpOut: Dictionary = gpGraph.gpToDict()
 	_gpCarryProjectSections(gpOut, gpFilePath, [])
 	GPRevision.gpStampRevision(gpOut, gpAuthor, gpAt, gpPriorRevisions)
-	var gpWrite: GPIOResult = GPAtomicFile.gpWriteJsonAtomic(gpFilePath, gpOut)
+	# W15 B5: encryption-aware write — an already-encrypted target stays encrypted
+	# (session password), a plaintext target stays plaintext JSON (byte stability).
+	# W15 B5：加密感知写 —— 已加密目标保持加密（会话密码），明文目标保持明文 JSON
+	#（字节稳定）。
+	var gpWrite: GPIOResult = GPCryptoContainer.gpWriteFullDict(gpFilePath, gpOut)
 	if not gpWrite.gpIsOk():
 		return FAILED
 	return OK
@@ -81,7 +85,7 @@ static func gpWriteProjectResult(gpGraph: GPPIDGraph, gpPath: String, gpAuthor: 
 # 必须在 gpStampRevision **之前**调用，使盖下的哈希覆盖实际写出的内容。
 static func _gpCarryProjectSections(gpOut: Dictionary, gpFilePath: String,
 		gpMembers: Array) -> void:
-	var gpPrior: GPIOResult = GPAtomicFile.gpReadJsonDict(gpFilePath)
+	var gpPrior: GPIOResult = GPCryptoContainer.gpReadFullDict(gpFilePath)
 	if gpPrior.gpIsOk() and (gpPrior.gpPayload is Dictionary):
 		var gpPriorDict: Dictionary = gpPrior.gpPayload as Dictionary
 		if gpPriorDict.get("project_meta") is Dictionary:
@@ -113,7 +117,7 @@ static func gpReadProject(gpPath: String) -> GPPIDGraph:
 	# (io.open_failed vs io.parse_failed) and one place to add BOM / encoding handling later.
 	# 委派给 GPAtomicFile，使所有存档读取共用一套失败分类
 	# （io.open_failed 与 io.parse_failed）与一处将来加 BOM / 编码处理的地方。
-	var gpRead: GPIOResult = GPAtomicFile.gpReadJsonDict(gpPath)
+	var gpRead: GPIOResult = GPCryptoContainer.gpReadFullDict(gpPath)
 	if not gpRead.gpIsOk():
 		return null
 	return GPPIDGraph.gpFromDict(gpRead.gpPayload as Dictionary)
@@ -132,7 +136,7 @@ static func gpReadProject(gpPath: String) -> GPPIDGraph:
 # 因为 GPPIDGraph 目前就是把它存在那里的。
 static func gpWriteSheets(gpSheets: Array, gpPath: String, gpLinks: Array = [],
 		gpAuthor: String = "local", gpAt: String = "", gpPriorRevisions: Array = [],
-		gpMembers: Array = []) -> int:
+		gpMembers: Array = [], gpReview: Dictionary = {}) -> int:
 	if gpSheets.is_empty():
 		return FAILED
 	var gpFilePath: String = gpEnsurePidExt(gpPath)
@@ -171,6 +175,13 @@ static func gpWriteSheets(gpSheets: Array, gpPath: String, gpLinks: Array = [],
 	# W14 修复（2026-11-18）：工程级段改从**当前盘上状态**携带 —— 会话快照参数
 	#（gpMembers）降级为**兜底**：零图纸打开通路没有快照，快照在会话中途也会陈旧。
 	_gpCarryProjectSections(gpOut, gpFilePath, gpMembers)
+	# W15 B3 (ADR-49 D3/D4): the review payload rides ONE key; the session dict wins,
+	# the disk section is the fallback, absence stays byte-stable.
+	# W15 B3（ADR-49 D3/D4）：校审载荷只占一个键；会话字典优先，盘上段兜底，缺席即字节稳定。
+	var gpPriorFull: GPIOResult = GPCryptoContainer.gpReadFullDict(gpFilePath)
+	GPReviewIo.gpAttachReview(gpOut,
+		(gpPriorFull.gpPayload as Dictionary) if (gpPriorFull.gpIsOk()
+			and gpPriorFull.gpPayload is Dictionary) else {}, gpReview)
 	# ADR-43: container-level cross-sheet links go out under the HISTORIC "cross_links" key
 	# (reserved by the multi-document era; the migration chain preserves it). The key is
 	# written ONLY when links exist, and the array is sorted by id so repeated saves are
@@ -204,7 +215,11 @@ static func gpWriteSheets(gpSheets: Array, gpPath: String, gpLinks: Array = [],
 	# W14（ADR-40 D6）：每次多图纸保存都在载荷**完全装配后**（含 cross_links）向 v4 头部
 	# 盖内容修订，使哈希覆盖即将写出的确切内容；链机制归 GPRevision。
 	GPRevision.gpStampRevision(gpOut, gpAuthor, gpAt, gpPriorRevisions)
-	var gpWrite: GPIOResult = GPAtomicFile.gpWriteJsonAtomic(gpFilePath, gpOut)
+	# W15 B5: encryption-aware write — an already-encrypted target stays encrypted
+	# (session password), a plaintext target stays plaintext JSON (byte stability).
+	# W15 B5：加密感知写 —— 已加密目标保持加密（会话密码），明文目标保持明文 JSON
+	#（字节稳定）。
+	var gpWrite: GPIOResult = GPCryptoContainer.gpWriteFullDict(gpFilePath, gpOut)
 	if not gpWrite.gpIsOk():
 		return FAILED
 	return OK
@@ -213,9 +228,9 @@ static func gpWriteSheets(gpSheets: Array, gpPath: String, gpLinks: Array = [],
 # Result-typed variant of gpWriteSheets(). / gpWriteSheets() 的结果类型版本。
 static func gpWriteSheetsResult(gpSheets: Array, gpPath: String, gpLinks: Array = [],
 		gpAuthor: String = "local", gpAt: String = "", gpPriorRevisions: Array = [],
-		gpMembers: Array = []) -> GPIOResult:
+		gpMembers: Array = [], gpReview: Dictionary = {}) -> GPIOResult:
 	var gpErr: int = gpWriteSheets(gpSheets, gpPath, gpLinks, gpAuthor, gpAt, gpPriorRevisions,
-		gpMembers)
+		gpMembers, gpReview)
 	if gpErr != OK:
 		return GPIOResult.gpFailure("io.write_failed", "status.save_fail", gpPath)
 	return GPIOResult.gpSuccess("io.saved", gpPath)
@@ -257,7 +272,7 @@ static func gpReadSheetsWithLinks(gpPath: String) -> GPIOResult:
 	else:
 		var gpFirstRaw: Dictionary = (gpRawSheets[0] as Dictionary).duplicate(true)
 		gpFirstRaw["meta"] = (gpV3.get("meta", {}) as Dictionary).duplicate(true)
-		GPSymbolLibrary.gpSetDocSizeScale(GPSheet.gpScaleForSheetDict(gpFirstRaw))
+		GPSymbolLibrary.gpSetDocSizeScale(GPSheetScale.gpScaleForSheetDict(gpFirstRaw))
 	var gpSheetsOut: Array = []
 	var gpI: int = 0
 	for gpS in gpRawSheets:
@@ -338,6 +353,10 @@ static func gpReadSheetsWithLinks(gpPath: String) -> GPIOResult:
 			# T4a: the roster rides along for the session save write-back.
 			# T4a：名单随行，供会话保存回写。
 			"members": (gpV3.get("members", []) as Array) if (gpV3.get("members") is Array) else [],
+			# W15 B3 (ADR-49 D3/D4): the normalized review payload rides out for the shell
+			# (comment inbox, gate evaluation, record export).
+			# W15 B3（ADR-49 D3/D4）：归一化的校审载荷随行给外壳（意见收件箱、闸评估、记录导出）。
+			"review": GPReviewIo.gpReadReview(gpV3),
 		},
 		"io.loaded", gpPath)
 
@@ -349,7 +368,10 @@ static func gpReadSheetsWithLinks(gpPath: String) -> GPIOResult:
 # 使局域网共享盘上编辑同一存档的两个工作站**在任何一方写入前**就发现冲突。
 # Payload on success: {"revision": String, "revisions": Array}（缺键 → 空串 / 空数组）。
 static func gpReadHeader(gpPath: String) -> GPIOResult:
-	var gpRead: GPIOResult = GPAtomicFile.gpReadJsonDict(gpPath)
+	# W15 B5: encryption-aware — an unlocked container decrypts, a locked one refuses
+	# honestly and the callers degrade to their no-roster paths.
+	# W15 B5：加密感知 —— 已解锁容器透明解密，锁定容器如实拒绝，调用方降级为无名单路径。
+	var gpRead: GPIOResult = GPCryptoContainer.gpReadFullDict(gpPath)
 	if not gpRead.gpIsOk():
 		return gpRead
 	var gpDict: Dictionary = gpRead.gpPayload as Dictionary

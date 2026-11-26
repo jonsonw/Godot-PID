@@ -1,0 +1,136 @@
+class_name GPReviewCoordinator
+extends RefCounted
+# Copyright © 2026 Jonson Wang
+#
+# Session review STATE holder (W15 B4 / ADR-49 D3/D4): the normalized review payload synced
+# from the archive on load, written back into every save, and consulted by the review UI
+# (comment inbox, issue gate, chain dialog) and the gated exports.
+# 会话校审**状态**持有者（W15 B4 / ADR-49 D3/D4）：载入时从存档同步归一化校审载荷，每次
+# 保存回写，并供校审 UI（意见收件箱、出图闸、链设置）与受闸导出读取。
+#
+# WHY STATICS / 为何静态: exactly the GPPermissions precedent (ADR-49 D1) — the review
+# state belongs to the SESSION, not to a widget; every consumer (menus, panels, dialogs)
+# reaches it without contract churn; headless tests reset it first (static hygiene).
+# 与 GPPermissions 同一先例（ADR-49 D1）——校审状态属于**会话**而非控件；所有消费方
+#（菜单 / 面板 / 弹窗）零契约改动直达；headless 测试先重置（静态卫生）。
+#
+# Layer note / 分层注记: this lives in ui/ because its one dynamic input (the roster
+# presence) and its one consumer (the shell) are ui-side; the MODEL and the GATE are pure
+# core (GPReviewComment / GPReviewChain), the PERSISTENCE is io (GPReviewIo). This file
+# holds no logic beyond state plumbing.
+# 本文件住 ui/ 是因为其唯一的动态输入（名单存在性）与唯一消费方（外壳）在 ui 侧；模型与
+# 闸是纯 core（GPReviewComment / GPReviewChain），持久化归 io（GPReviewIo）。
+# 本文件除状态管线外不含任何逻辑。
+#
+# Coding rule: every variable declares its type explicitly; every function is static.
+# 编码规范：所有变量显式声明类型；函数全部静态。
+
+# The session review state (normalized). Empty dict = no archive loaded yet.
+# 会话校审状态（已归一化）。空字典 = 尚未载入存档。
+static var gpReview: Dictionary = {}
+
+# Whether the loaded archive carries a member roster (the D4 order-1 input).
+# 载入的存档是否带成员名单（D4 判定序 1 的输入）。
+static var gpHasRoster: bool = false
+
+
+# Reset everything (static hygiene for tests and for closing a project).
+# 全部重置（测试与关闭工程的静态卫生）。
+static func gpReset() -> void:
+	gpReview = {}
+	gpHasRoster = false
+
+
+# Sync from a load payload's "review" key (already normalized by GPReviewIo) and the
+# roster presence. / 从载入载荷的 "review" 键（GPReviewIo 已归一化）与名单存在性同步。
+static func gpSyncFromPayload(gpPayloadReview: Dictionary, gpMembers: Array) -> void:
+	gpReview = gpPayloadReview
+	if gpReview.is_empty():
+		gpReview = GPReviewIo.gpEmptyReview()
+	gpHasRoster = not gpMembers.is_empty()
+
+
+# The dict to ride into the next save. / 随下一次保存写出的字典。
+static func gpReviewForSave() -> Dictionary:
+	return gpReview
+
+
+# The chain config (defaults when nothing synced). / 链配置（未同步时取默认）。
+static func gpChain() -> Dictionary:
+	if gpReview.is_empty():
+		return GPReviewChain.gpDefaultChain()
+	return gpReview.get("chain", GPReviewChain.gpDefaultChain()) as Dictionary
+
+
+# Replace the chain config (manager action) and return the updated review.
+# 替换链配置（管理者动作），返回更新后的校审。
+static func gpSetChain(gpChain: Dictionary) -> Dictionary:
+	if gpReview.is_empty():
+		gpReview = GPReviewIo.gpEmptyReview()
+	gpReview["chain"] = gpChain
+	return gpReview
+
+
+# Replace the comment list wholesale after a closed-loop mutation, keeping the reference
+# identity of gpReview. / 闭环变更后整体替换意见表，保持 gpReview 的引用同一性。
+static func gpSetComments(gpComments: Array) -> Dictionary:
+	if gpReview.is_empty():
+		gpReview = GPReviewIo.gpEmptyReview()
+	gpReview["comments"] = gpComments
+	return gpReview
+
+
+# Find one comment by id (returns {} when absent). / 按 id 找一条意见（缺席返回 {}）。
+static func gpCommentById(gpCommentId: String) -> Dictionary:
+	for gpRaw in gpCommentsAll():
+		var gpC: Dictionary = gpRaw as Dictionary
+		if str(gpC.get("id", "")) == gpCommentId:
+			return gpC
+	return {}
+
+
+# All comments (read-only view). / 全部意见（只读视图）。
+static func gpCommentsAll() -> Array:
+	if gpReview.is_empty():
+		return [] as Array
+	return gpReview.get("comments", []) as Array
+
+
+# All signoffs (read-only view). / 全部签出（只读视图）。
+static func gpSignoffs() -> Array:
+	if gpReview.is_empty():
+		return [] as Array
+	return gpReview.get("signoffs", []) as Array
+
+
+# Append one signoff record. / 追加一条签出记录。
+static func gpAddSignoff(gpRecord: Dictionary) -> void:
+	if gpReview.is_empty():
+		gpReview = GPReviewIo.gpEmptyReview()
+	var gpSigns: Array = (gpReview.get("signoffs", []) as Array).duplicate(true)
+	gpSigns.append(gpRecord)
+	gpReview["signoffs"] = gpSigns
+
+
+# Append one markup stroke (red pen; never in the loop). / 追加一条红笔笔迹（不进闭环）。
+static func gpAddMarkup(gpStroke: Dictionary) -> void:
+	if gpReview.is_empty():
+		gpReview = GPReviewIo.gpEmptyReview()
+	var gpMarks: Array = (gpReview.get("markups", []) as Array).duplicate(true)
+	gpMarks.append(gpStroke)
+	gpReview["markups"] = gpMarks
+
+
+# All markups (read-only view). / 全部红笔标注（只读视图）。
+static func gpCommentsMarkups() -> Array:
+	if gpReview.is_empty():
+		return [] as Array
+	return gpReview.get("markups", []) as Array
+
+
+# Replace the markup list wholesale after a clear / drop, keeping the reference identity of
+# gpReview. / 清除 / 过滤后整体替换标注表，保持 gpReview 的引用同一性。
+static func gpSetMarkups(gpMarks: Array) -> void:
+	if gpReview.is_empty():
+		gpReview = GPReviewIo.gpEmptyReview()
+	gpReview["markups"] = gpMarks

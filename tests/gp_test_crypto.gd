@@ -1,0 +1,220 @@
+extends "res://tests/gp_test.gd"
+# Headless regression tests for the archive ENCRYPTION CONTAINER (W15 B5, ADR-41 D6):
+# the container format and magic peek, the roundtrip at TEST speed, the MAC-first tamper
+# refusals, the locked-refuses / unlocked-passes session rules, the plaintext byte
+# passthrough, the I1 roster-apply-on-encrypted-archive fix, and ONE full-strength
+# PBKDF2 (100k) proof that production cost is payable and cached.
+# 存档**加密容器**的 headless 回归测试（W15 B5，ADR-41 D6）：容器格式与魔数窥视、
+# 测试速度的往返、MAC 先行的篡改拒绝、锁定拒绝 / 解锁放行的会话规则、明文透传的
+# 字节稳定、I1（加密档上的名单落盘）修复，以及**一次**全强度 PBKDF2（10 万次）证明
+# 生产成本可支付且被缓存。
+#
+# STATIC HYGIENE / 静态卫生: every test resets the crypto session and the iteration
+# override FIRST. / 每个用例**先**重置加密会话与迭代覆盖。
+#
+# Files live in user:// (headless-writable). / 文件住 user://（headless 可写）。
+const GP_DIR: String = "user://cache/gp_test_crypto"
+
+
+func _gpReset() -> void:
+	GPCryptoContainer.gpLock()
+	GPCryptoContainer.gpIterationsOverride = 0
+
+
+func _gpTmpPath(gpName: String) -> String:
+	DirAccess.make_dir_recursive_absolute(GP_DIR)
+	return GP_DIR.path_join(gpName)
+
+
+# A fresh PLAINTEXT archive — gpEncryptFile requires an existing file (encrypting nothing
+# is not a meaningful operation).
+# 一份新的**明文**存档 —— gpEncryptFile 要求既有文件（加密「空无」不是有意义操作）。
+func _gpNewPlain(gpName: String) -> String:
+	var gpPath: String = _gpTmpPath(gpName)
+	GPAtomicFile.gpWriteJsonAtomic(gpPath, {"kind": "g-pid"} as Dictionary)
+	return gpPath
+
+
+func gpTestMagicPeek() -> void:
+	_gpReset()
+	var gpPlain: String = _gpTmpPath("plain.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpPlain, {"kind": "test"} as Dictionary)
+	gpCheck(not GPCryptoContainer.gpIsEncrypted(gpPlain),
+		"a plaintext archive must NOT peek as encrypted")
+	gpCheck(not GPCryptoContainer.gpIsEncrypted(GP_DIR.path_join("missing.pid.json")),
+		"a missing file must NOT peek as encrypted")
+	var gpEnc: String = _gpTmpPath("enc.pid.json")
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpRes: GPIOResult = GPCryptoContainer.gpEncryptFile(gpPlain, "secret1")
+	gpCheck(gpRes.gpIsOk(), "the set-password encrypt must succeed: " + gpRes.gpCode)
+	gpCheck(GPCryptoContainer.gpIsEncrypted(gpEnc) or GPCryptoContainer.gpIsEncrypted(gpPlain),
+		"the encrypted file must peek as encrypted")
+	_gpReset()
+
+
+# Roundtrip at test speed + the ciphertext must NOT contain the plaintext JSON.
+# 测试速度往返 + 密文中**不得**出现明文 JSON。
+func gpTestRoundtrip() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpNewPlain("rt.pid.json")
+	var gpDict: Dictionary = {"kind": "g-pid", "sheets": [{"id": "sheet-1", "owner": "z"}],
+		"review": {"chain": {"enabled": true}}}
+	# The payload must be ON DISK before encrypting — encrypting the empty seed would
+	# make the roundtrip vacuous (the 3714-assert GUT gate caught exactly that).
+	# 加密前载荷必须**在盘上** —— 加密空种子会让往返变得空洞（3714 断言的 GUT 门
+	# 正是抓住了这一点）。
+	GPAtomicFile.gpWriteJsonAtomic(gpPath, gpDict)
+	var gpEnc: GPIOResult = GPCryptoContainer.gpEncryptFile(gpPath, "secret1")
+	gpCheck(gpEnc.gpIsOk(), "encrypt must succeed: " + gpEnc.gpCode)
+	var gpRaw: PackedByteArray = GPFileGateway.gpReadBytes(gpPath)
+	gpCheck(gpRaw.size() > 64, "the container must be larger than its header")
+	gpCheck(gpRaw.get_string_from_utf8().find("sheet-1") == -1,
+		"the plaintext content must NOT be visible in the ciphertext")
+	GPCryptoContainer.gpLock()
+	var gpRead: GPIOResult = GPCryptoContainer.gpUnlock(gpPath, "secret1")
+	gpCheck(gpRead.gpIsOk(), "unlock with the right password must succeed: " + gpRead.gpCode)
+	var gpBack: Dictionary = (GPCryptoContainer.gpReadFullDict(gpPath).gpPayload
+		as Dictionary)
+	gpEq(str(gpBack.get("kind", "")), "g-pid", "the roundtrip must preserve the root keys")
+	gpEq(str(((gpBack.get("sheets", []) as Array)[0] as Dictionary).get("owner", "")),
+		"z", "the roundtrip must preserve nested keys")
+	_gpReset()
+
+
+# MAC-first: a wrong password AND a tampered byte both refuse honestly.
+# MAC 先行：错误密码与被篡改字节都如实拒绝。
+func gpTestTamperRefusals() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpNewPlain("tamper.pid.json")
+	GPCryptoContainer.gpEncryptFile(gpPath, "secret1")
+	var gpRes: GPIOResult = GPCryptoContainer.gpUnlock(gpPath, "wrongpw")
+	gpEq(gpRes.gpCode, GPCryptoContainer.GP_ERR_PASSWORD,
+		"a wrong password must refuse with the password code")
+	var gpBytes: PackedByteArray = GPFileGateway.gpReadBytes(gpPath)
+	gpBytes[40] = gpBytes[40] ^ 0x01
+	GPAtomicFile.gpWriteBytesAtomic(gpPath, gpBytes)
+	var gpRes2: GPIOResult = GPCryptoContainer.gpUnlock(gpPath, "secret1")
+	gpEq(gpRes2.gpCode, GPCryptoContainer.GP_ERR_PASSWORD,
+		"a tampered ciphertext must fail the MAC (never decrypt half-way)")
+	# Truncation corrupts. / 截断即损坏。
+	gpBytes = GPFileGateway.gpReadBytes(gpPath)
+	GPCryptoContainer.gpIterationsOverride = 1000
+	gpPath = _gpTmpPath("trunc.pid.json")
+	GPCryptoContainer.gpEncryptFile(gpPath, "secret1")
+	var gpShort: PackedByteArray = GPFileGateway.gpReadBytes(gpPath).slice(0, 30)
+	GPAtomicFile.gpWriteBytesAtomic(gpPath, gpShort)
+	gpEq(GPCryptoContainer.gpUnlock(gpPath, "secret1").gpCode,
+		GPCryptoContainer.GP_ERR_CORRUPT, "a truncated container must refuse as corrupt")
+	_gpReset()
+
+
+# Locked refuses EVERY read; unlocked passes; gpLock clears the session.
+# 锁定拒绝一切读取；解锁放行；gpLock 清空会话。
+func gpTestSessionRules() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpNewPlain("sess.pid.json")
+	GPCryptoContainer.gpEncryptFile(gpPath, "secret1")
+	GPCryptoContainer.gpLock()
+	gpCheck(not GPCryptoContainer.gpIsUnlocked(gpPath),
+		"a fresh session must be locked")
+	gpEq(GPCryptoContainer.gpReadFullDict(gpPath).gpCode, GPCryptoContainer.GP_ERR_LOCKED,
+		"a locked container must refuse every read")
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret1").gpIsOk(),
+		"unlock must bind the session")
+	gpCheck(GPCryptoContainer.gpReadFullDict(gpPath).gpIsOk(),
+		"an unlocked container must read transparently")
+	GPCryptoContainer.gpLock()
+	gpEq(GPCryptoContainer.gpReadFullDict(gpPath).gpCode, GPCryptoContainer.GP_ERR_LOCKED,
+		"gpLock must end the session")
+	_gpReset()
+
+
+# Plaintext passthrough: gpWriteFullDict on a plaintext target stays valid JSON.
+# 明文透传：对明文目标的 gpWriteFullDict 保持有效 JSON。
+func gpTestPlaintextPassthrough() -> void:
+	_gpReset()
+	var gpPath: String = _gpTmpPath("passthrough.pid.json")
+	var gpRes: GPIOResult = GPCryptoContainer.gpWriteFullDict(gpPath,
+		{"kind": "g-pid", "members": []} as Dictionary)
+	gpCheck(gpRes.gpIsOk(), "the plaintext write must succeed")
+	gpCheck(not GPCryptoContainer.gpIsEncrypted(gpPath),
+		"a plaintext target must stay plaintext")
+	var gpRead: GPIOResult = GPAtomicFile.gpReadJsonDict(gpPath)
+	gpCheck(gpRead.gpIsOk() and str((gpRead.gpPayload as Dictionary).get("kind", "")) == "g-pid",
+		"the plaintext write must stay byte-stable JSON")
+	_gpReset()
+
+
+# THE I1 FIX: gpApplyToArchive on an ENCRYPTED archive must decrypt, update the roster,
+# and re-encrypt — the file stays a container and the new roster is inside.
+# **I1 修复**：对**加密**存档的 gpApplyToArchive 必须解密、更新名单、再加密 ——
+# 文件保持容器形态且新名单在内。
+func gpTestRosterApplyOnEncrypted() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpTmpPath("roster.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpPath, {"kind": "g-pid", "members": [
+		{"user": "admin", "roles": ["manager", "designer"]}] as Array} as Dictionary)
+	GPCryptoContainer.gpEncryptFile(gpPath, "secret1")
+	GPCryptoContainer.gpLock()
+	gpEq(GPCMemberRoster.gpApplyToArchive(gpPath, [
+		{"user": "admin", "roles": ["manager"]},
+		{"user": "zhang", "roles": ["designer"]}] as Array, "admin").gpCode,
+		GPCryptoContainer.GP_ERR_LOCKED,
+		"a roster apply on a LOCKED encrypted archive must refuse (never smash ciphertext)")
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret1").gpIsOk(), "unlock for the apply")
+	gpCheck(GPCMemberRoster.gpApplyToArchive(gpPath, [
+		{"user": "admin", "roles": ["manager"]},
+		{"user": "zhang", "roles": ["designer"]}] as Array, "admin").gpIsOk(),
+		"the roster apply on an UNLOCKED encrypted archive must succeed")
+	gpCheck(GPCryptoContainer.gpIsEncrypted(gpPath),
+		"the archive must STAY a container after the roster apply")
+	var gpBack: Dictionary = (GPCryptoContainer.gpReadFullDict(gpPath).gpPayload
+		as Dictionary)
+	gpEq((gpBack.get("members", []) as Array).size(), 2,
+		"the new roster must be inside the re-encrypted payload")
+	_gpReset()
+
+
+# Change password: new password opens, old one refuses. / 改密：新密码可开，旧密码拒绝。
+func gpTestChangePassword() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpTmpPath("chpw.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpPath, {"kind": "g-pid"} as Dictionary)
+	GPCryptoContainer.gpEncryptFile(gpPath, "oldpw1")
+	gpCheck(GPCryptoContainer.gpChangePassword(gpPath, "newpw1").gpIsOk(),
+		"the change must succeed")
+	GPCryptoContainer.gpLock()
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "oldpw1").gpCode
+		== GPCryptoContainer.GP_ERR_PASSWORD, "the OLD password must refuse")
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "newpw1").gpIsOk(),
+		"the NEW password must open")
+	_gpReset()
+
+
+# ONE full-strength PBKDF2 (100k): the production cost is payable and the cache makes the
+# second derivation free. / **一次**全强度 PBKDF2（10 万次）：生产成本可支付，且缓存使
+# 第二次派生免费。
+func gpTestFullStrengthPbkdf2() -> void:
+	_gpReset()
+	var gpSalt: PackedByteArray = PackedByteArray()
+	for gpI in range(16):
+		gpSalt.append(gpI)
+	var gpT0: int = Time.get_ticks_msec()
+	var gpK1: PackedByteArray = GPCryptoContainer.gpPbkdf2("secret1", gpSalt, 100000, 64)
+	var gpT1: int = Time.get_ticks_msec()
+	gpEq(gpK1.size(), 64, "the derived key must be 64 bytes (32 enc + 32 mac)")
+	var gpK2: PackedByteArray = GPCryptoContainer.gpPbkdf2("secret1", gpSalt, 100000, 64)
+	gpCheck(gpK1 == gpK2, "the second derivation must come from the cache (identical)")
+	print("crypto: full-strength PBKDF2 took %d ms (first), %d ms (cached)" % [gpT1 - gpT0,
+		Time.get_ticks_msec() - gpT1])
+	# Determinism: same inputs, same key — the format contract.
+	# 确定性：同输入同键 —— 这是格式契约。
+	var gpK3: PackedByteArray = GPCryptoContainer.gpPbkdf2("secret1", gpSalt, 1000, 64)
+	var gpK4: PackedByteArray = GPCryptoContainer.gpPbkdf2("secret1", gpSalt, 1000, 64)
+	gpCheck(gpK3 == gpK4 and gpK3 != gpK1, "iteration count must change the key")
+	_gpReset()

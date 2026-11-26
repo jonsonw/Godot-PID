@@ -23,11 +23,16 @@ extends RefCounted
 # 正在编辑的拓扑图。命令在其上增 / 删 / 改节点、边与注释图形。
 var gpGraph: GPPIDGraph = null
 
+# W15 B2 (ADR-49 D2): the sheet the edited graph belongs to, injected at bind time.
+# Null = no ownership gate (symbol editor, headless tests, peer-graph halves).
+# W15 B2（ADR-49 D2）：被编辑图所属的图纸，绑定时注入。空 = 不设归属闸
+#（符号编辑器、headless 测试、跨图纸命令的对端半边）。
 # Id source for objects a command creates. Shared with the canvas so generated ids stay
 # unique across interactive and programmatic edits (and later across sheets, W21).
 # 命令创建对象所用的 id 来源。与画布共享，使生成的 id 在交互改动与程序化改动之间
 # 保持唯一（未来跨图纸亦唯一，W21）。
 var gpIds: GPIdGen = null
+var gpSheet: GPSheet = null
 
 
 # Both collaborators may be supplied up front; a null graph simply makes every command
@@ -42,9 +47,10 @@ var gpTags: GPTagRegistry = null
 # refuse to run (gpIsReady()) instead of crashing on a nil dereference.
 # 两个协作者可在构造时一次给全；图为 null 时命令只是拒绝执行（gpIsReady()），而非空引用崩溃。
 func _init(gpInGraph: GPPIDGraph = null, gpInIds: GPIdGen = null,
-		gpInTags: GPTagRegistry = null) -> void:
+		gpInTags: GPTagRegistry = null, gpInSheet: GPSheet = null) -> void:
 	gpGraph = gpInGraph
 	gpIds = gpInIds
+	gpSheet = gpInSheet
 	gpTags = gpInTags
 
 

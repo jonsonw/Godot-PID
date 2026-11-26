@@ -59,7 +59,15 @@ var _gpSwitching: bool = false
 #（v1.3.2），两者都经**契约**取得（此处不碰场景树）。首次接触把两者的点击接到资料对话框
 #（角色管理仍归管理者）。
 func gpSetSessionUser(gpUser: String) -> void:
+	# W15 B1 (ADR-49 D1): install the permission session context BEFORE mirroring —
+	# the member's roles feed every gate; "local" / unknown clears it (no-gate legacy
+	# stays all-allow). / W15 B1（ADR-49 D1）：镜像**之前**先装权限会话上下文 ——
+	# 成员角色喂给所有闸门；"local" / 未知即清除（无门遗留保持全放行）。
+	_gpSyncPermissionSession(gpUser)
 	gpHost.gpCurrentUser = gpUser
+	# W15 B6: login is the FIRST entry of every session trail.
+	# W15 B6：登录是每个会话轨迹的第一条。
+	GPAuditWriter.gpRecord(gpUser, "login", "", "")
 	var gpBar: GPStatusBar = gpHost.gpStatusBarChip()
 	if gpBar != null:
 		if not gpBar.gpChangePasswordRequested.is_connected(gpPromptProfile):
@@ -70,6 +78,21 @@ func gpSetSessionUser(gpUser: String) -> void:
 		if not gpQuick.gpUserMenuAction.is_connected(_gpOnUserMenu):
 			gpQuick.gpUserMenuAction.connect(_gpOnUserMenu)
 		gpQuick.gpSetUser(gpUser)
+
+
+# Resolve the member's roles from the live roster and install the permission session
+# (GPPermissions, app layer). A roster EDIT (manager panel) re-calls gpSetSessionUser
+# or this blade to refresh roles mid-session.
+# 从活名单解析成员角色并安装权限会话（GPPermissions，app 层）。名单**变更**（管理者
+# 面板）后重调 gpSetSessionUser 或本刀即可中途刷新角色。
+func _gpSyncPermissionSession(gpUser: String) -> void:
+	var gpRoles: Array[String] = []
+	if gpUser != "" and gpUser != "local":
+		var gpRaw: Variant = GPCMemberRoster.gpFind(gpMembers, gpUser).get("roles", null)
+		if gpRaw is Array:
+			for gpR in gpRaw as Array:
+				gpRoles.append(str(gpR))
+	GPPermissions.gpSetSession(gpUser, gpRoles)
 
 
 # v1.3.4: the session-user dropdown (top quick toolbar): 修改密码 / 退出登录 / 切换用户.
@@ -119,6 +142,13 @@ var _gpLockedPath: String = ""
 # The archive the login dialog authenticates against (the dialog re-reads it LIVE on
 # every submit). / 登录对话框鉴权用的存档路径（对话框每次提交**实时重读**）。
 var _gpCurrentPath: String = ""
+
+
+# W15 B5: the encrypt dialog needs the CURRENT archive path; the shell contract does
+# not carry it, so the coordinator exposes its own.
+# W15 B5：加密弹窗需要**当前**存档路径；外壳契约未携带，协调者自曝。
+func gpCurrentArchivePath() -> String:
+	return _gpCurrentPath
 
 
 # Called by file_coordinator AFTER a successful archive load. Resets the session to

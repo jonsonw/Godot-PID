@@ -35,6 +35,13 @@ var _gpUndoStack: Array[GPCommand] = []
 # 已撤销、等待重做的命令；队尾是下一个重做候选。
 var _gpRedoStack: Array[GPCommand] = []
 
+# W15 B2 (ADR-49 D2): machine-readable reason the LAST gate refusal produced ("" when the
+# last gpDo was not gate-refused). The ownership gate itself lives in GPOwnershipGuard; the
+# stack only records the code so services/UI can surface WHY a mutation silently failed.
+# W15 B2（ADR-49 D2）：最近一次闸拒绝的机器可读原因（最近一次 gpDo 未被闸拒绝时为 ""）。
+# 归属闸本体在 GPOwnershipGuard；栈只记录拒绝码，供服务 / UI 说明「改动为何静默失败」。
+var gpLastGateRefusal: String = ""
+
 
 # Execute and record a command. Returns false (and records nothing) when the command
 # reports it did nothing, so no empty undo step ever reaches the user.
@@ -43,8 +50,21 @@ var _gpRedoStack: Array[GPCommand] = []
 func gpDo(gpCmd: GPCommand, gpCtx: GPCommandContext) -> bool:
 	if gpCmd == null or gpCtx == null:
 		return false
+	# W15 B2 (ADR-49 D2): the single funnel for every graph mutation. A context bound to a
+	# sheet passes the ownership gate first; a context without a sheet (symbol editor,
+	# headless tests, peer-graph halves) is never gated — the legacy open semantics.
+	# W15 B2（ADR-49 D2）：所有图变更的唯一汇接点。绑定了图纸的上下文先过归属闸；
+	# 未绑图纸的上下文（符号编辑器、headless 测试、对端图半边）永不设闸——即遗留开放语义。
+	gpLastGateRefusal = ""
+	if gpCtx.gpSheet != null and not GPOwnershipGuard.gpCanEditSheet(gpCtx.gpSheet):
+		gpLastGateRefusal = GPOwnershipGuard.gpRefusalCode(gpCtx.gpSheet)
+		return false
 	if not gpCmd.gpExecute(gpCtx):
 		return false
+	# W15 B6 (ADR-49): audit the SUCCESSFUL mutation at the ONE funnel — user, what, where.
+	# W15 B6（ADR-49）：在唯一汇接点审计**成功**的变更 —— 谁、做了什么、在哪张图。
+	GPAuditWriter.gpRecord(GPPermissions.gpSessionUser, "cmd." + gpCmd.gpLabel,
+		gpCtx.gpSheet.gpId if gpCtx.gpSheet != null else "", "")
 	_gpUndoStack.append(gpCmd)
 	while _gpUndoStack.size() > gpLimit and not _gpUndoStack.is_empty():
 		_gpUndoStack.remove_at(0)

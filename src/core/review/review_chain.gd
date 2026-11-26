@@ -1,0 +1,198 @@
+class_name GPReviewChain
+extends RefCounted
+# Copyright © 2026 Jonson Wang
+#
+# The three-stage review chain and the ISSUE GATE (W15 B3 / ADR-49 D4). Pure core: no io, no
+# app, no widgets. The chain lives in the container header (manager-written, optional key);
+# signoffs are the audit records; gpGate() evaluates the D4 decision ORDER for one sheet.
+# 三级校审链与**出图闸**（W15 B3 / ADR-49 D4）。纯 core：无 io、无 app、无控件。链配置住在
+# 容器 header（管理者写，可选键）；签出记录即审计记录；gpGate() 按判定序评估单张图纸。
+#
+# D4 decision order / 判定序:
+#   1. no credential roster AND chain disabled -> PASS (the open-source default experience);
+#   2. chain disabled (T-7 skip: small projects / solo designers / draft issues)
+#        -> only DRC is checked (waiver-cleared findings do not count, ADR-39);
+#   3. chain enabled -> DRC + every level signed/confirmed + self-review avoidance (T-4:
+#        the sheet owner can never sit on a review level for their own sheet);
+#   4. failures -> per-item machine-readable codes:
+#        issue.drc_fail / issue.level_pending / issue.comments_open / issue.self_review
+#   1. 无凭据名单且链未启用 → 放行（开源默认体验）；
+#   2. 链未启用（T-7 跳过：小型项目 / 独立设计师 / draft 方案版）→ 只查 DRC
+#        （豁免项不算未清，衔接 ADR-39）；
+#   3. 链启用 → DRC + 各级签出 + 自审回避（T-4：本图设计者不得任该图校审级）；
+#   4. 不满足 → 逐项机器可读拒绝码（见上）。
+#
+# The two signoff RESULTS are deliberately distinct — "never reviewed" and "reviewed, no
+# findings" must not be confusable in data (D4).
+# 两种签出结果刻意区分 —— 「没审」与「审过没问题」在数据上不可混淆（D4）。
+#
+# Coding rule: every variable declares its type explicitly; every function is static.
+# 编码规范：所有变量显式声明类型；函数全部静态。
+
+# Signoff results. / 签出结果。
+const GP_RESULT_CONFIRMED: String = "confirmed"
+const GP_RESULT_COMMENTS_CLOSED: String = "comments_closed"
+
+# Gate refusal codes (one per missing item). / 出图闸拒绝码（每缺一项一条）。
+const GP_GATE_DRC: String = "issue.drc_fail"
+const GP_GATE_LEVEL: String = "issue.level_pending"
+const GP_GATE_COMMENTS: String = "issue.comments_open"
+const GP_GATE_SELF: String = "issue.self_review"
+
+
+# The default chain: disabled, three standard levels. Level ids are stable machine keys;
+# display names are data (the UI translates or shows them verbatim).
+# 默认链：停用、三个标准级别。级别 id 是稳定机器键；显示名是数据（UI 翻译或原样展示）。
+static func gpDefaultChain() -> Dictionary:
+	return {
+		"enabled": false,
+		"levels": [
+			{"id": "check", "name": "校对", "reviewer": ""},
+			{"id": "audit", "name": "审核", "reviewer": ""},
+			{"id": "approve", "name": "审定", "reviewer": ""},
+		] as Array,
+	}
+
+
+# Normalize a raw chain dict from the header: defaults for everything absent, drop
+# malformed levels, guarantee unique non-empty ids.
+# 归一化来自 header 的原始链字典：缺省补默认、剔除残缺级别、保证 id 唯一且非空。
+static func gpNormalize(gpRaw: Variant) -> Dictionary:
+	var gpOut: Dictionary = gpDefaultChain()
+	if not (gpRaw is Dictionary):
+		return gpOut
+	var gpD: Dictionary = gpRaw as Dictionary
+	gpOut["enabled"] = bool(gpD.get("enabled", false))
+	var gpSeen: Dictionary = {}
+	var gpLevels: Array = []
+	for gpRawL in gpD.get("levels", []) as Array:
+		var gpL: Dictionary = gpRawL as Dictionary
+		if gpL.is_empty():
+			continue
+		var gpId: String = str(gpL.get("id", "")).strip_edges()
+		if gpId.is_empty() or gpSeen.has(gpId):
+			continue
+		gpSeen[gpId] = true
+		gpLevels.append({
+			"id": gpId,
+			"name": str(gpL.get("name", gpId)),
+			"reviewer": str(gpL.get("reviewer", "")),
+		})
+	if not gpLevels.is_empty():
+		gpOut["levels"] = gpLevels
+	return gpOut
+
+
+# Whether the chain is switched ON for this project. / 本工程的链是否启用。
+static func gpIsEnabled(gpChain: Dictionary) -> bool:
+	return bool(gpChain.get("enabled", false))
+
+
+# Ordered level ids. / 有序级别 id。
+static func gpLevelIds(gpChain: Dictionary) -> Array[String]:
+	var gpOut: Array[String] = []
+	for gpRaw in gpChain.get("levels", []) as Array:
+		gpOut.append(str((gpRaw as Dictionary).get("id", "")))
+	return gpOut
+
+
+# Build one signoff record. / 构建一条签出记录。
+static func gpSignRecord(gpSheetId: String, gpLevelId: String, gpReviewer: String,
+		gpAt: String, gpResult: String) -> Dictionary:
+	return {
+		"sheet_id": gpSheetId,
+		"level": gpLevelId,
+		"reviewer": gpReviewer,
+		"at": gpAt,
+		"result": gpResult,
+	}
+
+
+# Normalize a raw signoff list. / 归一化原始签出列表。
+static func gpNormalizeSignoffs(gpRaw: Array) -> Array:
+	var gpOut: Array = []
+	for gpRawS in gpRaw:
+		var gpS: Dictionary = gpRawS as Dictionary
+		if gpS.is_empty() or str(gpS.get("sheet_id", "")).is_empty():
+			continue
+		var gpResult: String = str(gpS.get("result", ""))
+		if gpResult != GP_RESULT_CONFIRMED and gpResult != GP_RESULT_COMMENTS_CLOSED:
+			continue
+		gpOut.append({
+			"sheet_id": str(gpS.get("sheet_id", "")),
+			"level": str(gpS.get("level", "")),
+			"reviewer": str(gpS.get("reviewer", "")),
+			"at": str(gpS.get("at", "")),
+			"result": gpResult,
+		})
+	return gpOut
+
+
+# The recorded result for one sheet+level ("" = never signed).
+# 某图纸某级别的已录结果（"" = 从未签出）。
+static func gpSignedResult(gpSignoffs: Array, gpSheetId: String, gpLevelId: String) -> String:
+	for gpRaw in gpSignoffs:
+		var gpS: Dictionary = gpRaw as Dictionary
+		if str(gpS.get("sheet_id", "")) == gpSheetId \
+				and str(gpS.get("level", "")) == gpLevelId:
+			return str(gpS.get("result", ""))
+	return ""
+
+
+# Levels whose ASSIGNED reviewer is the sheet owner — T-4 self-review avoidance: those
+# levels can never be validly signed and the manager must reassign. An unowned sheet
+# blocks nothing.
+# 被指派的校审者恰是图纸归属者的级别 —— T-4 自审回避：这些级别永远无法有效签出，
+# 管理者必须改派。无主图纸不构成回避。
+static func gpSelfBlockedLevels(gpChain: Dictionary, gpOwner: String) -> Array[String]:
+	var gpOut: Array[String] = []
+	if gpOwner.is_empty():
+		return gpOut
+	for gpRaw in gpChain.get("levels", []) as Array:
+		var gpL: Dictionary = gpRaw as Dictionary
+		if str(gpL.get("reviewer", "")) == gpOwner:
+			gpOut.append(str(gpL.get("id", "")))
+	return gpOut
+
+
+# THE ISSUE GATE for one sheet. Returns the list of missing items (empty = pass); each item
+# is {"code", "detail", "params"} so the UI can render a per-item checklist (ADR-48 dialog).
+# 单张图纸的**出图闸**。返回缺项列表（空 = 放行）；每项 {"code", "detail", "params"}，
+# 供 UI 渲染逐项核对清单（ADR-48 弹窗）。
+static func gpGate(gpChain: Dictionary, gpSignoffs: Array, gpComments: Array,
+		gpSheetId: String, gpOwner: String, gpDrcPass: bool,
+		gpHasRoster: bool) -> Array[Dictionary]:
+	var gpEnabled: bool = gpIsEnabled(gpChain)
+	# Order 1: no roster AND no chain — the open-source default passes untouched.
+	# 判定序 1：无名单且链未启用 —— 开源默认体验原样放行。
+	if not gpHasRoster and not gpEnabled:
+		return [] as Array[Dictionary]
+	# Order 2: chain disabled (T-7 skip) — only DRC counts.
+	# 判定序 2：链未启用（T-7 跳过）—— 只查 DRC。
+	if not gpEnabled:
+		var gpDrcOnly: Array[Dictionary] = []
+		if not gpDrcPass:
+			gpDrcOnly.append({"code": GP_GATE_DRC, "detail": "", "params": [] as Array})
+		return gpDrcOnly
+	# Order 3: the full chain. / 判定序 3：完整链。
+	var gpMissing: Array[Dictionary] = []
+	if not gpDrcPass:
+		gpMissing.append({"code": GP_GATE_DRC, "detail": "", "params": [] as Array})
+	var gpBlocked: Dictionary = {}
+	for gpLvlId in gpSelfBlockedLevels(gpChain, gpOwner):
+		gpBlocked[gpLvlId] = true
+		gpMissing.append({"code": GP_GATE_SELF, "detail": str(gpLvlId),
+			"params": [gpLvlId] as Array})
+	for gpRaw in gpChain.get("levels", []) as Array:
+		var gpL: Dictionary = gpRaw as Dictionary
+		var gpLvlId: String = str(gpL.get("id", ""))
+		if gpBlocked.has(gpLvlId):
+			continue
+		if gpSignedResult(gpSignoffs, gpSheetId, gpLvlId) == "":
+			gpMissing.append({"code": GP_GATE_LEVEL, "detail": str(gpL.get("name", gpLvlId)),
+				"params": [str(gpL.get("name", gpLvlId))] as Array})
+	var gpOpen: int = GPReviewComment.gpOpenCount(gpComments, gpSheetId)
+	if gpOpen > 0:
+		gpMissing.append({"code": GP_GATE_COMMENTS, "detail": str(gpOpen),
+			"params": [gpOpen] as Array})
+	return gpMissing

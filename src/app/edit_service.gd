@@ -105,8 +105,8 @@ var gpLastSwapWarning: Array[String] = []
 # [param gpGraph] the topology to edit / 待编辑的拓扑图
 # [param gpIds] shared id generator (ids stay unique across interactive + command edits)
 # [param gpIds] 共享 id 生成器（使交互改动与命令改动的 id 保持唯一）
-func gpBindGraph(gpGraph: GPPIDGraph, gpIds: GPIdGen, gpTags: GPTagRegistry = null) -> void:
-	gpCtx = GPCommandContext.new(gpGraph, gpIds, gpTags)
+func gpBindGraph(gpGraph: GPPIDGraph, gpIds: GPIdGen, gpTags: GPTagRegistry = null, gpSheetIn: GPSheet = null) -> void:
+	gpCtx = GPCommandContext.new(gpGraph, gpIds, gpTags, gpSheetIn)
 	gpStack.gpClear()
 	if gpTags != null:
 		gpTags.gpGraph = gpGraph

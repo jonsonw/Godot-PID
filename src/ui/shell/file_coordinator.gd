@@ -419,7 +419,7 @@ func gpWriteProject(gpPath: String, gpIsAuto: bool = false) -> void:
 	if gpSheets.size() > 1:
 		gpWriteResult = GPProjectIO.gpWriteSheetsResult(gpSheets, gpFilePath,
 			gpHost.gpCenter.gpOffPageLinks, gpHost.gpCurrentUser, Time.get_datetime_string_from_system(),
-			gpHost.gpLoadedRevisions, gpHost.gpLoadedMembers)
+			gpHost.gpLoadedRevisions, gpHost.gpLoadedMembers, GPReviewCoordinator.gpReviewForSave())
 	else:
 		# A single-sheet archive keeps the v2 shape, which has NO sheets[] section — so the
 		# tab title must be stamped into meta["title"], or the migration chain reconstructs

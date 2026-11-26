@@ -85,13 +85,18 @@ static func gpAdd(gpMembers: Array, gpUser: String, gpPassword: String, gpRoles:
 # The SHIPPED default super-admin: username admin, password admin — INVALID by design
 # (5 < 6 chars) so the first-run dialog can never be skipped legitimately. It seeds the
 # roster at archive creation and gpIsDefaultAdmin() detects it on every open.
+# Roles STACK ["manager", "designer"] (T-1, ADR-49 D1): a fresh archive must be USABLE
+# by its first solo member — the matrix v2 denies the manager sheet editing, so the
+# seed carries the designer role too; org projects can downgrade to pure manager.
 # 出厂默认超级管理员：用户名 admin、密码 admin —— **刻意**不合法（5 < 6 位），使首登
 # 强制改密在逻辑上无法被正当跳过。创建存档时种入名单，gpIsDefaultAdmin() 在每次打开时检测。
+# 角色叠加 ["manager", "designer"]（T-1，ADR-49 D1）：新存档的第一位单人成员必须**能用**
+# —— 矩阵 v2 拒管理者改图，故种子同时携带 designer 角色；组织项目可降级为纯 manager。
 static func gpSeedAdmin(gpMembers: Array) -> void:
 	var gpSalt: String = GPIdentityCredentials.gpNewSalt()
 	gpMembers.append({
 		"user": "admin",
-		"roles": ["manager"],
+		"roles": ["manager", "designer"],
 		"enabled": true,
 		"display_name": "Administrator",
 		"email": "",
@@ -211,8 +216,19 @@ static func gpVerifyLogin(gpMembers: Array, gpUser: String, gpPassword: String) 
 # participates in the content hash), write atomically. author stamps last_saved_by.
 # 落盘刀：读档 → 换名单 → 重盖修订（名单参与内容哈希）→ 原子写。author 盖进 last_saved_by。
 static func gpApplyToArchive(gpPath: String, gpMembers: Array, gpAuthor: String) -> GPIOResult:
-	var gpRead: GPIOResult = GPAtomicFile.gpReadJsonDict(gpPath)
+	# I1 fix (W15 B5): the roster apply MUST go through the crypto-aware full-dict
+	# blades — a raw GPAtomicFile read would parse CIPHERTEXT as JSON (fail) and a raw
+	# write would smash the container structure. / I1 修复（W15 B5）：名单落盘必须走
+	# 加密感知的整档刀 —— 裸 GPAtomicFile 读会把**密文**当 JSON 解析（失败），裸写会
+	# 砸坏容器结构。
+	var gpRead: GPIOResult = GPCryptoContainer.gpReadFullDict(gpPath)
 	if not gpRead.gpIsOk():
+		# A LOCKED encrypted archive refuses with ITS OWN honest code (the shell says
+		# "unlock first") — masking it as a generic archive failure would mislead.
+		# 锁定的加密档以**其自身**的诚实拒绝码返回（外壳提示「先解锁」）——
+		# 掩盖成笼统的存档失败会误导。
+		if gpRead.gpCode == GPCryptoContainer.GP_ERR_LOCKED:
+			return gpRead
 		return GPIOResult.gpFailure(GP_ERR_ARCHIVE_FAIL, "identity.roster_apply_fail", gpPath)
 	var gpDict: Dictionary = gpRead.gpPayload as Dictionary
 	for gpM in gpMembers:
@@ -220,6 +236,6 @@ static func gpApplyToArchive(gpPath: String, gpMembers: Array, gpAuthor: String)
 			return GPIOResult.gpFailure(GP_ERR_BAD_USER, "identity.roster_apply_fail", gpPath)
 	gpDict["members"] = gpMembers.duplicate(true)
 	GPRevision.gpStampRevision(gpDict, gpAuthor, Time.get_datetime_string_from_system())
-	if not GPAtomicFile.gpWriteJsonAtomic(gpPath, gpDict).gpIsOk():
+	if not GPCryptoContainer.gpWriteFullDict(gpPath, gpDict).gpIsOk():
 		return GPIOResult.gpFailure("io.write_failed", "identity.roster_apply_fail", gpPath)
 	return GPIOResult.gpSuccess("identity.roster_applied", gpPath)

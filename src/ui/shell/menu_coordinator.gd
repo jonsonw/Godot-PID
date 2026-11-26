@@ -166,6 +166,66 @@ func gpRefreshEditMenu() -> void:
 # state worth persisting and no business in the scene file.
 # 极简「关于」框。刻意在此构建、关闭即释放的 AcceptDialog：它没有值得持久化的状态，
 # 也不该占用场景文件。
+# W15 patch: toggle the red-pen mark overlay on the ACTIVE canvas. Lazy-attach keeps the
+# frozen canvas / center files untouched; a second call detaches (off). Render-only for
+# users without the annotate capability — they still SEE the reviewer's pen.
+# W15 补丁：切换活动画布的红笔标注浮层。惰性挂载使冻结的画布 / 中间区文件零改动；
+# 再次调用即摘除（关闭）。无批注能力者仅只读渲染 —— 依然**看得见**校审者的红笔。
+func gpToggleReviewMarks() -> void:
+	var gpCanvas: GPCanvas2D = gpHost.gpActiveCanvas()
+	if gpCanvas == null:
+		gpHost.gpSetState("status.no_sheet")
+		return
+	var gpLayer: GPMarkLayer = GPMarkLayer.gpAttach(gpCanvas)
+	if gpLayer.gpEditMode:
+		gpLayer.gpSetEditMode(false)
+		gpLayer.queue_free()
+		gpHost.gpSetState("status.marks_off")
+		return
+	gpLayer.gpSetEditMode(true)
+	if gpLayer.gpEditMode:
+		gpHost.gpSetState("status.marks_on")
+	else:
+		# Render-only viewer (no annotate capability): the layer stays, mouse passes through.
+		# 只读查看者（无批注能力）：浮层保留，鼠标穿透。
+		gpHost.gpSetState("status.marks_view")
+
+
+# W15 B4: pick a directory, then hand the WRITING to io (GPReviewIo) — the same
+# ui-picks / io-writes split as the atlas export.
+# W15 B4：先选目录，再把**写盘**交给 io（GPReviewIo）—— 与图册导出同一「ui 选 / io 写」分工。
+func _gpPickReviewRecordDir() -> void:
+	var gpDlg: FileDialog = FileDialog.new()
+	gpDlg.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	gpDlg.access = FileDialog.ACCESS_FILESYSTEM
+	gpDlg.dir_selected.connect(_gpOnReviewRecordDir)
+	gpDlg.dir_selected.connect(gpDlg.queue_free)
+	gpDlg.canceled.connect(gpDlg.queue_free)
+	gpHost.add_child(gpDlg)
+	gpDlg.popup_centered(Vector2i(720, 480))
+
+
+func _gpOnReviewRecordDir(gpDirPath: String) -> void:
+	var gpRes: GPIOResult = GPReviewIo.gpExportRecord(GPReviewCoordinator.gpReviewForSave(),
+		gpSheetNames(), {"output_dir": gpDirPath} as Dictionary)
+	if not gpRes.gpIsOk():
+		gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpCode])
+		return
+	gpHost.gpSetState("status.review_record_exported", [gpDirPath])
+
+
+# sheet_id -> tab title for the record rows. / 记录行用的 sheet_id → 标签标题映射。
+func gpSheetNames() -> Dictionary:
+	var gpOut: Dictionary = {}
+	if gpHost == null or gpHost.gpCenter == null:
+		return gpOut
+	for gpSheet in gpHost.gpCenter.gpToSheets():
+		var gpS: GPSheet = gpSheet as GPSheet
+		if gpS != null:
+			gpOut[gpS.gpId] = gpS.gpName
+	return gpOut
+
+
 func gpShowAbout() -> void:
 	var gpDlg: AcceptDialog = AcceptDialog.new()
 	gpDlg.title = I18n.gpTr("menu.help_about")
@@ -216,6 +276,34 @@ func gpOnMenu(gpAction: String) -> void:
 			# A10: was a dead item. A minimal, honest About box: name, version, licence.
 			# A10：此前是死项。极简而诚实的「关于」：名称、版本、许可。
 			gpShowAbout()
+		"encrypt_archive":
+			# W15 B5: set / change / unlock the archive password (manager-only inside).
+			# W15 B5：设置 / 更改 / 解锁存档密码（内部仅管理者）。
+			GPEncryptDialog.gpOpen(gpHost)
+		"review_inbox":
+			# W15 B4: the comment inbox (role-aware actions inside).
+			# W15 B4：意见收件箱（动作按角色执法）。
+			GPCommentInbox.gpOpen(gpHost)
+		"review_gate":
+			# W15 B4: the issue gate for the ACTIVE sheet (also the signoff surface).
+			# W15 B4：当前图纸的出图预检（兼签出界面）。
+			GPReviewGateDialog.gpOpenForActive(gpHost)
+		"review_chain":
+			# W15 B4: chain config — manager-only (refused honestly inside).
+			# W15 B4：链设置 —— 仅管理者（内部如实拒绝）。
+			GPReviewChainDialog.gpOpen(gpHost)
+		"review_record":
+			# W15 B4: the Excel review record. The dir picker is ui-side; the writing
+			# belongs to io (GPReviewIo).
+			# W15 B4：Excel 校审记录单。目录选择在 ui 侧；写盘归 io（GPReviewIo）。
+			_gpPickReviewRecordDir()
+		"review_marks":
+			# W15 patch: toggle the canvas red-pen mark overlay on the ACTIVE canvas.
+			# Rendering is open to everyone; edit mode is reviewer-only inside (the
+			# capability is enforced by GPMarkLayer.gpSetEditMode).
+			# W15 补丁：切换活动画布的红笔标注浮层。渲染对所有人开放；编辑模式仅校审者
+			#（能力位由 GPMarkLayer.gpSetEditMode 执法）。
+			gpToggleReviewMarks()
 		"tool_drc":
 			# B2: the one-click health check. It runs on the ACTIVE sheet and shows the list in
 			# the dock, because DRC is a fix/re-run loop, not a one-shot dialog.
@@ -250,6 +338,12 @@ func gpOnMenu(gpAction: String) -> void:
 		"export_config":
 			gpHost.gpFileCoord.gpPickExportPath("config")
 		"export_dexpi":
+			# W15 B4 (ADR-49 D5): DEXPI is a project-level deliverable — it must pass the
+			# issue gate first. Single-sheet PDF/DXF stay exempt (designer's own draft).
+			# W15 B4（ADR-49 D5）：DEXPI 是项目级交付物 —— 必须先过出图闸。单图 PDF/DXF
+			# 保持豁免（设计者己有 draft）。
+			if not GPReviewGateDialog.gpGuardProject(gpHost):
+				return
 			gpHost.gpFileCoord.gpPickExportPath("dexpi")
 		"export_dxf":
 			gpHost.gpFileCoord.gpPickExportPath("dxf")

@@ -57,6 +57,9 @@ var gpNumber: String = ""
 # Position in the tab bar (0-based). Re-derived on load, so a gap never appears.
 # 在标签栏中的位置（从 0 起）。载入时重新推导，故永不出现空位。
 var gpIndex: int = 0
+# The owning designer (username; "" = a legacy / public sheet, editable by all, T-6).
+# 归属设计者（用户名；"" = 遗留 / 公共图纸，人人可编辑，T-6）。
+var gpOwner: String = ""
 
 # The sheet's own geometry. Never null after gpFromDict().
 # 本图纸自己的几何。经 gpFromDict() 后绝不为 null。
@@ -155,57 +158,15 @@ const GP_FRAME_MARGINS_DEFAULT: Array = [25.0, 5.0, 5.0, 5.0]
 # 25mm、其余 5mm。（ISO 5457 不同 —— A0-A3 为 20mm、A4 四边 10mm —— 本项目采用 GB/T 14689。）
 # 自定尺寸仍回落到 A3 时代值，使未写出 frame_margins 的 A1 之前存档仍精确重推它被绘制时的那组数。
 static func gpDefaultMarginsFor(gpW: float, gpH: float) -> Array:
-	if _gpPaperIs(gpW, gpH, 1189.0, 841.0) or _gpPaperIs(gpW, gpH, 841.0, 594.0):
+	if GPSheetScale.gpPaperIs(gpW, gpH, 1189.0, 841.0) or GPSheetScale.gpPaperIs(gpW, gpH, 841.0, 594.0):
 		return [25.0, 10.0, 10.0, 10.0]
 	return GP_FRAME_MARGINS_DEFAULT.duplicate()
 
 
-# Whether a paper size matches a preset within the printing tolerance.
-# 纸幅是否在印刷容差内匹配某预设。
-static func _gpPaperIs(gpW: float, gpH: float, gpPW: float, gpPH: float) -> bool:
-	return absf(gpW - gpPW) < 0.5 and absf(gpH - gpPH) < 0.5
-
-
-# Infer the symbol scale from a RAW sheet dictionary (before gpFromDict builds the object).
-# 由**原始**图纸字典推断图元尺度（在 gpFromDict 建对象之前）。
-#
-# Exposed so the project reader can set the shared library's scale BEFORE rebuilding sheets:
-# otherwise a user pack would be registered while the PREVIOUS document's scale is still
-# active, and legacy packs would be base-scaled twice.
-# 公开给工程读取方，使它在重建图纸**之前**设置共享图库尺度：否则用户包会在**上一份**
-# 文档的尺度仍生效时注册，旧档用户包会被二次缩放。
-static func gpScaleForSheetDict(gpD: Dictionary) -> float:
-	var gpSS: Variant = gpD.get("symbol_scale", null)
-	if gpSS is float or gpSS is int:
-		return clampf(float(gpSS), 0.1, 10.0)
-	return _gpScaleFromMeta(gpD.get("meta", {}),
-		float(gpD.get("width_mm", 420.0)), float(gpD.get("height_mm", 297.0)))
-
-
-# Infer the symbol scale for an archive that carries no per-sheet key (P0-5).
-# 为没有逐图纸键的存档推断图元尺度（P0-5）。
-#
-# Precedence / 优先级：
-#   1. meta.symbol_scale — the explicit project-era marker written by every new save;
-#   2. A1 paper — the rebased default, so treated as full-scale even without a marker;
-#   3. anything else — a pre-A1 archive, i.e. 0.5.
-#   1. meta.symbol_scale —— 每次新保存都写出的工程世代显式标记；
-#   2. A1 纸幅 —— 重定基后的默认图幅，无标记也按全尺度；
-#   3. 其余 —— A1 之前存档，即 0.5。
-# ⚠️ The only ambiguous window is an A3/A2/A0 archive saved by the 2-day A1-rebase build
-# BEFORE this marker existed; it is treated as legacy. A1 archives (the rebased default)
-# are not affected.
-# ⚠️ 唯一模糊窗口：在本标记出现**之前**、由 A1 重定基那两天的构建保存的 A3/A2/A0 存档；
-# 它会被当作旧档。A1 存档（重定基默认）不受影响。
-static func _gpScaleFromMeta(gpMetaV: Variant, gpW: float, gpH: float) -> float:
-	if gpMetaV is Dictionary:
-		var gpMeta: Dictionary = gpMetaV as Dictionary
-		var gpV: Variant = gpMeta.get("symbol_scale", null)
-		if gpV is float or gpV is int:
-			return clampf(float(gpV), 0.1, 10.0)
-	if _gpPaperIs(gpW, gpH, 841.0, 594.0):
-		return 1.0
-	return 0.5
+# W15 B2 (ADR-47 net-zero): paper matching + scale inference moved to GPSheetScale —
+# this file had to SHRINK to carry the ADR-49 D2 owner field within its frozen budget.
+# W15 B2（ADR-47 净零）：纸幅匹配与尺度推断迁往 GPSheetScale —— 本文件必须**变短**，
+# 才能在冻结预算内携带 ADR-49 D2 的 owner 字段。
 
 # Smallest inner rectangle the frame may be reduced to, along either axis, in mm — the ONLY
 # constraint the margins carry (Rev.3 amendment, 2026-10-16).
@@ -499,6 +460,10 @@ func gpToDict() -> Dictionary:
 	# 图纸编号：仅在已分配时写出，使本字段出现之前的存档重新保存后逐字节一致。
 	if gpNumber != "":
 		gpOut["number"] = gpNumber
+	# Owner: written only when assigned, so a pre-v2 archive stays byte-identical on re-save.
+	# 归属：仅在已分配时写出，使 v2 之前的存档重存后逐字节一致。
+	if gpOwner != "":
+		gpOut["owner"] = gpOwner
 	# Written only when non-default, so an archive that never touched the frame stays
 	# byte-identical to what older builds produced (see ADR-7 write policy).
 	# 仅在非默认时写出，使从未动过图框的存档与旧版本产物逐字节一致（见 ADR-7 写出策略）。
@@ -531,7 +496,7 @@ func gpToDict() -> Dictionary:
 	# 重写时也不会丢失。**新建的非 A1** 图纸也显式写 1.0：单凭纸幅无法把它与旧 A3 存档
 	# 区分开，而这个键正是它不会以 0.5 重开的保证。
 	var gpWriteScale: bool = absf(gpSymbolScale - 1.0) > 0.0001 \
-		or not _gpPaperIs(gpWidthMM, gpHeightMM, 841.0, 594.0)
+		or not GPSheetScale.gpPaperIs(gpWidthMM, gpHeightMM, 841.0, 594.0)
 	if gpWriteScale:
 		gpOut["symbol_scale"] = gpSymbolScale
 	# Title-block docking (Rev.3 stage 1): written only when the block has actually been moved off its
@@ -552,6 +517,7 @@ static func gpFromDict(gpD: Dictionary) -> GPSheet:
 	gpS.gpName = str(gpD.get("name", ""))
 	gpS.gpNumber = str(gpD.get("number", ""))
 	gpS.gpIndex = int(gpD.get("index", 0))
+	gpS.gpOwner = str(gpD.get("owner", ""))
 	# ⚠️ Missing-key fallback stays 420/297 (A3-era), NOT the new default: an archive old enough to
 	# lack these keys is by definition an A3-era drawing.
 	# ⚠️ 缺键回落保持 420/297（A3 时代），**不是**新默认：老到缺这两个键的存档按定义就是 A3 时代的图纸。
@@ -564,7 +530,7 @@ static func gpFromDict(gpD: Dictionary) -> GPSheet:
 	# P0-5：图纸自身的键优先；否则看工程 meta 的世代标记；再否则按纸幅推断。A1 是重定基
 	# 后的默认图幅，故无标记的 A1 存档按全尺度处理（A1 之前的 A1 图很少）；其余尺寸无标记
 	# 即 A1 之前存档（A3 时代图元），取 0.5。
-	gpS.gpSymbolScale = gpScaleForSheetDict(gpD)
+	gpS.gpSymbolScale = GPSheetScale.gpScaleForSheetDict(gpD)
 	gpS.gpFrameOn = bool(gpD.get("frame_on", true))
 	# Margins go through the setter, never straight into the field, so the ONE invariant they carry
 	# (a non-inside-out inner rectangle) cannot be bypassed by a hand-edited archive.
@@ -774,11 +740,13 @@ func _gpSetTitleField(gpKey: String, gpText: String) -> void:
 
 # Convenience: an empty sheet with the given identity.
 # 便利方法：带给定标识的空图纸。
-static func gpNew(gpId: String, gpName: String, gpIndex: int) -> GPSheet:
+static func gpNew(gpId: String, gpName: String, gpIndex: int,
+		gpOwnerIn: String = "") -> GPSheet:
 	var gpS: GPSheet = GPSheet.new()
 	gpS.gpId = gpId
 	gpS.gpName = gpName
 	gpS.gpIndex = gpIndex
+	gpS.gpOwner = gpOwnerIn
 	gpS.gpGraph = GPPIDGraph.new()
 	gpS.gpTitleBlock = gpDefaultTitleBlock()
 	# Margins start from the paper size's own default (A1 → 25/10/10/10, else the A3-era values),

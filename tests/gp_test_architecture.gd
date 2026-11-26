@@ -662,6 +662,12 @@ func gpTestWritesGoThroughTheAtomicWriter() -> void:
 		# 唯一例外：gpLoad 把 res:// 模板复制成 user:// 临时文件，并在同一次调用内删除；
 		# 对它做原子写只会多出需要清理的产物。
 		"res://src/io/xlsx/gp_xlsx_template.gd",
+		# W15 B6 (ADR-49): the audit JSONL is APPEND-ONLY (seek_end + one line per entry);
+		# a full-file atomic rewrite per entry would be O(n) per audit line and defeat the
+		# format. Torn lines are skipped on read — the crash story is covered.
+		# W15 B6（ADR-49）：审计 JSONL **只增**（seek_end + 每条一行）；逐条整文件原子重写
+		# 是 O(n) 且与格式相悖。读侧跳残行 —— 崩溃故事已覆盖。
+		"res://src/io/audit_writer.gd",
 	]
 	var gpOffenders: PackedStringArray = PackedStringArray()
 	for gpPath in _gpGdFiles(GP_SRC_ROOT):
@@ -1349,7 +1355,7 @@ const GP_FUNC_SOFT_MAX: int = 200
 # Ceilings on the registries: they may only go down. A new row means a new big file.
 # 登记表自身的上限：只可下调。多出一行，就多了一个大文件。
 const GP_FILE_BUDGET_CEILING: int = 35
-const GP_FUNC_BUDGET_CEILING: int = 4
+const GP_FUNC_BUDGET_CEILING: int = 2
 
 # Budget exemptions: files that may grow FREELY despite exceeding the soft max. Adding a
 # name here is a review-level act (ADR-47 appendix B) — currently exactly one, and the
@@ -1369,15 +1375,16 @@ const GP_FILE_BUDGET_EXEMPT: Array[String] = ["src/autoload/i18n.gd"]
 # ACTIVE budget — the only table a working session needs to look at.
 # 使用中的预算 —— 日常干活只需要看这一张表。
 const GP_FILE_BUDGET: Dictionary = {
-	"src/ui/canvas/canvas_2d.gd": 2024,
-	"src/ui/panels/center_area.gd": 1931,
+	"src/ui/canvas/canvas_2d.gd": 1844,
+	"src/ui/panels/center_area.gd": 1069,
+	"src/ui/panels/center_pane_ops.gd": 829,
 	"src/ui/panels/inspector.gd": 1474,
 	"src/ui/shell/cross_sheet_controller.gd": 1454,
 	"src/app/edit_service.gd": 1220,
 	"src/io/dexpi_exporter.gd": 1208,
 	"src/ui/dialogs/project_standard_dialog.gd": 1113,
 	"src/core/view/frame_geometry.gd": 1027,
-	"src/core/model/sheet.gd": 997,
+	"src/core/model/sheet.gd": 965,
 	"src/io/deliverable/gp_deliverable_model.gd": 979,
 	"src/core/geometry/mount_resolver.gd": 974,
 	"src/ui/canvas/canvas_context_menu.gd": 945,
@@ -1409,15 +1416,16 @@ const GP_FILE_BUDGET: Dictionary = {
 # lowering a budget is free, raising it above the snapshot fails the gate.
 # 写入当天的冻结快照。它只干一件事：抓"上调"。下调自由，超过快照即转红。
 const GP_FILE_BUDGET_FROZEN: Dictionary = {
-	"src/ui/canvas/canvas_2d.gd": 2024,
-	"src/ui/panels/center_area.gd": 1931,
+	"src/ui/canvas/canvas_2d.gd": 1844,
+	"src/ui/panels/center_area.gd": 1069,
+	"src/ui/panels/center_pane_ops.gd": 829,
 	"src/ui/panels/inspector.gd": 1474,
 	"src/ui/shell/cross_sheet_controller.gd": 1454,
 	"src/app/edit_service.gd": 1220,
 	"src/io/dexpi_exporter.gd": 1208,
 	"src/ui/dialogs/project_standard_dialog.gd": 1113,
 	"src/core/view/frame_geometry.gd": 1027,
-	"src/core/model/sheet.gd": 997,
+	"src/core/model/sheet.gd": 965,
 	"src/io/deliverable/gp_deliverable_model.gd": 979,
 	"src/core/geometry/mount_resolver.gd": 974,
 	"src/ui/canvas/canvas_context_menu.gd": 945,
@@ -1445,17 +1453,20 @@ const GP_FILE_BUDGET_FROZEN: Dictionary = {
 	"src/ui/tools/frame_grip_ops.gd": 545,
 }
 
+# Rewritten 2026-11-19 (metric fix). The old metric measured a function as "start -> next
+# `func` line", which absorbed the column-0 var/const/signal declarations sitting BETWEEN
+# functions: a 7-line function followed by 300 lines of declarations was reported as 336
+# lines (real case: gpApplyStandard). Two phantom rows are gone; the two rows below are real.
+# 2026-11-19 重写（度量口径修正）。旧口径把函数测成「起点 → 下一条 func」，吞掉了函数之间
+# 顶格的 var/const/signal 声明：7 行函数 + 其后 300 行声明被报成 336 行（真实案例
+# gpApplyStandard）。两条幽灵行已删除；下表两行是真实超限（按物理行，含函数内注释）。
 const GP_FUNC_BUDGET: Dictionary = {
 	"src/ui/tools/select_tool.gd::gpOnPress": 352,
-	"src/ui/canvas/canvas_2d.gd::gpApplyStandard": 336,
-	"src/core/model/sheet.gd::_gpScaleFromMeta": 252,
-	"src/io/dexpi_reader.gd::gpReadXml": 234,
+	"src/io/dexpi_reader.gd::gpReadXml": 222,
 }
 const GP_FUNC_BUDGET_FROZEN: Dictionary = {
 	"src/ui/tools/select_tool.gd::gpOnPress": 352,
-	"src/ui/canvas/canvas_2d.gd::gpApplyStandard": 336,
-	"src/core/model/sheet.gd::_gpScaleFromMeta": 252,
-	"src/io/dexpi_reader.gd::gpReadXml": 234,
+	"src/io/dexpi_reader.gd::gpReadXml": 222,
 }
 
 
@@ -1468,28 +1479,61 @@ func _gpLineCount(gpText: String) -> int:
 	return gpParts.size()
 
 
-# Longest top-level function in a file: from a column-0 `func ` line to the next one.
-# 文件中最长的顶格函数：从一条顶格 `func ` 到**下一条**顶格 `func `。
-# Column-0 only: a lambda inside an expression is indented and must not count as a member.
-# 只认顶格：表达式里的 lambda 带缩进，不算成员函数。
-func _gpLongestFunc(gpText: String) -> Dictionary:
+# Measure every top-level function by its BODY, not by the distance to the next function.
+# 按**函数体**长度测量每个顶格函数，而不是按「到下一条 func 的距离」。
+#
+# Why / 为何：
+#   member `var` / `const` / `signal` declarations sit at column 0 BETWEEN functions. The old
+#   "start -> next start" span absorbed them, so a 7-line function followed by 300 lines of
+#   declarations was reported as a 336-line function (real case: gpApplyStandard). The gate then
+#   carried phantom budget rows and every debt number derived from it was wrong.
+#   成员 var/const/signal 声明位于两条函数之间的顶格位置。旧的「起点→下一起点」跨度把它们
+#   一并吞下，于是「7 行函数 + 其后 300 行声明」被报成 336 行函数（真实案例 gpApplyStandard），
+#   门禁背着幽灵预算行，由此得出的债务数字全部失真。
+func _gpFuncSpans(gpText: String) -> Array[Dictionary]:
 	var gpLines: PackedStringArray = gpText.split("\n")
 	var gpStarts: Array[int] = []
 	for gpI in range(gpLines.size()):
 		var gpL: String = gpLines[gpI]
 		if gpL.begins_with("func ") or gpL.begins_with("static func "):
 			gpStarts.append(gpI)
-	var gpBest: Dictionary = {"lines": 0, "name": ""}
+	var gpOut: Array[Dictionary] = []
 	for gpK in range(gpStarts.size()):
-		var gpEnd: int = gpStarts[gpK + 1] if gpK + 1 < gpStarts.size() else gpLines.size()
-		var gpLast: int = gpEnd
-		while gpLast > gpStarts[gpK] and gpLines[gpLast - 1].strip_edges() == "":
-			gpLast -= 1
-		var gpLen: int = gpLast - gpStarts[gpK]
-		if gpLen > int(gpBest["lines"]):
-			var gpSig: String = gpLines[gpStarts[gpK]].split("(")[0]
-			gpBest = {"lines": gpLen,
-				"name": gpSig.trim_prefix("static ").trim_prefix("func ")}
+		var gpStart: int = gpStarts[gpK]
+		var gpLimit: int = gpStarts[gpK + 1] if gpK + 1 < gpStarts.size() else gpLines.size()
+		# The signature itself always counts as one line.
+		# 签名本身至少算一行。
+		var gpLastBody: int = gpStart + 1
+		var gpScan: int = gpStart + 1
+		while gpScan < gpLimit:
+			var gpRaw: String = gpLines[gpScan]
+			var gpTrim: String = gpRaw.strip_edges()
+			# Blank lines and comments never end a body: a column-0 comment is legal inside one.
+			# 空行与注释不结束函数体：顶格注释在函数体内是合法的。
+			if gpTrim == "" or gpTrim.begins_with("#"):
+				gpScan += 1
+				continue
+			# First column-0 CODE line is the next member (var / const / signal / @export).
+			# 第一条顶格的**代码**行即下一个成员（var / const / signal / @export）。
+			if not (gpRaw.begins_with("\t") or gpRaw.begins_with(" ")):
+				break
+			gpLastBody = gpScan + 1
+			gpScan += 1
+		var gpSig: String = gpLines[gpStart].split("(")[0]
+		var gpName: String = gpSig.trim_prefix("static ").trim_prefix("func ")
+		gpOut.append({"name": gpName, "lines": gpLastBody - gpStart})
+	return gpOut
+
+
+# Longest top-level function in a file, measured by body length (see _gpFuncSpans).
+# 文件中最长的顶格函数，按函数体长度计（见 _gpFuncSpans）。
+# Column-0 only: a lambda inside an expression is indented and must not count as a member.
+# 只认顶格：表达式里的 lambda 带缩进，不算成员函数。
+func _gpLongestFunc(gpText: String) -> Dictionary:
+	var gpBest: Dictionary = {"lines": 0, "name": ""}
+	for gpF in _gpFuncSpans(gpText):
+		if int(gpF["lines"]) > int(gpBest["lines"]):
+			gpBest = gpF
 	return gpBest
 
 
@@ -1543,26 +1587,15 @@ func gpTestFileBudgetCanOnlyShrink() -> void:
 # 3) 同一条规则下沉一级：没有函数超预算，也没有未登记的越过软上限。
 func gpTestFunctionBudgetsOnlyShrink() -> void:
 	var gpOver: Array[String] = []
+	var gpMeasured: Dictionary = {}
 	for gpPath in _gpGdFiles(GP_SRC_ROOT):
 		var gpKey: String = _gpKeyPath(gpPath)
-		var gpLines: PackedStringArray = FileAccess.get_file_as_string(gpPath).split("\n")
-		var gpStarts: Array[int] = []
-		for gpI in range(gpLines.size()):
-			var gpL: String = gpLines[gpI]
-			if gpL.begins_with("func ") or gpL.begins_with("static func "):
-				gpStarts.append(gpI)
-		for gpK in range(gpStarts.size()):
-			var gpEnd: int = gpStarts[gpK + 1] if gpK + 1 < gpStarts.size() else gpLines.size()
-			var gpLast: int = gpEnd
-			while gpLast > gpStarts[gpK] and gpLines[gpLast - 1].strip_edges() == "":
-				gpLast -= 1
-			var gpLen: int = gpLast - gpStarts[gpK]
-			var gpSig: String = gpLines[gpStarts[gpK]].split("(")[0]
-			var gpName: String = gpSig.trim_prefix("static ").trim_prefix("func ")
-			var gpFnKey: String = gpKey + "::" + gpName
+		for gpF in _gpFuncSpans(FileAccess.get_file_as_string(gpPath)):
+			var gpFnKey: String = gpKey + "::" + str(gpF["name"])
+			gpMeasured[gpFnKey] = int(gpF["lines"])
 			var gpCap: int = int(GP_FUNC_BUDGET.get(gpFnKey, GP_FUNC_SOFT_MAX))
-			if gpLen > gpCap:
-				gpOver.append("%s %d>%d" % [gpFnKey, gpLen, gpCap])
+			if int(gpF["lines"]) > gpCap:
+				gpOver.append("%s %d>%d" % [gpFnKey, int(gpF["lines"]), gpCap])
 	gpEq(gpOver.size(), 0,
 		"function budget exceeded — split the function: " + ", ".join(gpOver))
 	var gpRaised: Array[String] = []
@@ -1576,6 +1609,17 @@ func gpTestFunctionBudgetsOnlyShrink() -> void:
 	gpCheck(GP_FUNC_BUDGET.size() <= GP_FUNC_BUDGET_CEILING,
 		"function budget rows %d exceed ceiling %d"
 			% [GP_FUNC_BUDGET.size(), GP_FUNC_BUDGET_CEILING])
+	# Stale rows: back under the soft max means the row is an excuse, not a record — mirrors
+	# the file-budget staleness rule. Without this, phantom rows survive a metric fix forever.
+	# 陈旧行：回到软上限以下后，该行就是借口而不是记录 —— 与文件预算的陈旧规则对称。
+	# 缺了这条，幽灵行会在度量修正之后永远活下去。
+	var gpStale: Array[String] = []
+	for gpKey in GP_FUNC_BUDGET:
+		if not gpMeasured.has(gpKey):
+			gpStale.append("%s (function gone — delete the row)" % gpKey)
+		elif int(gpMeasured[gpKey]) <= GP_FUNC_SOFT_MAX:
+			gpStale.append("%s (now %d — under the soft max)" % [gpKey, int(gpMeasured[gpKey])])
+	gpEq(gpStale.size(), 0, "stale function budget rows: " + ", ".join(gpStale))
 
 
 # 4) The measurers themselves: line count must not invent a phantom line, and the longest-func
@@ -1597,6 +1641,16 @@ func gpTestBudgetMeasurersAreHonest() -> void:
 	var gpLambda: String = "func gpC() -> void:\n\tvar gpF: Callable = func() -> void:\n\t\tpass\n"
 	gpEq(int(_gpLongestFunc(gpLambda)["lines"]), 3,
 		"an indented lambda is not a member function")
+	# Regression pin for the 2026-11-19 metric fix: member declarations sit at column 0 between
+	# functions and must NOT be absorbed into the preceding function's body. The old metric
+	# reported gpD as 5 lines here; the body-only metric reports 2.
+	# 2026-11-19 口径修正的回归钉：成员声明位于两条函数之间的顶格位置，**不得**被算进前一个
+	# 函数的函数体。旧口径在此会把 gpD 报成 5 行，按函数体口径是 2 行。
+	var gpDecl: String = "func gpD() -> void:\n\tpass\n"
+	gpDecl += "var gpA: int = 0\nvar gpB: int = 0\nvar gpC: int = 0\n"
+	gpDecl += "func gpE() -> void:\n\tpass\n"
+	gpEq(int(_gpLongestFunc(gpDecl)["lines"]), 2,
+		"column-0 member declarations after a function are not part of its body")
 
 
 # ============================================================================

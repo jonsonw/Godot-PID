@@ -104,6 +104,21 @@ const GP_MENUS: Dictionary = {
 		["menu.sheet_delete", "project_sheet_delete"],
 		null,
 		["menu.project_exit", "project_exit"],
+		null,
+		# W15 B5: archive encryption (set / change / unlock — one entry, three modes).
+		# W15 B5：存档加密（设置 / 更改 / 解锁 —— 一个入口，三种模式）。
+		["menu.encrypt_archive", "encrypt_archive"],
+	],
+	# W15 B4 (ADR-49): the review surface — inbox, issue gate (also the signoff surface),
+	# chain config (manager-only) and the Excel record export.
+	# W15 B4（ADR-49）：校审面 —— 意见收件箱、出图预检（兼签出界面）、链设置（仅管理者）
+	# 与 Excel 记录单导出。
+	"menu.review": [
+		["menu.review_inbox", "review_inbox"],
+		["menu.review_marks", "review_marks"],
+		["menu.review_gate", "review_gate"],
+		["menu.review_chain", "review_chain"],
+		["menu.review_record", "review_record"],
 	],
 	"menu.insert": [
 		# A14: the ONE entry that was missing from the whole product — creating a symbol from

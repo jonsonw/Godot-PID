@@ -33,6 +33,13 @@ var _gpNumberEdit: LineEdit
 # 图册导出：目录选择器惰性创建、只负责**选目录**（ui 允许）；写盘归 io 层
 #（GPAtlasExporter，W13 T3）。
 var gpAtlasDialog: FileDialog
+# Transfer-ownership dialog state (W15 B2 / ADR-49 D2: manager-only). Member vars, not
+# lambda captures (R7); the dialog is rebuilt per request like the rename dialog.
+# 转移归属弹窗状态（W15 B2 / ADR-49 D2：仅管理者）。成员变量而非 lambda 捕获（R7）；
+# 弹窗按次重建，与重命名弹窗同一惯例。
+var _gpTransferId: String = ""
+var gpBTransfer: Button
+var _gpTransferPick: OptionButton
 
 
 # ============================ pure row model (testable) ============================
@@ -104,6 +111,16 @@ func _ready() -> void:
 	gpBAtlas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gpBtnRow3.add_child(gpBAtlas)
 	gpBAtlas.pressed.connect(_gpOnAtlasPressed)
+	var gpBtnRow4: HBoxContainer = HBoxContainer.new()
+	gpLeft.add_child(gpBtnRow4)
+	gpBTransfer = Button.new()
+	gpBTransfer.text = I18n.gpTr("sm.transfer")
+	gpBTransfer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gpBtnRow4.add_child(gpBTransfer)
+	gpBTransfer.pressed.connect(_gpOnTransferPressed)
+	# Manager-only (ADR-49 D2): visibility follows the SESSION roles on every refresh.
+	# 仅管理者（ADR-49 D2）：可见性随每次刷新按**会话**角色更新。
+	gpBTransfer.visible = GPPermissions.gpSessionRoles().has("manager")
 	# Right: preview. / 右：预览。
 	gpPreview = GPSheetPreview.new()
 	gpPreview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -123,6 +140,9 @@ func gpRefresh() -> void:
 	if gpHost == null or gpHost.gpCenter == null or gpList == null:
 		return
 	var gpRows: Array[Dictionary] = gpBuildRows(gpHost.gpCenter.gpToSheets())
+	if gpBTransfer != null:
+		gpBTransfer.visible = GPPermissions.gpSessionRoles().has("manager")
+		gpBTransfer.disabled = _gpSelectedId().is_empty()
 	var gpKeepId: String = _gpSelectedId()
 	gpList.clear()
 	for gpRow in gpRows:
@@ -259,6 +279,80 @@ func _gpOnRenameConfirmed() -> void:
 	gpRefresh()
 
 
+# TRANSFER OWNERSHIP (W15 B2 / ADR-49 D2): manager-only. Builds a confirm dialog with the
+# enabled-member picker; the apply writes GPSheet.gpOwner and marks the project dirty. The
+# guard objects hold GPSheet REFERENCES, so the very next command sees the new owner.
+# 转移归属（W15 B2 / ADR-49 D2）：仅管理者。构建带启用成员选择器的确认弹窗；应用侧写
+# GPSheet.gpOwner 并置脏。守卫对象持 GPSheet **引用**，故下一条命令立即看到新归属。
+func _gpOnTransferPressed() -> void:
+	if gpHost == null or gpHost.gpCenter == null or gpHost.gpIdentity == null:
+		return
+	var gpId: String = _gpSelectedId()
+	if gpId.is_empty():
+		return
+	for gpSheet in gpHost.gpCenter.gpToSheets():
+		var gpS: GPSheet = gpSheet as GPSheet
+		if gpS == null or gpS.gpId != gpId:
+			continue
+		_gpTransferId = gpId
+		var gpDlg: ConfirmationDialog = ConfirmationDialog.new()
+		gpDlg.title = I18n.gpTr("sm.transfer_title")
+		gpDlg.ok_button_text = I18n.gpTr("sl.ok")
+		gpDlg.cancel_button_text = I18n.gpTr("sl.cancel")
+		var gpForm: VBoxContainer = VBoxContainer.new()
+		var gpLbl: Label = Label.new()
+		gpLbl.text = I18n.gpTr("sm.transfer_to")
+		gpForm.add_child(gpLbl)
+		_gpTransferPick = OptionButton.new()
+		var gpAny: bool = false
+		for gpMember in gpHost.gpIdentity.gpMembers:
+			var gpM: Dictionary = gpMember as Dictionary
+			if gpM.is_empty() or bool(gpM.get("enabled", true)) == false:
+				continue
+			var gpUser: String = str(gpM.get("user", ""))
+			if gpUser.is_empty():
+				continue
+			var gpLabel: String = gpUser
+			var gpDisplay: String = str(gpM.get("display_name", ""))
+			if not gpDisplay.is_empty():
+				gpLabel += " · " + gpDisplay
+			_gpTransferPick.add_item(gpLabel)
+			_gpTransferPick.set_item_metadata(_gpTransferPick.item_count - 1, gpUser)
+			gpAny = true
+		gpForm.add_child(_gpTransferPick)
+		gpDlg.add_child(gpForm)
+		add_child(gpDlg)
+		if not gpAny:
+			# An empty roster is not a hard block: keep the dialog usable so a manager can
+			# still CLEAR ownership back to the public "" state via the empty pick.
+			# 空名单不是硬闸：弹窗仍可用，管理者可经空选择把归属**清回**公共 "" 状态。
+			_gpTransferPick.add_item(I18n.gpTr("sm.transfer_none"))
+		gpDlg.confirmed.connect(_gpOnTransferConfirmed)
+		gpDlg.confirmed.connect(gpDlg.queue_free)
+		gpDlg.canceled.connect(gpDlg.queue_free)
+		gpDlg.popup_centered(Vector2i(420, 180))
+		return
+
+
+func _gpOnTransferConfirmed() -> void:
+	if gpHost == null or gpHost.gpCenter == null or _gpTransferId.is_empty():
+		return
+	var gpNewOwner: String = ""
+	if _gpTransferPick != null and _gpTransferPick.selected >= 0:
+		gpNewOwner = str(_gpTransferPick.get_item_metadata(_gpTransferPick.selected))
+	for gpSheet in gpHost.gpCenter.gpToSheets():
+		var gpS: GPSheet = gpSheet as GPSheet
+		if gpS != null and gpS.gpId == _gpTransferId:
+			gpS.gpOwner = gpNewOwner
+			gpHost.gpSetState("status.sheet_owner_set",
+				[gpNewOwner if not gpNewOwner.is_empty() else I18n.gpTr("sm.transfer_public")])
+			if gpHost.gpDocManager != null:
+				gpHost.gpDocManager.gpMarkDirty()
+			break
+	_gpTransferId = ""
+	gpRefresh()
+
+
 # DELETE: the ONE blade — plan, confirm, apply via GPSheetLifecycle, then refresh INSIDE the
 # confirmed callback so the list never shows a ghost row.
 # 删除：唯一一把刀 —— 经 GPSheetLifecycle 计划、确认、执行，并在确认回调**内部**刷新，
@@ -318,6 +412,12 @@ func _gpOnAtlasPressed() -> void:
 	var gpGate: Dictionary = GPExportGate.gpCheck(gpValid, gpHost.gpDefs, gpStd)
 	if bool(gpGate.get("blocked", false)):
 		gpHost.gpSetState("drc.export_blocked", [int(gpGate.get("errors", 0))])
+		return
+	# W15 B4 (ADR-49 D4/D5): the atlas is a PROJECT-LEVEL publication — it must pass the
+	# issue gate (review chain + open comments), not just DRC. Fail -> the per-item dialog.
+	# W15 B4（ADR-49 D4/D5）：图册是**项目级**出版 —— 必须过出图闸（校审链 + 未清意见），
+	# 不只是 DRC。不过 → 逐项报缺弹窗。
+	if not GPReviewGateDialog.gpGuardProject(gpHost):
 		return
 	if gpAtlasDialog == null:
 		gpAtlasDialog = FileDialog.new()

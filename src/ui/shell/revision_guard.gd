@@ -83,3 +83,7 @@ func gpCaptureOnLoad(gpPayload: Dictionary) -> void:
 	# T4a: the roster rides along too (written back on session saves).
 	# T4a：名单随行（会话保存时回写）。
 	gpHost.gpLoadedMembers = (gpPayload.get("members", []) as Array) if (gpPayload.get("members") is Array) else []
+	# W15 B4 (ADR-49): the review payload and roster presence sync into the session state.
+	# W15 B4（ADR-49）：校审载荷与名单存在性同步进会话状态。
+	GPReviewCoordinator.gpSyncFromPayload(
+		GPReviewIo.gpReadReview(gpPayload), gpHost.gpLoadedMembers)

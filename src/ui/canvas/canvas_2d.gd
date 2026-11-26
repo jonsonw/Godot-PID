@@ -560,9 +560,13 @@ func _init() -> void:
 	gpSheetLayer.gpHost = self
 	# Dwell trigger (B08): wired here, not in _ready(), for the same headless reason as the rest.
 	# 悬停触发（B08）：在此接线而非 _ready()，理由与其余实现类一致（headless 可用）。
+	gpDwellOps = GPCanvasDwellOps.new()
+	gpDwellOps.gpHost = self
+	gpEndNoteOps = GPCanvasEndNoteOps.new()
+	gpEndNoteOps.gpHost = self
 	_gpDwell = GPDwellPrompt.new()
-	_gpDwell.gpShow.connect(_gpOnDwellShow)
-	_gpDwell.gpHide.connect(_gpOnDwellHide)
+	_gpDwell.gpShow.connect(gpDwellOps.gpOnShow)
+	_gpDwell.gpHide.connect(gpDwellOps.gpHide)
 
 
 # Initialize the canvas: create world root and connect global signals.
@@ -805,7 +809,7 @@ func _gpOnCanvasResized() -> void:
 # 为何用方法而非直接赋值：只赋 gpSheet 会让图框渲染器仍持旧图纸，可见图框会与宿主认为
 # 打开的那张图纸静默不一致。重绘正是让二者保持同步的那一步。
 func gpSetSheet(gpValue: GPSheet) -> void:
-	gpSheetLayer.gpSetSheet(gpValue)
+	gpSheetLayer.gpSetSheet(gpValue); gpActions.gpCtx.gpSheet = gpValue
 
 
 # (Re)bind the core graph's change signal. Called from the gpGraph setter.
@@ -826,7 +830,7 @@ func _gpSetGraph(gpValue: GPPIDGraph) -> void:
 	# from the truth rather than an empty cache.
 	# 把位号注册器交给编辑服务，使放置与复制能铸造唯一位号。
 	# gpBindGraph() 会从图重新推导索引，故 M9 之前编辑过的文档从真相出发而非空缓存。
-	gpActions.gpBindGraph(_gpGraphRef, _gpState.gpIds, gpTags)
+	gpActions.gpBindGraph(_gpGraphRef, _gpState.gpIds, gpTags, gpSheet)
 
 
 # Core graph mutated programmatically (gpAddNode() / gpRemoveNodeWithEdges() /
@@ -1292,90 +1296,10 @@ func _process(_gpDelta: float) -> void:
 
 # Build and show the dwell prompt near the cursor.
 # 在光标附近构建并显示悬停提示。
-func _gpOnDwellShow(gpWorld: Vector2) -> void:
-	_gpOnDwellHide()
-	var gpMenu: PopupMenu = PopupMenu.new()
-	gpMenu.add_item(I18n.gpTr("open_end.menu"), 0)
-	# "Connect to an END-POINT note": every note within grabbing distance is offered as a shared
-	# end point (two lines terminating at one open end is a real drawing pattern).
-	# 「接到末端注记」：抓取距离内的每条注记都作为**共用**开口端提供
-	#（两条线终止于同一开口端是真实画法）。
-	var gpNear: Array[GPShape] = _gpNotesNear(gpWorld)
-	for gpI in range(gpNear.size()):
-		var gpS: GPShape = gpNear[gpI]
-		gpMenu.add_item(I18n.gpTr("open_end.dwell_attach") % gpS.gpText, gpI + 1)
-	_gpDwellMenu = gpMenu
-	gpMenu.id_pressed.connect(func(gpId: int) -> void: _gpOnDwellChosen(gpId, gpWorld, gpNear))
-	add_child(gpMenu)
-	GPPopupHelper.gpPopupAtMouse(gpMenu, self)
-	gpMenu.popup_hide.connect(func() -> void:
-		gpMenu.queue_free()
-		if _gpDwellMenu == gpMenu:
-			_gpDwellMenu = null)
-
-
-# Hide (and free) the dwell prompt.
-# 隐藏（并释放）悬停提示。
-func _gpOnDwellHide() -> void:
-	if _gpDwellMenu != null:
-		var gpM: PopupMenu = _gpDwellMenu
-		_gpDwellMenu = null
-		gpM.hide()
-		gpM.queue_free()
-
-
-# Handle a dwell-prompt choice.
-# 处理悬停提示的选择。
-func _gpOnDwellChosen(gpId: int, gpWorld: Vector2, gpNear: Array[GPShape]) -> void:
-	_gpOnDwellHide()
-	if gpId == 0:
-		# Create-and-name path. The dialog is shared; its confirm routes back through
-		# gpFinishDragAsOpenEnd when an anchor drag is in flight.
-		# 新建并命名路径。对话框共用；锚点拖拽进行中时，确认会经 gpFinishDragAsOpenEnd 收尾。
-		if gpPortOps != null and gpPortOps.gpIsDragging():
-			gpOpenPendingEndNoteDialog(gpWorld)
-			return
-		gpOpenPendingEndNoteDialog(gpWorld)
-		return
-	var gpIdx: int = gpId - 1
-	if gpIdx < 0 or gpIdx >= gpNear.size():
-		return
-	# Attach the pending line to the chosen note: the line ends AT that annotated end point.
-	# 把待完成连线接到所选注记上：这条线就结束在**那个已注明的末端**。
-	# Share an EXISTING end-point note. Whichever gesture produced the pending line (tool or
-	# anchor drag), the line must end AT that note.
-	# 共用**已有**末端注记。无论待完成连线来自工具还是锚点拖拽，线都要结束在**那条注记**上。
-	var gpNoteUid: String = gpNear[gpIdx].gpUid
-	if gpPortOps != null and gpPortOps.gpIsDragging():
-		gpPortOps.gpFinishDragAsOpenEnd("", gpNoteUid)
-		return
-	var gpTool: Object = gpActiveTool()
-	if gpTool == null or not gpTool.has_method("gpFinishOpenEnd"):
-		return
-	gpTool.gpFinishOpenEnd(gpWorld, "", gpNoteUid)
-
-
-# End-point notes within grabbing distance of a world point (nearest first).
-# 世界坐标附近抓取距离内的末端注记（最近的在前）。
+# Kept as a thin port: the existing regression pin calls it directly (tests/gp_test_open_end.gd).
+# 保留为薄端口：既有回归钉直接调用它（tests/gp_test_open_end.gd）。
 func _gpNotesNear(gpWorld: Vector2) -> Array[GPShape]:
-	var gpOut: Array[GPShape] = []
-	if gpGraph == null:
-		return gpOut
-	# 12 mm world radius: roughly "the cursor is on the text", independent of zoom.
-	# 12 mm 世界半径：大致等于「光标压在字上」，与缩放无关。
-	var gpRadius: float = 12.0
-	var gpRows: Array = []
-	for gpS in gpGraph.gpShapes:
-		if gpS == null or gpS.gpKind != GPShape.GPKind.GP_TEXT or gpS.gpText.strip_edges() == "":
-			continue
-		var gpRect: Rect2 = gpS.gpBBox().grow(gpRadius)
-		if gpRect.has_point(gpWorld):
-			gpRows.append({"d": gpS.gpPoints[0].distance_to(gpWorld), "s": gpS})
-	gpRows.sort_custom(func(gpA: Dictionary, gpB: Dictionary) -> bool:
-		return float(gpA["d"]) < float(gpB["d"]))
-	for gpRow in gpRows:
-		gpOut.append((gpRow as Dictionary)["s"] as GPShape)
-	return gpOut
+	return gpDwellOps.gpNotesNear(gpWorld)
 
 # _gpDrawShapes() / _gpDrawOneShape() moved to GPCanvasOverlay . They are invoked through
 # _gpOverlay.gpDraw() from _draw(), so the canvas no longer paints the overlay itself.
@@ -1424,17 +1348,6 @@ var gpCanvasBg: Color = Color(0.13, 0.14, 0.18)
 # 单一表示，不会出现 Color 与 ConfigFile 不一致。
 const GP_BG_PRESETS: Array[String] = ["212830", "1A2330", "2A2E38"]
 
-# Open-end note dialog (B08), created lazily on first use.
-# 开口端注记对话框（B08），首次使用时懒创建。
-var _gpNoteDialog: GPEndNoteDialog = null
-
-# Edge + side the dialog is currently editing (set right before showing it).
-# 对话框当前正在编辑的边与端（显示前设置）。
-var _gpNoteEdgeId: String = ""
-
-# Which end the dialog is editing (true = start).
-# 对话框正在编辑哪一端（true = 起点）。
-var _gpNoteIsFrom: bool = false
 
 # Dwell trigger for the open-end prompt (B08 follow-up). Created in _init so a headless canvas can
 # be driven without a tree (the tests call its tick/notice directly).
@@ -1442,17 +1355,15 @@ var _gpNoteIsFrom: bool = false
 #（测试直接调它的 tick / notice）。
 var _gpDwell: GPDwellPrompt = null
 
-# The popup the dwell trigger shows (null until first shown).
-# 悬停触发所显示的弹窗（首次显示前为 null）。
-var _gpDwellMenu: PopupMenu = null
+# UI half of the dwell prompt: builds / shows / resolves the popup.
+# 悬停提示的界面那一半：构建 / 显示 / 处置弹窗。
+var gpDwellOps: GPCanvasDwellOps = null
 
-# Whether the dialog is finishing a HALF-DRAWN line (pending) rather than editing an existing edge.
-# 对话框是否在**结束一条半成品线**（待完成），而不是编辑已有边。
-var _gpNotePending: bool = false
+# Open-end note dialog coordinator: creation, reuse and applying the confirmed text.
+# 开口端注记对话框协调者：创建、复用与应用确认后的文字。
+var gpEndNoteOps: GPCanvasEndNoteOps = null
 
-# Where the pending line should end (world), captured when the dialog opened.
-# 待完成连线的结束点（世界坐标），打开对话框时捕获。
-var _gpNotePendingWorld: Vector2 = Vector2.INF
+
 
 
 # The preset after the current one, wrapping. Static + pure so the cycle is testable without a
@@ -1523,90 +1434,14 @@ func gpRequestSetEndNote(gpEdgeId: String, gpIsFrom: bool, gpText: String) -> bo
 	return gpEditFacade.gpRequestSetEndNote(gpEdgeId, gpIsFrom, gpText)
 
 
-# The note text currently referenced by one end ("" when there is none). Resolution lives here
-# because it needs the graph; the dialog only ever sees text.
-# 某一端当前引用的注记文字（无则空串）。解析放在此处因为需要图；对话框只见文字。
-func gpEndNoteText(gpEdgeId: String, gpIsFrom: bool) -> String:
-	if gpGraph == null:
-		return ""
-	var gpE: GPPIDEdge = gpGraph.gpGetEdge(gpEdgeId)
-	if gpE == null:
-		return ""
-	var gpUid: String = gpE.gpEndNoteUid(gpIsFrom)
-	if gpUid == "":
-		return ""
-	for gpS in gpGraph.gpShapes:
-		if gpS != null and gpS.gpUid == gpUid:
-			return gpS.gpText
-	return ""
-
-
-# Open the open-end note editor for one edge end (B08). The dialog is created lazily and reused:
-# one instance serves every edge, which is also what keeps the last-used preset honest.
-# 为某边某端打开开口端注记编辑器（B08）。对话框懒创建并复用：一个实例服务所有边，
-# 这也是「上次选的预置」不会说谎的原因。
+# Public ports kept: the context menu and the port-connect ops call these directly.
+# 保留的公开端口：右键菜单与端口连接操作直接调用。
 func gpOpenEndNoteDialog(gpEdgeId: String, gpIsFrom: bool) -> void:
-	if _gpNoteDialog == null:
-		_gpNoteDialog = GPEndNoteDialog.new()
-		_gpNoteDialog.gpBuild()
-		add_child(_gpNoteDialog)
-		_gpNoteDialog.gpNoteConfirmed.connect(_gpOnEndNoteConfirmed)
-	_gpNoteEdgeId = gpEdgeId
-	_gpNoteIsFrom = gpIsFrom
-	_gpNoteDialog.gpOpenFor(gpEndNoteText(gpEdgeId, gpIsFrom))
+	gpEndNoteOps.gpOpenFor(gpEdgeId, gpIsFrom)
 
 
-# Apply the dialog's text through the command layer, then repaint.
-# 经命令层应用对话框文字，再重绘。
-# Two modes share one dialog — finishing a pending line (edge + note in ONE step) and editing an
-# existing end (note only). Splitting them would mean two dialogs that must be kept identical.
-# 同一个对话框服务两种模式 —— 结束待完成连线（边 + 注记**一步**）与编辑既有端（只改注记）。
-# 拆开就意味着两个必须一直保持一致的对话框。
-func _gpOnEndNoteConfirmed(gpText: String) -> void:
-	if _gpNotePending:
-		_gpNotePending = false
-		# Anchor drag (port → empty space) is the gesture most users actually perform; finish it
-		# with the note instead of the tool path.
-		# 锚点拖拽（端口 → 空白）才是多数用户实际做的手势；据此带注记收尾，而不是走工具路径。
-		if gpPortOps != null and gpPortOps.gpIsDragging():
-			gpPortOps.gpFinishDragAsOpenEnd(gpText)
-			queue_redraw()
-			return
-		# Duck-typed for the same reason as the context menu's helper: a static GPPipeTool
-		# reference here would be a class cycle (pipe_tool depends on the canvas).
-		# 鸭子类型，理由同右键菜单里的助手：在此静态引用 GPPipeTool 会形成类循环
-		#（pipe_tool 依赖画布）。
-		var gpTool: Object = gpActiveTool()
-		if gpTool != null and gpTool.has_method("gpFinishOpenEnd"):
-			# No selection afterwards: selecting the fresh edge drew grip handles, which the user
-			# read as a stray orange marker at the open end.
-			# 之后**不选中**新边：选中会画出手柄，用户把它当成了开口端处多余的橙色标记。
-			gpTool.gpFinishOpenEnd(_gpNotePendingWorld, gpText)
-		queue_redraw()
-		return
-	if _gpNoteEdgeId == "":
-		return
-	gpRequestSetEndNote(_gpNoteEdgeId, _gpNoteIsFrom, gpText)
-	queue_redraw()
-
-
-# Open the end-note editor for the line currently being drawn (B08 follow-up).
-# 为正在绘制的连线打开末端注记编辑器（B08 续）。
-# The draft is NOT consumed here: cancelling the dialog leaves the line exactly as it was, so the
-# user can keep drawing or press ESC to drop it deliberately.
-# 此处**不消费**草稿：取消对话框会把线原样留着，用户可继续画，或按 ESC 有意丢弃。
 func gpOpenPendingEndNoteDialog(gpWorld: Vector2) -> void:
-	if _gpNoteDialog == null:
-		_gpNoteDialog = GPEndNoteDialog.new()
-		_gpNoteDialog.gpBuild()
-		add_child(_gpNoteDialog)
-		_gpNoteDialog.gpNoteConfirmed.connect(_gpOnEndNoteConfirmed)
-	_gpNotePending = true
-	_gpNotePendingWorld = gpWorld
-	_gpNoteEdgeId = ""
-	_gpNoteIsFrom = false
-	_gpNoteDialog.gpOpenFor("")
-
+	gpEndNoteOps.gpOpenPending(gpWorld)
 
 # Align / distribute and keyboard nudge (A7 / A8). Both end in the SAME position command, so a
 # layout fix and a one-millimetre nudge are the same kind of undo step.
@@ -1738,13 +1573,6 @@ func gpClearPendingAttach() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 
 
-# Whether an attach interaction is armed / in flight — the toolbar and context menu use it to grey
-# out entries instead of letting the user start a gesture that cannot complete.
-# 是否有附件交互已上膛 / 进行中 —— 工具条与右键菜单据此置灰条目，而不是让用户开始一个无法完成的
-# 手势。
-func gpIsAttachPending() -> bool:
-	return not gpPendingAttach.is_empty()
-
 
 # Attach one child onto a host anchor (规划 §15). Returns the new node's id, "" when refused.
 # 把一个子件挂到宿主锚点上（规划 §15）。返回新节点 id；被拒时返回 ""。
@@ -1829,14 +1657,6 @@ func gpRequestSetFrameMargins(gpMargins: Array) -> bool:
 func gpRequestSetTitleBlockPlacement(gpAnchor: int, gpOffset: Vector2) -> bool:
 	return gpEditFacade.gpRequestSetTitleBlockPlacement(gpAnchor, gpOffset)
 
-
-# Apply one or more SHEET-level fields as ONE undo step (P0-4): title block, paper size, frame
-# switch, drawing language, underlay. The dialog uses this for every write, so its edits reach
-# the same dirty/undo/repaint path as margins and docking.
-# 把一处或多处**图纸级**字段作为**一个**撤销步（P0-4）：图签、图幅、图框开关、图面语言、底图。
-# 对话框的每次写入都经它，故其编辑与边距/停靠走同一条标脏/撤销/重绘路径。
-func gpRequestSetSheetFields(gpValues: Dictionary, gpLabel: String = "调整图纸") -> bool:
-	return gpEditFacade.gpRequestSetSheetFields(gpValues, gpLabel)
 
 
 # Convenience: commit the whole title block as one undo step.

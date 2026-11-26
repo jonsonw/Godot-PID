@@ -32,7 +32,11 @@ const GP_DUP_SUFFIX: String = "-dup"
 static func gpReadArchive(gpPath: String) -> GPIOResult:
 	if not FileAccess.file_exists(gpPath):
 		return GPIOResult.gpFailure("io.open_failed", "status.load_fail", gpPath)
-	var gpRead: GPIOResult = GPAtomicFile.gpReadJsonDict(gpPath)
+	# W15 B5: encryption-aware — an unlocked container decrypts transparently; a locked
+	# one refuses with io.crypto_locked so the shell can say UNLOCK FIRST.
+	# W15 B5：加密感知 —— 已解锁容器透明解密；锁定容器以 io.crypto_locked 拒绝，
+	# 使外壳提示「先解锁」。
+	var gpRead: GPIOResult = GPCryptoContainer.gpReadFullDict(gpPath)
 	if not gpRead.gpIsOk():
 		return gpRead
 	var gpRaw: Dictionary = gpRead.gpPayload as Dictionary

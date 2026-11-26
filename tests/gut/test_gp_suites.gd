@@ -104,7 +104,21 @@ const GP_METHOD_PREFIX: String = "gpTest"
 # 报告 + 实测耗时 + 文件名安全 + 目录分页）。
 # 138 = 135 + gp_test_revision.gd + gp_test_identity.gd + gp_test_lock.gd（W14 身份与登录：
 # revision 哈希链 / 凭据与名单 / 尽力而为文件锁，ADR-40 D4/D6）。
-const GP_EXPECTED_SUITES: int = 138
+# 139 = 138 + gp_test_permission_matrix.gd（W15 B1 权限矩阵 v2：默认矩阵 / 会话上下文 /
+# 角色并集 / 项目级改写 / local 旁路 / forceDeny 反向验证，ADR-49 D1）。
+# 140 = 139 + gp_test_ownership.gd（W15 B2 图纸归属：owner 往返字节稳定 / 目标闸语义 /
+# 管理者排除 / local 开放语义 / foreign 拒绝码 / forceDeny 反向验证，ADR-49 D2）。
+# 141 = 140 + gp_test_review_flow.gd（W15 B3 批注闭环：转移表 / 文字只增不改 / 拒绝空字典 /
+# 重开循环 / 归一化 / 未清计数，ADR-49 D3）。
+# 142 = 141 + gp_test_review_chain.gd（W15 B3 校审链与出图闸：判定序 / 自审回避 / 逐项拒绝码 /
+# 载荷字节稳定 / 读侧归一化 / xlsx 记录单，ADR-49 D4）。
+# 143 = 142 + gp_test_crypto.gd（W15 B5 加密容器：魔数窥视 / 往返 / MAC 篡改拒绝 /
+# 会话锁定规则 / 明文透传 / I1 名单落盘 / 改密 / 全强度 PBKDF2 实测，ADR-41 D6）。
+# 144 = 143 + gp_test_audit.gd（W15 B6 审计：五键条目 / 环上限 / JSONL 残行跳过 /
+# 大小轮转 / 软失败开关 / 命令栈汇接集成，ADR-49 W15 T3）。
+# 145 = 144 + gp_test_review_marks.gd（W15 补丁 画布红笔标注：四笔型几何执法 / 旧档
+# freehand 兼容 / 图纸过滤与清除 / io 往返 / 协调器管线 / 批注能力映射，ADR-49 D3）。
+const GP_EXPECTED_SUITES: int = 145
 
 # Engine errors the legacy suites are *expected* to emit. GUT fails any test that leaves an
 # error unhandled, so these are marked handled explicitly (see _gpHandleExpectedErrors).
