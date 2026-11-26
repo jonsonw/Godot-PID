@@ -60,6 +60,11 @@ const GP_CAP_SHEET_EDIT: String = "sheet.edit"
 # Transfer a sheet's ownership (manager-only, personnel changes).
 # 转移图纸归属（仅管理者，人员变动场景）。
 const GP_CAP_SHEET_TRANSFER: String = "sheet.transfer"
+# Delete a sheet (2026-11-26 user ruling: manager-ONLY — deletion is irreversible and
+# cascades across sheets; designers create, managers delete).
+# 删除图纸（2026-11-26 用户拍板：**仅管理者** —— 删除不可逆且跨图纸级联；设计者建图，
+# 管理者删图）。
+const GP_CAP_SHEET_DELETE: String = "sheet.delete"
 # PROJECT-WIDE renumbering of sheets / tags (a RULES-layer operation; manager-only per
 # T-5 — it rewrites every designer's sheets).
 # 全工程位号 / 图号重编（规则层操作；按 T-5 仅管理者 —— 它改写所有设计者的图纸）。
@@ -105,7 +110,7 @@ const GP_CAP_ALL: Array[String] = [
 	GP_CAP_PROJECT_INFO, GP_CAP_PROJECT_STANDARD, GP_CAP_LIBRARY_IMPORT,
 	GP_CAP_MEMBERS_MANAGE, GP_CAP_FILE_ENCRYPT, GP_CAP_PERMISSION_MATRIX,
 	GP_CAP_SHEET_CREATE, GP_CAP_SHEET_EDIT, GP_CAP_SHEET_TRANSFER,
-	GP_CAP_PROJECT_RENUMBER, GP_CAP_TAG_GENERATE, GP_CAP_DRC_RUN,
+	GP_CAP_SHEET_DELETE, GP_CAP_PROJECT_RENUMBER, GP_CAP_TAG_GENERATE, GP_CAP_DRC_RUN,
 	GP_CAP_AUDIT_READ, GP_CAP_SUBMIT_REVIEW, GP_CAP_REVIEW_ANNOTATE,
 	GP_CAP_REVIEW_CLOSE, GP_CAP_REVIEW_SIGNOFF, GP_CAP_REVIEW_EXPORT,
 	GP_CAP_ISSUE_EXPORT, GP_CAP_CROSS_LINK,
@@ -129,6 +134,7 @@ static func gpDefaultMatrix() -> Dictionary:
 		GP_CAP_SHEET_CREATE: [GP_ROLE_DESIGNER],
 		GP_CAP_SHEET_EDIT: [GP_ROLE_DESIGNER],
 		GP_CAP_SHEET_TRANSFER: [GP_ROLE_MANAGER],
+		GP_CAP_SHEET_DELETE: [GP_ROLE_MANAGER],
 		GP_CAP_PROJECT_RENUMBER: [GP_ROLE_MANAGER],
 		GP_CAP_TAG_GENERATE: [GP_ROLE_DESIGNER],
 		GP_CAP_DRC_RUN: [GP_ROLE_MANAGER, GP_ROLE_DESIGNER, GP_ROLE_REVIEWER],

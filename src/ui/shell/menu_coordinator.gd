@@ -427,8 +427,12 @@ func gpOnMenu(gpAction: String) -> void:
 		"project_sheet_delete":
 			# W13 T4: real deletion + cross-sheet cascade confirm; GPSheetLifecycle is the
 			# ONE blade, shared with T5's sheet manager panel later.
+			# 2026-11-26 ruling: manager-ONLY — refuse before touching the lifecycle.
 			# W13 T4：真删除 + 跨图纸级联确认；GPSheetLifecycle 是唯一一把刀，
-			# 后续与 T5 图纸管理面板共用。
+			# 后续与 T5 图纸管理面板共用。2026-11-26 拍板：**仅管理者** —— 动刀前先拒绝。
+			if not GPPermissions.gpCanDeleteSheet():
+				gpHost.gpSetState("status.err_delete_sheet")
+				return
 			gpHost.gpDeleteActiveSheet()
 		_:
 			gpHost.gpSetState("status.feature_todo", [gpAction])

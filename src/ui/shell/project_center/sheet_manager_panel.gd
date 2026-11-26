@@ -40,6 +40,12 @@ var gpAtlasDialog: FileDialog
 var _gpTransferId: String = ""
 var gpBTransfer: Button
 var _gpTransferPick: OptionButton
+# Create / delete buttons (2026-11-26 ruling: create = designer, delete = manager).
+# Their disabled state follows the SESSION capability on every refresh.
+# 新建 / 删除按钮（2026-11-26 拍板：新建＝设计者、删除＝管理者）。禁用态随每次刷新
+# 按**会话**能力更新。
+var gpBNew: Button
+var gpBDel: Button
 
 
 # ============================ pure row model (testable) ============================
@@ -82,11 +88,13 @@ func _ready() -> void:
 	gpList.item_activated.connect(_gpOnActivated)
 	var gpBtnRow: HBoxContainer = HBoxContainer.new()
 	gpLeft.add_child(gpBtnRow)
-	var gpBNew: Button = Button.new()
+	gpBNew = Button.new()
 	gpBNew.text = I18n.gpTr("sm.new")
 	gpBNew.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gpBtnRow.add_child(gpBNew)
 	gpBNew.pressed.connect(gpOnAddPressed)
+	gpBNew.disabled = not GPPermissions.gpCanCreateSheet()
+	gpBNew.tooltip_text = I18n.gpTr("status.err_create_sheet")
 	var gpBRename: Button = Button.new()
 	gpBRename.text = I18n.gpTr("sm.rename")
 	gpBRename.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -99,11 +107,13 @@ func _ready() -> void:
 	gpBOpen.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gpBtnRow2.add_child(gpBOpen)
 	gpBOpen.pressed.connect(_gpOnOpenPressed)
-	var gpBDel: Button = Button.new()
+	gpBDel = Button.new()
 	gpBDel.text = I18n.gpTr("sm.delete")
 	gpBDel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gpBtnRow2.add_child(gpBDel)
 	gpBDel.pressed.connect(gpOnDeletePressed)
+	gpBDel.disabled = not GPPermissions.gpCanDeleteSheet()
+	gpBDel.tooltip_text = I18n.gpTr("status.err_delete_sheet")
 	var gpBtnRow3: HBoxContainer = HBoxContainer.new()
 	gpLeft.add_child(gpBtnRow3)
 	var gpBAtlas: Button = Button.new()
@@ -143,6 +153,12 @@ func gpRefresh() -> void:
 	if gpBTransfer != null:
 		gpBTransfer.visible = GPPermissions.gpSessionRoles().has("manager")
 		gpBTransfer.disabled = _gpSelectedId().is_empty()
+	# Session-capability gates (2026-11-26 ruling): create = designer, delete = manager.
+	# 会话能力闸（2026-11-26 拍板）：新建＝设计者、删除＝管理者。
+	if gpBNew != null:
+		gpBNew.disabled = not GPPermissions.gpCanCreateSheet()
+	if gpBDel != null:
+		gpBDel.disabled = not GPPermissions.gpCanDeleteSheet()
 	var gpKeepId: String = _gpSelectedId()
 	gpList.clear()
 	for gpRow in gpRows:
@@ -183,6 +199,11 @@ func gpSyncPreview() -> void:
 # 增：走 center 自己的新建路径（新图纸 + 新标签 + 激活），随后置脏 + 刷新。
 func gpOnAddPressed() -> void:
 	if gpHost == null or gpHost.gpCenter == null:
+		return
+	# Hard re-check (honesty: the button disable is UX, THIS is the law).
+	# 硬复核（诚实：按钮禁用是体验，**此处才是执法**）。
+	if not GPPermissions.gpCanCreateSheet():
+		gpHost.gpSetState("status.err_create_sheet")
 		return
 	gpHost.gpCenter.gpAddTab()
 	if gpHost.gpDocManager != null:
@@ -359,6 +380,10 @@ func _gpOnTransferConfirmed() -> void:
 # 列表永不显示幽灵行。
 func gpOnDeletePressed() -> void:
 	if gpHost == null or gpHost.gpCenter == null:
+		return
+	# Hard re-check (manager-only, 2026-11-26 ruling). / 硬复核（仅管理者，2026-11-26 拍板）。
+	if not GPPermissions.gpCanDeleteSheet():
+		gpHost.gpSetState("status.err_delete_sheet")
 		return
 	var gpId: String = _gpSelectedId()
 	if gpId.is_empty():

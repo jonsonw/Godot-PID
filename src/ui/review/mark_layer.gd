@@ -29,11 +29,10 @@ extends Control
 # Coding rule: every variable declares its type explicitly.
 # 编码规范：所有变量均显式声明类型。
 
-# The one look of the red pen — decided here, never stored in archives.
-# 红笔的统一外观 —— 在此决定，永不入档。
-const GP_PEN_COLOR: Color = Color(0.85, 0.1, 0.1, 0.9)
-const GP_PEN_WIDTH: float = 2.5
-# Selection highlight. / 选中高亮。
+# The one look of the red pen (ink constants live in GPMarkEdit — renderer and hit test
+# share them). Selection highlight is SCREEN-constant: a UI affordance, not ink.
+# 红笔统一外观（墨水常量住 GPMarkEdit —— 渲染与命中共用）。选中高亮**屏幕恒定**：
+# 可及性 UI，不是墨水。
 const GP_SEL_COLOR: Color = Color(0.95, 0.75, 0.1, 0.95)
 
 # The host canvas (world<->screen conversion + gpSheet). / 宿主画布（世界↔屏幕换算 + gpSheet）。
@@ -108,6 +107,11 @@ func _ready() -> void:
 	# Render follows the camera every frame; marks are few, redraw is cheap.
 	# 渲染逐帧跟随相机；标注数量少，重绘开销可忽略。
 	set_process(true)
+	# Re-rasterize text at the EFFECTIVE scale (the same per-item oversampling the canvas
+	# uses) — zoomed glyphs re-raster instead of magnifying into a blur.
+	# 按**有效缩放**重光栅化文字（与画布同款逐项过采样）—— 缩放后的字形重新光栅化，
+	# 而非放大成糊影。
+	oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_ENABLED
 
 
 func _process(_gpDelta: float) -> void:
@@ -439,7 +443,7 @@ func _gpDrawWorkPts(gpKind: String) -> void:
 	var gpScr: Array = []
 	for gpRawP in _gpWorkPts:
 		gpScr.append(gpCanvas.gpScreenFromWorld(gpRawP as Vector2))
-	_gpDrawStroke(gpScr, gpKind)
+	GPMarkEdit.gpDrawStroke(self, gpCanvas, gpScr, gpKind)
 
 
 func _gpDrawSelection(gpSel: Dictionary) -> void:
@@ -456,40 +460,8 @@ func _gpDrawOne(gpM: Dictionary) -> Dictionary:
 	if gpNorm.is_empty():
 		return {}
 	var gpPts: Array = GPMarkEdit.gpScreenPts(gpNorm, gpCanvas)
-	_gpDrawStroke(gpPts, str(gpNorm.get("kind", "")))
+	GPMarkEdit.gpDrawStroke(self, gpCanvas, gpPts, str(gpNorm.get("kind", "")))
 	if str(gpNorm.get("kind", "")) == GPReviewMark.GP_KIND_TEXT:
-		_gpDrawText(gpPts[0] as Vector2, str(gpNorm.get("text", "")))
+		GPMarkEdit.gpDrawText(self, gpCanvas, gpPts[0] as Vector2,
+			str(gpNorm.get("text", "")))
 	return gpNorm
-
-
-func _gpDrawStroke(gpPts: Array, gpKind: String) -> void:
-	if gpPts.size() < 2:
-		return
-	match gpKind:
-		GPReviewMark.GP_KIND_ARROW:
-			var gpA: Vector2 = gpPts[0] as Vector2
-			var gpB: Vector2 = gpPts[1] as Vector2
-			draw_line(gpA, gpB, GP_PEN_COLOR, GP_PEN_WIDTH, true)
-			_gpDrawArrowHead(gpA, gpB)
-		_:
-			for gpI in range(1, gpPts.size()):
-				draw_line(gpPts[gpI - 1] as Vector2, gpPts[gpI] as Vector2,
-					GP_PEN_COLOR, GP_PEN_WIDTH, true)
-
-
-func _gpDrawArrowHead(gpA: Vector2, gpB: Vector2) -> void:
-	var gpDir: Vector2 = (gpB - gpA).normalized()
-	if gpDir == Vector2.ZERO:
-		return
-	var gpSide: Vector2 = Vector2(-gpDir.y, gpDir.x)
-	var gpLen: float = 14.0
-	var gpW: float = 5.0
-	draw_colored_polygon(PackedVector2Array([
-		gpB, gpB - gpDir * gpLen + gpSide * gpW, gpB - gpDir * gpLen - gpSide * gpW,
-	]), GP_PEN_COLOR)
-
-
-func _gpDrawText(gpAt: Vector2, gpText: String) -> void:
-	var gpFont: Font = get_theme_default_font()
-	draw_string(gpFont, gpAt + Vector2(0.0, 14.0), gpText,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 16, GP_PEN_COLOR)

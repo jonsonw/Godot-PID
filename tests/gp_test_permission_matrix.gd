@@ -31,7 +31,7 @@ func gpTestDefaultMatrixCompleteness() -> void:
 			"capability %s must have a non-empty default grant" % gpCap)
 	gpEq(GPPermissionProvider.gpDefaultRolesFor("perm.typo").size(), 0,
 		"an unknown capability must have no default grant")
-	gpEq(GPPermissionProvider.GP_CAP_ALL.size(), 20,
+	gpEq(GPPermissionProvider.GP_CAP_ALL.size(), 21,
 		"the capability vocabulary must stay frozen at 20 (ADR-49 D1)")
 
 
@@ -48,6 +48,7 @@ func gpTestMatrixShape() -> void:
 		[GPPermissionProvider.GP_CAP_FILE_ENCRYPT, true, false, false],
 		[GPPermissionProvider.GP_CAP_PERMISSION_MATRIX, true, false, false],
 		[GPPermissionProvider.GP_CAP_SHEET_CREATE, false, true, false],
+		[GPPermissionProvider.GP_CAP_SHEET_DELETE, true, false, false],
 		[GPPermissionProvider.GP_CAP_SHEET_EDIT, false, true, false],
 		[GPPermissionProvider.GP_CAP_SHEET_TRANSFER, true, false, false],
 		[GPPermissionProvider.GP_CAP_PROJECT_RENUMBER, true, false, false],

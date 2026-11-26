@@ -198,6 +198,18 @@ static func gpCanRewriteMatrix() -> bool:
 	return gpCanDo("", GPPermissionProvider.GP_CAP_PERMISSION_MATRIX, "")
 
 
+# May the user CREATE a sheet (designer-only, 2026-11-26 ruling)?
+# 用户可否**新建**图纸（仅设计者，2026-11-26 拍板）？
+static func gpCanCreateSheet() -> bool:
+	return gpCanDo("", GPPermissionProvider.GP_CAP_SHEET_CREATE, "")
+
+
+# May the user DELETE a sheet (manager-only, 2026-11-26 ruling — irreversible + cascade)?
+# 用户可否**删除**图纸（仅管理者，2026-11-26 拍板 —— 不可逆且级联）？
+static func gpCanDeleteSheet() -> bool:
+	return gpCanDo("", GPPermissionProvider.GP_CAP_SHEET_DELETE, "")
+
+
 # May the user DRAW red-pen marks on the canvas (W15 patch; reviewer-only by default)?
 # 用户可否在画布上画红笔标注（W15 补丁；默认仅校审者）？
 static func gpCanAnnotate() -> bool:

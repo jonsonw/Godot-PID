@@ -1136,6 +1136,8 @@ const GP_STRINGS: Dictionary = {
 	"identity.pw_too_short":  { "zh": "密码至少 6 位", "en": "Password needs at least 6 chars" },
 	"identity.pw_mismatch":   { "zh": "两次输入的密码不一致", "en": "Passwords do not match" },
 	"status.sheet_deleted":       { "zh": "已删除图纸「%s」", "en": "Sheet \"%s\" deleted" },
+	"status.err_create_sheet":    { "zh": "仅设计者可新建图纸", "en": "Only designers may create sheets" },
+	"status.err_delete_sheet":    { "zh": "仅管理者可删除图纸", "en": "Only managers may delete sheets" },
 	"status.sheet_last":          { "zh": "至少保留一张图纸，不能删除", "en": "At least one sheet must remain" },
 	"status.sheet_missing":       { "zh": "未找到要删除的图纸", "en": "The sheet to delete was not found" },
 	"status.sheet_renamed":       { "zh": "已重命名图纸「%s」", "en": "Sheet renamed to \"%s\"" },

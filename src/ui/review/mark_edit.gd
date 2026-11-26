@@ -20,6 +20,18 @@ extends RefCounted
 const GP_TOL: float = 8.0
 # Handle half-size, screen px. / 手柄半边长（屏幕像素）。
 const GP_HANDLE: float = 5.0
+# Text look constants — MUST mirror the renderer (font px at zoom 1, baseline drop, pad).
+# One look, decided once; the renderer and the hit test share it.
+# 文字外观常量 —— 渲染与命中共用，只定一次。
+const GP_TEXT_FONT: int = 16
+const GP_TEXT_DROP: float = 14.0
+const GP_TEXT_PAD: float = 2.0
+# The red pen's ink constants (WORLD units — multiplied by the live zoom when drawn).
+# 红笔墨水常量（**世界单位** —— 绘制时乘实时缩放）。
+const GP_PEN_COLOR: Color = Color(0.85, 0.1, 0.1, 0.9)
+const GP_PEN_WIDTH: float = 2.5
+const GP_HEAD_LEN: float = 14.0
+const GP_HEAD_W: float = 5.0
 
 
 # Distance from p to segment ab. / 点 p 到线段 ab 的距离。
@@ -57,13 +69,42 @@ static func gpScreenPts(gpM: Dictionary, gpCanvas: GPCanvas2D) -> Array:
 	return gpOut
 
 
+# One text mark's on-screen bbox (2026-11-26 ruling: text was unselectable — the old hit
+# test measured the single anchor point, which the text BODY never covers). The rect is
+# computed from the same constants the renderer draws with.
+# 一条文字标注的屏幕包围盒（2026-11-26 拍板：文字选不中 —— 旧命中只量**单锚点**，文字
+# 本体永远盖不住）。矩形用与渲染器相同的常量计算。
+static func gpTextRect(gpM: Dictionary, gpCanvas: GPCanvas2D) -> Rect2:
+	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpM)
+	if gpNorm.is_empty() or str(gpNorm.get("kind", "")) != GPReviewMark.GP_KIND_TEXT:
+		return Rect2()
+	var gpPts: Array = gpNorm.get("pts", []) as Array
+	if gpPts.is_empty():
+		return Rect2()
+	var gpP: Array = gpPts[0] as Array
+	var gpAnchor: Vector2 = gpCanvas.gpScreenFromWorld(
+		Vector2(float(gpP[0]), float(gpP[1])))
+	var gpZoom: float = maxf(gpCanvas.gpViewZoom, 0.01)
+	var gpFont: Font = ThemeDB.fallback_font
+	var gpW: float = gpFont.get_string_size(str(gpNorm.get("text", "")),
+		HORIZONTAL_ALIGNMENT_LEFT, -1, int(GP_TEXT_FONT * gpZoom)).x
+	return Rect2(gpAnchor + Vector2(-GP_TEXT_PAD, (GP_TEXT_DROP - GP_TEXT_FONT) * gpZoom),
+		Vector2(gpW + GP_TEXT_PAD * 2.0, GP_TEXT_FONT * 1.3 * gpZoom))
+
+
 # The topmost mark under a screen point (reverse order = draw order); "" when none.
-# 命中某条标注（自顶向下 = 绘制序的逆序）；未中返回 ""。
+# Text marks hit by BODY (bbox), strokes by distance to the polyline.
+# 命中某条标注（自顶向下 = 绘制序的逆序）；未中返回 ""。文字标注按**本体**（包围盒）
+# 命中，笔迹按折线距离命中。
 static func gpHitMark(gpMarks: Array, gpSheetId: String, gpCanvas: GPCanvas2D,
 		gpPos: Vector2) -> String:
 	var gpSheet: Array = GPReviewMark.gpForSheet(gpMarks, gpSheetId)
 	for gpI in range(gpSheet.size() - 1, -1, -1):
 		var gpM: Dictionary = gpSheet[gpI] as Dictionary
+		if str(gpM.get("kind", "")) == GPReviewMark.GP_KIND_TEXT:
+			if gpTextRect(gpM, gpCanvas).has_point(gpPos):
+				return str(gpM.get("id", ""))
+			continue
 		if gpStrokeDist(gpScreenPts(gpM, gpCanvas), gpPos) <= GP_TOL:
 			return str(gpM.get("id", ""))
 	return ""
@@ -140,6 +181,11 @@ static func gpSelPrims(gpM: Dictionary, gpCanvas: GPCanvas2D, gpRim: Color) -> A
 			Vector2(GP_HANDLE * 2.0, GP_HANDLE * 2.0))
 		gpOut.append({"rect": gpRect, "color": Color.WHITE, "filled": true})
 		gpOut.append({"rect": gpRect, "color": gpRim, "filled": false})
+	# Text: the BODY bbox outline first (2026-11-26 ruling — select what you SEE), then
+	# the anchor handle for repositioning.
+	# 文字：先画**本体**包围盒描边（2026-11-26 拍板 —— 选中所见），再画锚点手柄供移位。
+	if str(gpNorm.get("kind", "")) == GPReviewMark.GP_KIND_TEXT:
+		gpOut.append({"rect": gpTextRect(gpM, gpCanvas), "color": gpRim, "filled": false})
 	return gpOut
 
 
@@ -151,3 +197,59 @@ static func gpMoved(gpA: Array, gpB: Array) -> bool:
 		if (gpA[gpI] as Vector2).distance_to(gpB[gpI] as Vector2) > 0.01:
 			return true
 	return false
+
+
+# ---- ink drawing / 墨水绘制 ----
+# The renderer primitives, here so mark_layer stays under the ADR-47 budget. INK SCALES
+# WITH THE DRAWING (world units × live zoom — the same fix the symbols got); selection
+# adornments stay SCREEN-constant (UI affordances, not ink). gpCi is the layer that owns
+# draw_*; gpCanvas supplies the zoom.
+# 渲染原语住这里，使 mark_layer 保持 ADR-47 预算内。**墨水随图纸缩放**（世界单位 × 实时
+# 缩放 —— 图元同款修法）；选中装饰**屏幕恒定**（可及性 UI，不是墨水）。gpCi 是持有 draw_*
+# 的层；gpCanvas 供给缩放。
+
+static func gpZoomOf(gpCanvas: GPCanvas2D) -> float:
+	return maxf(gpCanvas.gpViewZoom, 0.01)
+
+
+static func gpDrawStroke(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpPts: Array,
+		gpKind: String) -> void:
+	if gpPts.size() < 2:
+		return
+	var gpW: float = GP_PEN_WIDTH * gpZoomOf(gpCanvas)
+	match gpKind:
+		GPReviewMark.GP_KIND_ARROW:
+			gpDrawArrowHead(gpCi, gpCanvas, gpPts[0] as Vector2, gpPts[1] as Vector2)
+			gpCi.draw_line(gpPts[0] as Vector2, gpPts[1] as Vector2, GP_PEN_COLOR, gpW, true)
+		_:
+			for gpI in range(1, gpPts.size()):
+				gpCi.draw_line(gpPts[gpI - 1] as Vector2, gpPts[gpI] as Vector2,
+					GP_PEN_COLOR, gpW, true)
+
+
+static func gpDrawArrowHead(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpA: Vector2,
+		gpB: Vector2) -> void:
+	var gpDir: Vector2 = (gpB - gpA).normalized()
+	if gpDir == Vector2.ZERO:
+		return
+	var gpZoom: float = gpZoomOf(gpCanvas)
+	var gpSide: Vector2 = Vector2(-gpDir.y, gpDir.x)
+	var gpLen: float = GP_HEAD_LEN * gpZoom
+	var gpW: float = GP_HEAD_W * gpZoom
+	gpCi.draw_colored_polygon(PackedVector2Array([
+		gpB, gpB - gpDir * gpLen + gpSide * gpW, gpB - gpDir * gpLen - gpSide * gpW,
+	]), GP_PEN_COLOR)
+
+
+static func gpDrawText(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpAt: Vector2,
+		gpText: String) -> void:
+	# The font size is chosen from the LIVE zoom (world-constant ink) — the very sizing
+	# scheme the symbol tags use; oversampling keeps the glyphs crisp at every zoom.
+	# ThemeDB.fallback_font — the SAME font gpTextRect measures with; hit and glyphs
+	# must never disagree.
+	# 字号由**实时缩放**选定（世界恒定墨水）—— 正是位号文字的字号方案；过采样保证字形
+	# 任意缩放下清晰。ThemeDB.fallback_font —— 与 gpTextRect 测量**同一字体**。
+	var gpZoom: float = gpZoomOf(gpCanvas)
+	gpCi.draw_string(ThemeDB.fallback_font,
+		gpAt + Vector2(0.0, GP_TEXT_DROP * gpZoom), gpText,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, int(GP_TEXT_FONT * gpZoom), GP_PEN_COLOR)
