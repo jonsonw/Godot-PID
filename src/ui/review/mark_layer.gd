@@ -117,8 +117,14 @@ func _gui_input(gpEvent: InputEvent) -> void:
 		accept_event()
 	elif gpEvent is InputEventMouseMotion:
 		var gpMm: InputEventMouseMotion = gpEvent as InputEventMouseMotion
-		if gpTool == GPReviewMark.GP_KIND_FREEHAND and not _gpDraft.is_empty():
-			_gpDraft.append(_gpWorld(gpMm.position))
+		if not _gpDraft.is_empty():
+			if gpTool == GPReviewMark.GP_KIND_FREEHAND:
+				_gpDraft.append(_gpWorld(gpMm.position))
+			elif gpTool == GPReviewMark.GP_KIND_LINE \
+					or gpTool == GPReviewMark.GP_KIND_ARROW:
+				# Live preview: keep updating the second draft point while dragging.
+				# 实时预览：拖动过程中持续更新第二个草稿点。
+				_gpDraft = [_gpDraftStart, _gpWorld(gpMm.position)]
 		accept_event()
 
 
@@ -151,14 +157,18 @@ func _gpOnRelease(gpLocal: Vector2) -> void:
 	_gpDraft = []
 
 
-# Append one committed mark to the session review state. / 把一条成形的标注写入会话校审状态。
+# Append one committed mark to the session review state. The draft points are Vector2
+# (the UI's internal form); gpSerializePts is the ONE bridge into the archive's [x, y]
+# law before gpNormalize enforces it.
+# 把一条成形的标注写入会话校审状态。草稿点是 Vector2（UI 内部形态）；gpNormalize 执法前
+# 由 gpSerializePts 作为**唯一桥梁**转成存档的 [x, y] 形态。
 func _gpCommit(gpPts: Array) -> void:
 	var gpMark: Dictionary = {
 		"sheet_id": gpSheetId(),
 		"author": GPPermissions.gpSessionUser,
 		"at": Time.get_datetime_string_from_system(),
 		"kind": gpTool,
-		"pts": gpPts,
+		"pts": GPReviewMark.gpSerializePts(gpPts),
 		"text": "",
 	}
 	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpMark)

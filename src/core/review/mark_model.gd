@@ -33,6 +33,24 @@ const GP_KIND_ARROW: String = "arrow"
 const GP_KIND_TEXT: String = "text"
 
 
+# Serialize UI draft points into the archive shape: Vector2 -> [x, y]; points already in
+# the [x, y] form pass through; anything else is dropped. The UI layer (mark_layer) drafts
+# in Vector2; the archive law stays [x, y] — this is the ONE bridge, testable in core.
+# 把 UI 草稿点序列化为存档形态：Vector2 → [x, y]；已是 [x, y] 形态的点原样透传；其余丢弃。
+# UI 层（mark_layer）草稿用 Vector2；存档执法保持 [x, y] —— 这是**唯一桥梁**，可在 core 测。
+static func gpSerializePts(gpPts: Array) -> Array:
+	var gpOut: Array = []
+	for gpRawP in gpPts:
+		if gpRawP is Vector2:
+			var gpV: Vector2 = gpRawP as Vector2
+			gpOut.append([gpV.x, gpV.y] as Array)
+		elif gpRawP is Array:
+			var gpP: Array = gpRawP as Array
+			if gpP.size() >= 2:
+				gpOut.append(gpP)
+	return gpOut
+
+
 # Normalize one raw mark from an archive. Rules per kind; malformed entries return {}.
 # 归一化来自存档的一条原始标注。按笔型执法；残缺条目返回 {}。
 static func gpNormalize(gpRaw: Variant) -> Dictionary:

@@ -22,6 +22,28 @@ func gpTestLegacyFreehand() -> void:
 	gpEq(str(gpM.get("sheet_id", "")), "sheet-1", "legacy fields must ride through")
 
 
+# The Vector2 -> [x, y] bridge (the exact crash the arrow tool hit: a UI draft passed
+# Vector2 straight into gpNormalize and died on `as Array`).
+# Vector2 → [x, y] 桥梁（箭头工具实际崩溃路径：UI 草稿把 Vector2 直塞 gpNormalize，
+# 死在 `as Array`）。
+func gpTestSerializePts() -> void:
+	var gpSer: Array = GPReviewMark.gpSerializePts(
+		[Vector2(1.5, 2.5), Vector2(3.0, 4.0)] as Array)
+	gpEq(gpSer.size(), 2, "two Vector2 drafts must serialize to two points")
+	gpEq((gpSer[0] as Array).size(), 2, "each point must be an [x, y] pair")
+	gpEq(float((gpSer[0] as Array)[0]), 1.5, "x must survive the bridge")
+	gpEq(float((gpSer[1] as Array)[1]), 4.0, "y must survive the bridge")
+	# A serialized mark must pass the full normalization (the end-to-end law).
+	# 序列化后的标注必须通过完整归一化（端到端执法）。
+	var gpNorm: Dictionary = GPReviewMark.gpNormalize(
+		{"kind": "arrow", "pts": gpSer})
+	gpEq(str(gpNorm.get("kind", "")), "arrow",
+		"a serialized arrow must normalize cleanly (the crash regression pin)")
+	# [x, y] pairs pass through; junk is dropped. / [x, y] 对原样透传；垃圾点被丢弃。
+	gpEq(GPReviewMark.gpSerializePts([[1.0, 2.0], "junk", [3.0]]).size(), 1,
+		"only well-formed pairs survive the bridge")
+
+
 # The per-kind geometry law. / 按笔型的几何执法。
 func gpTestKindGeometry() -> void:
 	# freehand needs >= 2 points / 自由笔须 >= 2 点
