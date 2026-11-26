@@ -92,6 +92,25 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 		gpReopenBtn.text = I18n.gpTr("review.reopen_btn")
 		gpReopenBtn.pressed.connect(gpDecisionPressed.bind(gpHost, gpWin, "reopen"))
 		gpDecisionRow.add_child(gpReopenBtn)
+	# The designer decision row (2026-11-26 v2 ruling): accept / reject (reason required) /
+	# report-done on the SELECTED comment. Gated by the sheet-edit capability.
+	# 设计者决定行（2026-11-26 v2 拍板）：对**选中**意见接受 / 拒绝（必须原因）/ 通知完成。
+	# 由图纸编辑能力执法。
+	if GPPermissions.gpCanEditProps():
+		var gpDesRow: HBoxContainer = HBoxContainer.new()
+		gpV.add_child(gpDesRow)
+		var gpAccBtn: Button = Button.new()
+		gpAccBtn.text = I18n.gpTr("review.accept_btn")
+		gpAccBtn.pressed.connect(gpDesignerPressed.bind(gpHost, gpWin, "accept"))
+		gpDesRow.add_child(gpAccBtn)
+		var gpRejBtn: Button = Button.new()
+		gpRejBtn.text = I18n.gpTr("review.reject_btn")
+		gpRejBtn.pressed.connect(_gpRejectFromInbox.bind(gpHost, gpWin))
+		gpDesRow.add_child(gpRejBtn)
+		var gpDoneBtn: Button = Button.new()
+		gpDoneBtn.text = I18n.gpTr("review.done_btn")
+		gpDoneBtn.pressed.connect(gpDesignerPressed.bind(gpHost, gpWin, "done"))
+		gpDesRow.add_child(gpDoneBtn)
 	var gpCloseWin: Button = Button.new()
 	gpCloseWin.text = I18n.gpTr("sl.close")
 	gpCloseWin.pressed.connect(gpWin.queue_free)
@@ -157,6 +176,124 @@ static func gpReplyPressed(gpHost: GPShellHost, gpEdit: LineEdit, gpWin: Window)
 	gpOpen(gpHost)
 
 
+# THE decision executor (shared by the inbox AND the design-view review panel): applies one
+# designer action to one comment, appends the decision to the ledger, notifies the comment
+# author (reject reason / done cue), audits and marks dirty. Returns true when applied.
+# **决定执行器**（收件箱与设计视图校审面板共用）：对一条意见执行一个设计者动作，把决定追加
+# 进台账，通知意见提出人（拒绝原因 / 完成提示），审计并标脏。执行成功返回 true。
+static func gpApplyDecision(gpHost: GPShellHost, gpCommentId: String, gpAct: String,
+		gpReason: String) -> bool:
+	if gpCommentId == "":
+		gpHost.gpSetState("review.err_select", [])
+		return false
+	var gpComments: Array = (GPReviewCoordinator.gpCommentsAll() as Array).duplicate(true)
+	var gpIdx: int = 0
+	for gpRaw in gpComments:
+		var gpC: Dictionary = gpRaw as Dictionary
+		if str(gpC.get("id", "")) != gpCommentId:
+			gpIdx += 1
+			continue
+		var gpNow: String = Time.get_datetime_string_from_system()
+		var gpOut: Dictionary = {}
+		match gpAct:
+			"accept":
+				gpOut = GPReviewComment.gpAccept(gpC, gpHost.gpCurrentUser, gpNow)
+			"done":
+				gpOut = GPReviewComment.gpDone(gpC, gpHost.gpCurrentUser, gpNow)
+			"reject":
+				gpOut = GPReviewComment.gpReject(gpC, gpHost.gpCurrentUser, gpReason, gpNow)
+		if gpOut.is_empty():
+			gpHost.gpSetState("review.err_state", [])
+			return false
+		gpComments[gpIdx] = gpOut
+		GPReviewCoordinator.gpSetComments(gpComments)
+		if gpHost.gpDocManager != null:
+			gpHost.gpDocManager.gpMarkDirty()
+		GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review." + gpAct, gpCommentId,
+			gpReason)
+		# Hand-off notifications to the comment AUTHOR (cross-machine via the archive).
+		# 面向意见**提出人**的交接通知（随存档跨机可见）。
+		if gpAct == "reject" or gpAct == "done":
+			GPReviewCoordinator.gpAddNotification({
+				"to": str(gpC.get("author", "")),
+				"sheet_id": str(gpC.get("sheet_id", "")),
+				"at": gpNow,
+				"text": (I18n.gpTr("review.notify_rejected") % gpReason) if gpAct == "reject"
+					else I18n.gpTr("review.notify_done"),
+				"read_at": "",
+			} as Dictionary)
+		gpHost.gpSetState("status.review_decided", [gpAct])
+		return true
+	gpHost.gpSetState("review.err_select", [])
+	return false
+
+
+# The inbox's reject entry: resolve the selection, then the shared reason window.
+# 收件箱的拒绝入口：先解析选中项，再进共用原因小窗。
+static func _gpRejectFromInbox(gpHost: GPShellHost, gpWin: Window) -> void:
+	if not GPPermissions.gpCanEditProps():
+		gpHost.gpSetState("review.err_role", [])
+		return
+	gpRejectWindow(gpHost, gpSelectedId(gpWin), gpRejectDoneInbox.bind(gpHost, gpWin))
+
+
+# The designer decision buttons (accept / done). / 设计者决定按钮（接受 / 完成通知）。
+static func gpDesignerPressed(gpHost: GPShellHost, gpWin: Window, gpAct: String) -> void:
+	if not GPPermissions.gpCanEditProps():
+		gpHost.gpSetState("review.err_role", [])
+		return
+	if gpApplyDecision(gpHost, gpSelectedId(gpWin), gpAct, ""):
+		gpWin.queue_free()
+		gpOpen(gpHost)
+
+
+# Reject REQUIRES a reason (2026-11-26 ruling): a small ADR-48 window collects it, then
+# hands off to the shared executor. gpOnDone runs AFTER a successful apply (bound method
+# Callables only — R7), so the inbox reopens while the review panel just refreshes itself.
+# 拒绝**必须原因**（2026-11-26 拍板）：一个 ADR-48 小窗收集原因，随后交给共用执行器。
+# gpOnDone 在成功执行后调用（只用绑定了参数的成员 Callable —— R7），收件箱据此重开，
+# 校审面板据此就地刷新。
+static func gpRejectWindow(gpHost: GPShellHost, gpTarget: String, gpOnDone: Callable) -> void:
+	if not GPPermissions.gpCanEditProps():
+		gpHost.gpSetState("review.err_role", [])
+		return
+	if gpTarget == "":
+		gpHost.gpSetState("review.err_select", [])
+		return
+	var gpRWin: Window = Window.new()
+	gpRWin.title = I18n.gpTr("review.reject_win_title")
+	gpRWin.unresizable = false
+	gpRWin.visible = false
+	gpRWin.min_size = Vector2i(380, 120)
+	var gpV: VBoxContainer = VBoxContainer.new()
+	gpV.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gpRWin.add_child(gpV)
+	var gpEdit: LineEdit = LineEdit.new()
+	gpEdit.placeholder_text = I18n.gpTr("review.reject_reason_hint")
+	gpV.add_child(gpEdit)
+	var gpBtn: Button = Button.new()
+	gpBtn.text = I18n.gpTr("review.reject_btn")
+	gpBtn.pressed.connect(_gpRejectConfirmed.bind(gpHost, gpRWin, gpEdit, gpTarget, gpOnDone))
+	gpV.add_child(gpBtn)
+	gpHost.add_child(gpRWin)
+	gpRWin.popup_centered()
+	gpEdit.grab_focus()
+
+
+# The inbox's done-hook: close + reopen (the list rebuild IS the refresh).
+# 收件箱的收尾钩子：关闭并重开（列表重建即刷新）。
+static func gpRejectDoneInbox(gpHost: GPShellHost, gpWin: Window) -> void:
+	gpWin.queue_free()
+	gpOpen(gpHost)
+
+
+static func _gpRejectConfirmed(gpHost: GPShellHost, gpRWin: Window, gpEdit: LineEdit,
+		gpTarget: String, gpOnDone: Callable) -> void:
+	if gpApplyDecision(gpHost, gpTarget, "reject", gpEdit.text.strip_edges()):
+		gpRWin.queue_free()
+		gpOnDone.call()
+
+
 # Close / reopen the SELECTED comment — reviewer only (enforced by the row's existence,
 # re-checked here for honesty). / 关闭 / 重开**选中**意见 —— 仅校审者（行的存在即执法，
 # 此处复核以诚实）。
@@ -206,8 +343,14 @@ static func gpRowText(gpC: Dictionary) -> String:
 	match str(gpC.get("state", "")):
 		GPReviewComment.GP_STATE_REPLIED:
 			gpStateKey = "review.state_replied"
+		GPReviewComment.GP_STATE_ACCEPTED:
+			gpStateKey = "review.state_accepted"
+		GPReviewComment.GP_STATE_DONE:
+			gpStateKey = "review.state_done"
 		GPReviewComment.GP_STATE_CLOSED:
 			gpStateKey = "review.state_closed"
+		GPReviewComment.GP_STATE_REJECTED:
+			gpStateKey = "review.state_rejected"
 	return "[%s] %s: %s (%d)" % [I18n.gpTr(gpStateKey), str(gpC.get("author", "")),
 		str(gpC.get("text", "")), (gpC.get("replies", []) as Array).size()]
 

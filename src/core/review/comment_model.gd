@@ -10,21 +10,33 @@ extends RefCounted
 # autoload —— 与 core 其余部分同一纪律。**权限**一侧（谁可回复 / 关闭 / 重开）由调用方执法
 #（B4 UI 传入会话角色）；本模型只管**状态**与合法转移。
 #
-# Lifecycle / 生命周期:
-#   open --(designer replies)--> replied --(reviewer accepts)--> closed
-#   replied --(reviewer rejects)--> open        (驳回重开)
-#   closed is TERMINAL: a closed comment can only be superseded by a NEW comment, never
-#   edited or reopened — the audit trail stays honest.
-#   closed 是**终态**：已关闭的意见只能被新意见取代，不能改也不能重开 —— 审计链保持诚实。
+# Lifecycle / 生命周期 (v2, 2026-11-26 user ruling: designer accept / reject loop):
+#   open --(designer replies)--> replied --(reviewer accepts)--> closed        (legacy path)
+#   open --(designer accepts)--> accepted --(designer notifies done)--> done
+#         --(reviewer accepts the fix)--> closed
+#   open/replied --(designer rejects + REASON)--> rejected                     (terminal)
+#   done --(reviewer rejects the fix)--> open                                  (驳回重开)
+#   closed / rejected are TERMINAL: never edited, never reopened — the audit trail stays
+#   honest. / closed 与 rejected 是**终态**：不能改也不能重开 —— 审计链保持诚实。
+# 生命周期（v2，2026-11-26 用户拍板：设计者接受 / 拒绝闭环）：
+#   open --(设计者回复)--> replied --(校审者接受)--> closed                    （旧路径）
+#   open --(设计者接受)--> accepted --(设计者通知完成)--> done
+#         --(校审者接受修改)--> closed
+#   open/replied --(设计者拒绝 + **必须原因**)--> rejected                     （终态）
+#   done --(校审者不认可修改)--> open                                          （驳回重开）
 #
-# Trust anchor / 信任锚点 (ADR-49 D3): only the REVIEWER closes and reopens; a designer can
-# never certify their own loop shut. Enforced by callers, documented here.
-# 信任锚点（ADR-49 D3）：只有**校审者**能关闭与重开；设计者永远不能自证闭环。
-# 由调用方执法，在此立档。
+# Trust anchor / 信任锚点 (ADR-49 D3): only the REVIEWER closes / reopens (certifies the
+# loop); the DESIGNER (sheet-edit capability) accepts / rejects / reports done. Enforced by
+# callers, documented here.
+# 信任锚点（ADR-49 D3）：只有**校审者**能关闭 / 重开（自证闭环）；**设计者**（图纸编辑能力）
+# 接受 / 拒绝 / 通知完成。由调用方执法，在此立档。
 #
-# Immutability / 不可改性: texts are APPEND-ONLY. Neither side edits the other's words; a
-# rejection loop is reopen + reply again. There is deliberately NO edit function.
-# 文字**只增不改**。任何一方都不改对方文字；驳回循环 = 重开 + 再回复。刻意不设编辑函数。
+# Immutability / 不可改性: texts are APPEND-ONLY. Every decision ALSO appends a kind-tagged
+# reply ("accept" / "reject" / "done") — the decision and its reason / actor ride the same
+# append-only ledger, so the record export can show the whole trail. There is deliberately
+# NO edit function.
+# 文字**只增不改**。每个决定同时**追加**一条带 kind 的回复（"accept" / "reject" / "done"）
+# —— 决定与原因 / 执行人走同一本只增台账，导出记录可见全程。刻意不设编辑函数。
 #
 # Markups (red-pen strokes) are NOT here — they never enter the loop (D3: a red circle is a
 # circle, not an opinion). They live in review_io's payload as raw strokes.
@@ -37,20 +49,37 @@ extends RefCounted
 # Comment states. / 意见状态。
 const GP_STATE_OPEN: String = "open"
 const GP_STATE_REPLIED: String = "replied"
+const GP_STATE_ACCEPTED: String = "accepted"
+const GP_STATE_DONE: String = "done"
 const GP_STATE_CLOSED: String = "closed"
+const GP_STATE_REJECTED: String = "rejected"
 
 # Actions driving transitions. / 驱动转移的动作。
 const GP_ACT_REPLY: String = "reply"
 const GP_ACT_CLOSE: String = "close"
 const GP_ACT_REOPEN: String = "reopen"
+const GP_ACT_ACCEPT: String = "accept"
+const GP_ACT_REJECT: String = "reject"
+const GP_ACT_DONE: String = "done"
+
+# Reply kinds (the append-only decision ledger). / 回复种类（只增的决定台账）。
+const GP_KIND_REPLY: String = "reply"
+const GP_KIND_ACCEPT: String = "accept"
+const GP_KIND_REJECT: String = "reject"
+const GP_KIND_DONE: String = "done"
 
 # The transition table: state -> {action: next_state}. Everything absent is illegal.
 # 转移表：状态 -> {动作: 下一状态}。表外一律非法。
 const GP_TRANSITIONS: Dictionary = {
-	GP_STATE_OPEN: {GP_ACT_REPLY: GP_STATE_REPLIED, GP_ACT_REOPEN: GP_STATE_OPEN},
+	GP_STATE_OPEN: {GP_ACT_REPLY: GP_STATE_REPLIED, GP_ACT_ACCEPT: GP_STATE_ACCEPTED,
+		GP_ACT_REJECT: GP_STATE_REJECTED},
 	GP_STATE_REPLIED: {GP_ACT_REPLY: GP_STATE_REPLIED, GP_ACT_CLOSE: GP_STATE_CLOSED,
-		GP_ACT_REOPEN: GP_STATE_OPEN},
+		GP_ACT_REOPEN: GP_STATE_OPEN, GP_ACT_ACCEPT: GP_STATE_ACCEPTED,
+		GP_ACT_REJECT: GP_STATE_REJECTED},
+	GP_STATE_ACCEPTED: {GP_ACT_DONE: GP_STATE_DONE},
+	GP_STATE_DONE: {GP_ACT_CLOSE: GP_STATE_CLOSED, GP_ACT_REOPEN: GP_STATE_OPEN},
 	GP_STATE_CLOSED: {},
+	GP_STATE_REJECTED: {},
 }
 
 
@@ -99,6 +128,8 @@ static func gpNormalize(gpRaw: Variant) -> Dictionary:
 			"author": str(gpReply.get("author", "")),
 			"text": str(gpReply.get("text", "")),
 			"at": str(gpReply.get("at", "")),
+			# kind defaults to "reply" for legacy entries. / 旧档条目 kind 缺省 "reply"。
+			"kind": str(gpReply.get("kind", GP_KIND_REPLY)),
 		})
 	# The anchor survives only as a well-formed [[x, y]] pair (or empty) — a hand-edited
 	# archive can never smuggle junk into the locator. Legacy archives without the key
@@ -141,9 +172,60 @@ static func gpReply(gpComment: Dictionary, gpAuthor: String, gpText: String,
 		return {}
 	var gpOut: Dictionary = gpComment.duplicate(true)
 	var gpReplies: Array = (gpOut.get("replies", []) as Array).duplicate(true)
-	gpReplies.append({"author": gpAuthor, "text": gpText, "at": gpAt})
+	gpReplies.append({"author": gpAuthor, "text": gpText, "at": gpAt,
+		"kind": GP_KIND_REPLY})
 	gpOut["replies"] = gpReplies
 	gpOut["state"] = GP_STATE_REPLIED
+	return gpOut
+
+
+# Designer ACCEPTS: the loop is acknowledged and the fix is expected. Appends an
+# "accept" reply (who / when) and moves to accepted. Returns {} when illegal.
+# 设计者**接受**：确认意见、待修改。追加一条 "accept" 回复（谁 / 何时）并进入 accepted。
+# 非法时返回 {}。
+static func gpAccept(gpComment: Dictionary, gpAuthor: String, gpAt: String) -> Dictionary:
+	if not gpCan(str(gpComment.get("state", GP_STATE_OPEN)), GP_ACT_ACCEPT):
+		return {}
+	var gpOut: Dictionary = _gpAppendKind(gpComment, gpAuthor, "", gpAt, GP_KIND_ACCEPT)
+	gpOut["state"] = GP_STATE_ACCEPTED
+	return gpOut
+
+
+# Designer REJECTS with a REQUIRED reason: appends a "reject" reply and moves to rejected
+# (terminal). An empty reason refuses honestly. Returns {} when illegal.
+# 设计者**拒绝**（**必须原因**）：追加一条 "reject" 回复并进入 rejected（终态）。原因为空
+# 时如实拒绝。非法时返回 {}。
+static func gpReject(gpComment: Dictionary, gpAuthor: String, gpReason: String,
+		gpAt: String) -> Dictionary:
+	if not gpCan(str(gpComment.get("state", GP_STATE_OPEN)), GP_ACT_REJECT):
+		return {}
+	if gpReason.strip_edges() == "":
+		return {}
+	var gpOut: Dictionary = _gpAppendKind(gpComment, gpAuthor, gpReason.strip_edges(),
+		gpAt, GP_KIND_REJECT)
+	gpOut["state"] = GP_STATE_REJECTED
+	return gpOut
+
+
+# Designer reports the fix DONE: appends a "done" reply and moves to done — the cue for
+# the reviewer to re-check and close. Returns {} when illegal.
+# 设计者通知**修改完成**：追加一条 "done" 回复并进入 done —— 提示校审者复核并关闭。
+# 非法时返回 {}。
+static func gpDone(gpComment: Dictionary, gpAuthor: String, gpAt: String) -> Dictionary:
+	if not gpCan(str(gpComment.get("state", GP_STATE_OPEN)), GP_ACT_DONE):
+		return {}
+	var gpOut: Dictionary = _gpAppendKind(gpComment, gpAuthor, "", gpAt, GP_KIND_DONE)
+	gpOut["state"] = GP_STATE_DONE
+	return gpOut
+
+
+# Shared append for the kind-tagged decision ledger. / 决定台账的共用追加。
+static func _gpAppendKind(gpComment: Dictionary, gpAuthor: String, gpText: String,
+		gpAt: String, gpKind: String) -> Dictionary:
+	var gpOut: Dictionary = gpComment.duplicate(true)
+	var gpReplies: Array = (gpOut.get("replies", []) as Array).duplicate(true)
+	gpReplies.append({"author": gpAuthor, "text": gpText, "at": gpAt, "kind": gpKind})
+	gpOut["replies"] = gpReplies
 	return gpOut
 
 

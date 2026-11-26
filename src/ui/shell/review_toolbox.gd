@@ -141,6 +141,7 @@ func _ready() -> void:
 		gpToolsHead.text = I18n.gpTr("toolbox.marks_head")
 		gpV.add_child(gpToolsHead)
 		var gpTools: Array = [
+			["select", "review.marks_tool_select"],
 			[GPReviewMark.GP_KIND_FREEHAND, "review.marks_tool_freehand"],
 			[GPReviewMark.GP_KIND_LINE, "review.marks_tool_line"],
 			[GPReviewMark.GP_KIND_ARROW, "review.marks_tool_arrow"],

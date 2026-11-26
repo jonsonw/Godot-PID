@@ -106,3 +106,52 @@ func gpTestOpenCount() -> void:
 		"only the still-open comment on sheet-1 may count")
 	gpEq(GPReviewComment.gpOpenCount(gpAll, "sheet-2"), 1, "sheet-2 counts its own")
 	gpEq(GPReviewComment.gpOpenCount(gpAll, "sheet-9"), 0, "an unknown sheet counts zero")
+
+
+# The v2 closed loop (2026-11-26 user ruling): designer accept / reject (reason REQUIRED,
+# terminal) / done; the reviewer closes from done; done can be rejected back to open.
+# v2 闭环（2026-11-26 用户拍板）：设计者接受 / 拒绝（**必须原因**、终态）/ 通知完成；
+# 校审者从 done 关闭；done 可被驳回回 open。
+func gpTestDecisionLoop() -> void:
+	var gpC: Dictionary = GPReviewComment.gpNew("c1", "sheet-1", "li", "add nozzle", "t0")
+	# accept: open -> accepted, the ledger rides / 接受：open → accepted，台账随行
+	var gpAcc: Dictionary = GPReviewComment.gpAccept(gpC, "zhang", "t1")
+	gpEq(str(gpAcc.get("state", "")), "accepted", "an accept must move open to accepted")
+	var gpReplies: Array = gpAcc.get("replies", []) as Array
+	gpEq(gpReplies.size(), 1, "the accept must append one ledger entry")
+	gpEq(str((gpReplies[0] as Dictionary).get("kind", "")), "accept",
+		"the ledger entry must be kind-tagged")
+	gpEq(str((gpReplies[0] as Dictionary).get("author", "")), "zhang",
+		"the ledger must carry WHO accepted")
+	# accepted is mid-loop: close from accepted is illegal / accepted 中途态：不能直接关闭
+	gpEq((GPReviewComment.gpClose(gpAcc, "t2") as Dictionary).size(), 0,
+		"a close from accepted must refuse (the fix is not done yet)")
+	# done: accepted -> done / 完成：accepted → done
+	var gpDone: Dictionary = GPReviewComment.gpDone(gpAcc, "zhang", "t2")
+	gpEq(str(gpDone.get("state", "")), "done", "a done must move accepted to done")
+	# reviewer closes from done / 校审者从 done 关闭
+	var gpClosed: Dictionary = GPReviewComment.gpClose(gpDone, "t3")
+	gpEq(str(gpClosed.get("state", "")), "closed",
+		"the reviewer's accept-the-fix close must move done to closed")
+	# done rejected back to open / done 可被驳回回 open
+	var gpReopened: Dictionary = GPReviewComment.gpReopen(gpDone, "t3")
+	gpEq(str(gpReopened.get("state", "")), "open",
+		"a reviewer rejection of the fix must reopen the comment")
+	# reject: reason REQUIRED, terminal / 拒绝：原因必须、终态
+	gpEq((GPReviewComment.gpReject(gpC, "zhang", "   ", "t1") as Dictionary).size(), 0,
+		"a blank rejection reason must refuse")
+	var gpRej: Dictionary = GPReviewComment.gpReject(gpC, "zhang", "管口已有编号", "t1")
+	gpEq(str(gpRej.get("state", "")), "rejected", "a reasoned reject must move to rejected")
+	gpEq(str((((gpRej.get("replies", []) as Array)[0]) as Dictionary).get("text", "")),
+		"管口已有编号", "the rejection reason must ride the ledger")
+	gpEq((GPReviewComment.gpAccept(gpRej, "zhang", "t2") as Dictionary).size(), 0,
+		"a rejected comment must be TERMINAL (no further actions)")
+	# legacy compatibility: replied still accepts / closes / 旧档兼容：replied 仍可接受 / 关闭
+	var gpReply: Dictionary = GPReviewComment.gpReply(gpC, "zhang", "fixed", "t1")
+	gpEq(str(gpReply.get("state", "")), "replied", "the legacy reply path must keep working")
+	gpEq(str(GPReviewComment.gpAccept(gpReply, "zhang", "t2").get("state", "")), "accepted",
+		"a legacy replied comment must accept into the v2 loop")
+	# normalization: legacy replies default to kind "reply" / 归一化：旧回复缺省 kind
+	var gpNorm: Dictionary = GPReviewComment.gpNormalize(gpReply)
+	gpEq(str(((gpNorm.get("replies", []) as Array)[0] as Dictionary).get("kind", "")),
+		"reply", "a legacy reply must normalize to kind reply")

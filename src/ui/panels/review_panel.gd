@@ -25,8 +25,14 @@ extends VBoxContainer
 # The host shell contract. / 外壳契约。
 var gpHost: GPShellHost = null
 
-# The comment rows. / 意见行列表。
+# The comment rows + the red-pen mark rows. / 意见行列表 + 红笔标注行列表。
 var _gpList: ItemList = null
+var _gpMarkList: ItemList = null
+
+# The designer decision row buttons. / 设计者决定行按钮。
+var _gpAccBtn: Button = null
+var _gpRejBtn: Button = null
+var _gpDoneBtn: Button = null
 
 # sheet_id -> display name, rebuilt on each refresh. / sheet_id → 显示名，每次刷新重建。
 var _gpSheetNames: Dictionary = {}
@@ -41,6 +47,38 @@ func _ready() -> void:
 	_gpList.select_mode = ItemList.SELECT_SINGLE
 	_gpList.item_selected.connect(gpOnRowSelected)
 	add_child(_gpList)
+	# The DESIGNER decision row (2026-11-26 v2 ruling): accept / reject / report-done on
+	# the selected comment — the same shared executor the inbox uses.
+	# **设计者**决定行（2026-11-26 v2 拍板）：对选中意见接受 / 拒绝 / 通知完成 —— 与收件箱
+	# 共用同一执行器。
+	if GPPermissions.gpCanEditProps():
+		var gpDesRow: HBoxContainer = HBoxContainer.new()
+		add_child(gpDesRow)
+		_gpAccBtn = Button.new()
+		_gpAccBtn.text = I18n.gpTr("review.accept_btn")
+		_gpAccBtn.pressed.connect(gpDesignerPressed.bind("accept"))
+		gpDesRow.add_child(_gpAccBtn)
+		_gpRejBtn = Button.new()
+		_gpRejBtn.text = I18n.gpTr("review.reject_btn")
+		_gpRejBtn.pressed.connect(gpRejectPressed)
+		gpDesRow.add_child(_gpRejBtn)
+		_gpDoneBtn = Button.new()
+		_gpDoneBtn.text = I18n.gpTr("review.done_btn")
+		_gpDoneBtn.pressed.connect(gpDesignerPressed.bind("done"))
+		gpDesRow.add_child(_gpDoneBtn)
+	# The RED-PEN MARK list (2026-11-26 user feedback: the designer could not see the
+	# reviewer's on-canvas annotations listed anywhere — a text MARK is not a COMMENT, so
+	# the list must show both). Clicking locates exactly like a comment.
+	# **红笔标注**列表（2026-11-26 用户反馈：设计者在任何列表里都看不到校审者画在画布上的
+	# 标注 —— 文字**标注**不是文字**意见**，所以两者都要列出）。点击定位与意见一致。
+	var gpMarkHead: Label = Label.new()
+	gpMarkHead.text = I18n.gpTr("rpanel.marks_title")
+	add_child(gpMarkHead)
+	_gpMarkList = ItemList.new()
+	_gpMarkList.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_gpMarkList.select_mode = ItemList.SELECT_SINGLE
+	_gpMarkList.item_selected.connect(gpOnMarkSelected)
+	add_child(_gpMarkList)
 	var gpHint: Label = Label.new()
 	gpHint.text = I18n.gpTr("rpanel.hint")
 	gpHint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -73,15 +111,65 @@ func gpRefresh() -> void:
 			"anchor": gpC.get("anchor", []) as Array,
 		}
 		_gpList.set_item_metadata(_gpList.item_count - 1, gpMeta)
+	_gpMarkList.clear()
+	for gpRaw in GPReviewCoordinator.gpCommentsMarkups():
+		var gpM: Dictionary = gpRaw as Dictionary
+		var gpSheetName2: String = str(_gpSheetNames.get(str(gpM.get("sheet_id", "")),
+			str(gpM.get("sheet_id", ""))))
+		_gpMarkList.add_item(I18n.gpTr("rpanel.mark_row") % [
+			gpSheetName2, str(gpM.get("author", "")), _gpMarkKindText(gpM),
+			str(gpM.get("text", ""))])
+		var gpMeta2: Dictionary = {
+			"sheet_id": str(gpM.get("sheet_id", "")),
+			"anchor": GPReviewMark.gpStrokeCenter(gpM),
+		}
+		_gpMarkList.set_item_metadata(_gpMarkList.item_count - 1, gpMeta2)
 
 
 func _gpStateText(gpC: Dictionary) -> String:
 	match str(gpC.get("state", "")):
 		GPReviewComment.GP_STATE_REPLIED:
 			return I18n.gpTr("review.state_replied")
+		GPReviewComment.GP_STATE_ACCEPTED:
+			return I18n.gpTr("review.state_accepted")
+		GPReviewComment.GP_STATE_DONE:
+			return I18n.gpTr("review.state_done")
 		GPReviewComment.GP_STATE_CLOSED:
 			return I18n.gpTr("review.state_closed")
+		GPReviewComment.GP_STATE_REJECTED:
+			return I18n.gpTr("review.state_rejected")
 	return I18n.gpTr("review.state_open")
+
+
+func _gpMarkKindText(gpM: Dictionary) -> String:
+	match str(gpM.get("kind", "")):
+		GPReviewMark.GP_KIND_LINE:
+			return I18n.gpTr("review.marks_tool_line")
+		GPReviewMark.GP_KIND_ARROW:
+			return I18n.gpTr("review.marks_tool_arrow")
+		GPReviewMark.GP_KIND_TEXT:
+			return I18n.gpTr("review.marks_tool_text")
+	return I18n.gpTr("review.marks_tool_freehand")
+
+
+# The designer decision buttons — the shared executor, then a local refresh.
+# 设计者决定按钮 —— 共用执行器，随后本面板就地刷新。
+func gpDesignerPressed(gpAct: String) -> void:
+	var gpId: String = _gpSelectedCommentId()
+	if GPCommentInbox.gpApplyDecision(gpHost, gpId, gpAct, ""):
+		gpRefresh()
+
+
+# Reject REQUIRES a reason: the shared ADR-48 reason window; a success refreshes the panel.
+# 拒绝**必须原因**：共用 ADR-48 原因小窗；成功后本面板就地刷新。
+func gpRejectPressed() -> void:
+	GPCommentInbox.gpRejectWindow(gpHost, _gpSelectedCommentId(), gpRefresh)
+
+
+func _gpSelectedCommentId() -> String:
+	if _gpList == null or _gpList.get_selected_items().is_empty():
+		return ""
+	return str(_gpList.get_item_metadata(_gpList.get_selected_items()[0]))
 
 
 # THE locate (DRC-mechanism twin): switch sheet, then focus the anchored world position.
@@ -90,6 +178,22 @@ func gpOnRowSelected(gpIndex: int) -> void:
 	if gpHost == null or gpHost.gpCenter == null:
 		return
 	var gpMeta: Dictionary = _gpList.get_item_metadata(gpIndex) as Dictionary
+	var gpSheetId: String = str(gpMeta.get("sheet_id", ""))
+	if gpSheetId == "" or not gpHost.gpCenter.gpActivateSheet(gpSheetId):
+		return
+	var gpAnchor: Array = gpMeta.get("anchor", []) as Array
+	if gpAnchor.size() == 2:
+		var gpCanvas: GPCanvas2D = gpHost.gpActiveCanvas()
+		if gpCanvas != null:
+			gpCanvas.gpFocusWorld(Vector2(float(gpAnchor[0]), float(gpAnchor[1])))
+
+
+# Locate a red-pen mark: same switch-sheet + focus mechanism, anchored at the stroke's
+# bounding-box center. / 定位一条红笔标注：同一套切图纸 + 聚焦机制，锚点取笔迹包围盒中心。
+func gpOnMarkSelected(gpIndex: int) -> void:
+	if gpHost == null or gpHost.gpCenter == null:
+		return
+	var gpMeta: Dictionary = _gpMarkList.get_item_metadata(gpIndex) as Dictionary
 	var gpSheetId: String = str(gpMeta.get("sheet_id", ""))
 	if gpSheetId == "" or not gpHost.gpCenter.gpActivateSheet(gpSheetId):
 		return

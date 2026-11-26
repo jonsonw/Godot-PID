@@ -35,14 +35,28 @@ func _init(gpCanvas: GPCanvas2D) -> void:
 # Handle a shared canvas shortcut. Returns true when the event was consumed.
 # 处理共享画布快捷键。事件被消费时返回 true。
 # [param gpKey] the key event / 按键事件
+# CONTEXT ROUTING (2026-11-26 ruling): there is ONE keyboard system, not two. While the
+# mark layer's EDIT MODE is armed, undo / redo / delete / ESC belong to the MARK stack;
+# otherwise they belong to the sheet command stack as before. The dispatcher stays here.
+# **上下文路由**（2026-11-26 拍板）：只有**一套**键盘系统，不是两套。红笔标注层处于编辑
+# 模式时，撤销 / 重做 / 删除 / ESC 归**标注栈**；否则照旧归图纸命令栈。分发器仍是本文件。
 func gpHandleKey(gpKey: InputEventKey) -> bool:
 	# Cmd on macOS, Ctrl elsewhere: one predicate for both, so the same muscle memory works.
 	# macOS 上的 Cmd 与其它平台的 Ctrl：统一为一个判据，使同一套肌肉记忆都成立。
 	var gpCtrl: bool = gpKey.ctrl_pressed or gpKey.meta_pressed
+	# The mark layer of THIS canvas, queried WITHOUT creating (gpOf never side-effects).
+	# 本画布的标注层，**只查不建**（gpOf 永不副作用建层）。
+	var gpMark: GPMarkLayer = GPMarkLayer.gpOf(gpCv)
+	var gpMarkArmed: bool = gpMark != null and gpMark.gpEditMode \
+		and GPPermissions.gpCanAnnotate()
 	match gpKey.keycode:
 		KEY_DELETE, KEY_BACKSPACE:
- # A selected bump anchor takes priority: Del removes just that anchor, not the whole edge.
- # 选中的鼓包锚点优先：Del 只删该锚点，而非整条边。
+			# Mark edit mode with a selected mark: delete the MARK, not the sheet graphics.
+			# 红笔编辑模式且有选中：删的是**标注**，不是图纸图元。
+			if gpMarkArmed and gpMark.gpDeleteSelected():
+				return true
+			# A selected bump anchor takes priority: Del removes just that anchor, not the
+			# whole edge. / 选中的鼓包锚点优先：Del 只删该锚点，而非整条边。
 			var gpBump: Dictionary = gpCv.gpEdgeGrips.gpSelectedBump()
 			if not gpBump.is_empty():
 				gpCv.gpEdgeGrips.gpDeleteBump(gpBump.get("eid", ""), int(gpBump.get("ai", -1)))
@@ -55,9 +69,14 @@ func gpHandleKey(gpKey: InputEventKey) -> bool:
 				return true
 		KEY_Z:
 			if gpCtrl:
- # Ctrl+Z undoes; Ctrl+Shift+Z redoes — the spelling every other editor uses,
- # so it needs no discoverability effort from the user.
- # Ctrl+Z 撤销；Ctrl+Shift+Z 重做 —— 所有编辑器通用的写法，无需用户额外学习。
+				# Ctrl+Z undoes; Ctrl+Shift+Z redoes — the spelling every other editor
+				# uses. / Ctrl+Z 撤销；Ctrl+Shift+Z 重做 —— 所有编辑器通用的写法。
+				if gpMarkArmed:
+					if gpKey.shift_pressed:
+						GPReviewCoordinator.gpRedo()
+					else:
+						GPReviewCoordinator.gpUndo()
+					return true
 				if gpKey.shift_pressed:
 					gpCv.gpRedo()
 				else:
@@ -65,7 +84,10 @@ func gpHandleKey(gpKey: InputEventKey) -> bool:
 				return true
 		KEY_Y:
 			if gpCtrl:
- # Windows/Linux muscle memory for redo. / Windows / Linux 上重做的习惯键。
+				# Windows/Linux muscle memory for redo. / Windows / Linux 上重做的习惯键。
+				if gpMarkArmed:
+					GPReviewCoordinator.gpRedo()
+					return true
 				gpCv.gpRedo()
 				return true
 		KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN:
@@ -128,6 +150,13 @@ func gpHandleKey(gpKey: InputEventKey) -> bool:
 # 渐进式 ESC：先取消最内层的待处理动作，只有在别无待处理项时才清空选择。提前返回正是
 # 让半完成状态可回退的原因。
 func gpOnEscape() -> void:
+	# The armed mark layer is the innermost layer: ESC exits the red pen first.
+	# 上膛的标注层是最内层：ESC 先退出红笔。
+	var gpMark: GPMarkLayer = GPMarkLayer.gpOf(gpCv)
+	if gpMark != null and gpMark.gpEditMode:
+		gpMark.gpSetEditMode(false)
+		gpCv.queue_redraw()
+		return
 	if gpCv.gpPendingDef != null:
 		gpCv.gpPendingDef = null
 		gpCv.queue_redraw()

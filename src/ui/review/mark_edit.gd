@@ -103,6 +103,46 @@ static func gpWithPoint(gpWorldPts: Array, gpIdx: int, gpV: Vector2) -> Array:
 	return gpOut
 
 
+# World-space Vector2 points of one mark (normalized). / 一条标注的世界系 Vector2 点列（已归一化）。
+static func gpWorldPts(gpM: Dictionary) -> Array:
+	var gpOut: Array = []
+	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpM)
+	for gpRawP in gpNorm.get("pts", []) as Array:
+		var gpP: Array = gpRawP as Array
+		gpOut.append(Vector2(float(gpP[0]), float(gpP[1])))
+	return gpOut
+
+
+# Selection adornments as RECT PRIMITIVES in LOCAL (screen) space: freehand = one outline
+# rect around the bbox; other kinds = one white-filled + one rim rect per endpoint. The
+# layer only draws — the geometry math lives here.
+# 选中装饰为**本地（屏幕）系**的矩形图元：自由笔 = 包围盒描边矩形；其它笔型 = 每端点
+# 白底 + 红边两个矩形。层只管画 —— 几何计算住这里。
+static func gpSelPrims(gpM: Dictionary, gpCanvas: GPCanvas2D, gpRim: Color) -> Array:
+	var gpPts: Array = gpWorldPts(gpM)
+	if gpPts.is_empty():
+		return []
+	var gpOut: Array = []
+	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpM)
+	if str(gpNorm.get("kind", "")) == GPReviewMark.GP_KIND_FREEHAND:
+		var gpMin: Vector2 = gpCanvas.gpScreenFromWorld(gpPts[0] as Vector2)
+		var gpMax: Vector2 = gpMin
+		for gpRawP in gpPts:
+			var gpS: Vector2 = gpCanvas.gpScreenFromWorld(gpRawP as Vector2)
+			gpMin = Vector2(minf(gpMin.x, gpS.x), minf(gpMin.y, gpS.y))
+			gpMax = Vector2(maxf(gpMax.x, gpS.x), maxf(gpMax.y, gpS.y))
+		gpOut.append({"rect": Rect2(gpMin - Vector2(4.0, 4.0),
+			gpMax - gpMin + Vector2(8.0, 8.0)), "color": gpRim, "filled": false})
+		return gpOut
+	for gpRawP2 in gpPts:
+		var gpS2: Vector2 = gpCanvas.gpScreenFromWorld(gpRawP2 as Vector2)
+		var gpRect: Rect2 = Rect2(gpS2 - Vector2(GP_HANDLE, GP_HANDLE),
+			Vector2(GP_HANDLE * 2.0, GP_HANDLE * 2.0))
+		gpOut.append({"rect": gpRect, "color": Color.WHITE, "filled": true})
+		gpOut.append({"rect": gpRect, "color": gpRim, "filled": false})
+	return gpOut
+
+
 # Whether two point lists differ enough to count as an edit. / 两份点列差异是否足以算作修改。
 static func gpMoved(gpA: Array, gpB: Array) -> bool:
 	if gpA.size() != gpB.size():
