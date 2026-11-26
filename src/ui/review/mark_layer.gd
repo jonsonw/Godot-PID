@@ -34,7 +34,10 @@ var gpCanvas: GPCanvas2D = null
 # 编辑模式：false = 只渲染（鼠标穿透），true = 绘图工具就绪。
 var gpEditMode: bool = false
 
-# The armed tool kind. / 当前选中的笔型。
+# The armed tool kind. Tool SELECTION moved to the review toolbox (2026-11-26 user
+# ruling: tools live in the left panel, no second click); the canvas-top toolbar is gone.
+# 当前选中的笔型。笔型**选择**已移入校审工具箱（2026-11-26 用户拍板：工具住左侧面板，
+# 不再二次点击）；画布顶部浮条已移除。
 var gpTool: String = "freehand"
 
 # Draft points of the stroke in progress (world coords). / 进行中笔迹的草稿点（世界系）。
@@ -42,9 +45,6 @@ var _gpDraft: Array = []
 
 # Draft start point for line / arrow. / 直线 / 箭头的草稿起点。
 var _gpDraftStart: Vector2 = Vector2.ZERO
-
-# The toolbar row. / 工具条行。
-var _gpBar: HBoxContainer = null
 
 # The text-input window (built lazily, ADR-48 discipline). / 文字输入窗（惰性构建，ADR-48 纪律）。
 var _gpTextWin: Window = null
@@ -65,7 +65,6 @@ static func gpAttach(gpCanvas: GPCanvas2D) -> GPMarkLayer:
 	gpLayer.gpCanvas = gpCanvas
 	gpLayer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	gpLayer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gpLayer.gpBuildBar()
 	gpCanvas.add_child(gpLayer)
 	return gpLayer
 
@@ -92,7 +91,6 @@ func gpSetEditMode(gpOn: bool) -> void:
 		gpEditMode = false
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_gpDraft = []
-	gpBarVisible(gpEditMode)
 	queue_redraw()
 
 
@@ -286,59 +284,4 @@ func _gpCommitText() -> void:
 		if not gpNorm.is_empty():
 			GPReviewCoordinator.gpAddMarkup(gpNorm)
 	_gpTextWin.hide()
-	queue_redraw()
-
-
-# ---- toolbar / 工具条 ----
-
-func gpBuildBar() -> void:
-	_gpBar = HBoxContainer.new()
-	_gpBar.mouse_filter = Control.MOUSE_FILTER_STOP
-	_gpBar.visible = false
-	add_child(_gpBar)
-	var gpTools: Array = [
-		[GPReviewMark.GP_KIND_FREEHAND, "review.marks_tool_freehand"],
-		[GPReviewMark.GP_KIND_LINE, "review.marks_tool_line"],
-		[GPReviewMark.GP_KIND_ARROW, "review.marks_tool_arrow"],
-		[GPReviewMark.GP_KIND_TEXT, "review.marks_tool_text"],
-	] as Array
-	for gpRawT in gpTools:
-		var gpT: Array = gpRawT as Array
-		var gpBtn: Button = Button.new()
-		gpBtn.text = I18n.gpTr(str(gpT[1]))
-		gpBtn.pressed.connect(gpSelectTool.bind(str(gpT[0])))
-		_gpBar.add_child(gpBtn)
-	var gpClear: Button = Button.new()
-	gpClear.text = I18n.gpTr("review.marks_clear")
-	gpClear.pressed.connect(gpClearSheet)
-	_gpBar.add_child(gpClear)
-	var gpExit: Button = Button.new()
-	gpExit.text = I18n.gpTr("review.marks_exit")
-	gpExit.pressed.connect(gpSetEditMode.bind(false))
-	_gpBar.add_child(gpExit)
-	# Reposition under the toolbar once the layout settles.
-	# 布局稳定后把工具条移到画布顶部。
-	_gpBar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_gpBar.position = Vector2(8.0, 8.0)
-	_gpBar.offset_top = 8.0
-	_gpBar.offset_left = 8.0
-	_gpBar.offset_right = -8.0
-
-
-func gpSelectTool(gpKind: String) -> void:
-	gpTool = gpKind
-
-
-func gpBarVisible(gpOn: bool) -> void:
-	if _gpBar != null:
-		_gpBar.visible = gpOn
-
-
-# Clear every mark of the active sheet (reviewer-only; enforced by edit mode + capability).
-# 清空活动图纸的全部红笔标注（仅校审者；由编辑模式 + 能力位执法）。
-func gpClearSheet() -> void:
-	if not GPPermissions.gpCanDo("", GPPermissionProvider.GP_CAP_REVIEW_ANNOTATE, ""):
-		return
-	GPReviewCoordinator.gpSetMarkups(
-		GPReviewMark.gpDropSheet(GPReviewCoordinator.gpCommentsMarkups(), gpSheetId()))
 	queue_redraw()

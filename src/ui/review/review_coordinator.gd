@@ -134,3 +134,46 @@ static func gpSetMarkups(gpMarks: Array) -> void:
 	if gpReview.is_empty():
 		gpReview = GPReviewIo.gpEmptyReview()
 	gpReview["markups"] = gpMarks
+
+
+# All notifications (read-only view). / 全部通知（只读视图）。
+static func gpNotifications() -> Array:
+	if gpReview.is_empty():
+		return [] as Array
+	return gpReview.get("notifications", []) as Array
+
+
+# Append one notification (reviewer -> designer hand-off). / 追加一条通知（校审者 → 设计人交接）。
+static func gpAddNotification(gpRecord: Dictionary) -> void:
+	if gpReview.is_empty():
+		gpReview = GPReviewIo.gpEmptyReview()
+	var gpNotifs: Array = (gpReview.get("notifications", []) as Array).duplicate(true)
+	gpNotifs.append(gpRecord)
+	gpReview["notifications"] = gpNotifs
+
+
+# Unread notifications addressed TO gpUser. / 发给 gpUser 的未读通知数。
+static func gpUnreadCount(gpUser: String) -> int:
+	var gpN: int = 0
+	for gpRaw in gpNotifications():
+		var gpRec: Dictionary = gpRaw as Dictionary
+		if str(gpRec.get("to", "")) == gpUser and str(gpRec.get("read_at", "")) == "":
+			gpN += 1
+	return gpN
+
+
+# Mark every notification TO gpUser as read (stamps read_at; no-op with none). Opening the
+# comment inbox IS the reading act — one honest rule, no read-receipt ceremony.
+# 把发给 gpUser 的通知全部标记已读（盖 read_at；无通知即无操作）。打开意见收件箱**就是**
+# 阅读动作 —— 一条诚实的规则，不搞回执仪式。
+static func gpMarkNotificationsRead(gpUser: String) -> void:
+	var gpNotifs: Array = (gpReview.get("notifications", []) as Array).duplicate(true)
+	var gpChanged: bool = false
+	for gpI in range(gpNotifs.size()):
+		var gpRec: Dictionary = gpNotifs[gpI] as Dictionary
+		if str(gpRec.get("to", "")) == gpUser and str(gpRec.get("read_at", "")) == "":
+			gpRec["read_at"] = Time.get_datetime_string_from_system()
+			gpNotifs[gpI] = gpRec
+			gpChanged = true
+	if gpChanged:
+		gpReview["notifications"] = gpNotifs

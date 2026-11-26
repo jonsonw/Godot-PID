@@ -22,8 +22,12 @@ extends RefCounted
 # Coding rule: every variable declares its type explicitly.
 # 编码规范：所有变量显式声明类型。
 
-# Open the inbox for the active sheet. / 打开当前图纸的收件箱。
+# Open the inbox for the active sheet. Opening the inbox IS the reading act: every
+# notification addressed to the session user is marked read here (2026-11-26).
+# 打开当前图纸的收件箱。打开收件箱**就是**阅读动作：发给会话用户的全部通知在此标为已读
+#（2026-11-26）。
 static func gpOpen(gpHost: GPShellHost) -> void:
+	GPReviewCoordinator.gpMarkNotificationsRead(gpHost.gpCurrentUser)
 	var gpWin: Window = Window.new()
 	gpWin.title = I18n.gpTr("review.inbox_title")
 	gpWin.unresizable = false
@@ -103,8 +107,15 @@ static func gpRaisePressed(gpHost: GPShellHost, gpEdit: LineEdit, gpWin: Window)
 	if gpSheet == null or gpText == "":
 		return
 	var gpComments: Array = (GPReviewCoordinator.gpCommentsAll() as Array).duplicate(true)
+	# Anchor the comment to the LAST red-pen stroke on this sheet (2026-11-26 user ruling:
+	# clicking a comment in the design view must locate it — a comment raised after
+	# circling points AT the circle; empty when the sheet has no marks).
+	# 把意见锚定到本图纸**最后一笔**红笔（2026-11-26 用户拍板：设计视图点击意见必须能定位
+	# —— 圈画后提出的意见指向那个圈；图纸无红笔时为空）。
+	var gpAnchor: Array = GPReviewMark.gpLastStrokeCenter(
+		GPReviewCoordinator.gpCommentsMarkups(), gpSheet.gpId)
 	gpComments.append(GPReviewComment.gpNew(_gpNextCommentId(gpComments), gpSheet.gpId,
-		gpHost.gpCurrentUser, gpText, Time.get_datetime_string_from_system()))
+		gpHost.gpCurrentUser, gpText, Time.get_datetime_string_from_system(), "", gpAnchor))
 	GPReviewCoordinator.gpSetComments(gpComments)
 	if gpHost.gpDocManager != null:
 		gpHost.gpDocManager.gpMarkDirty()

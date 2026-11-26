@@ -55,11 +55,14 @@ const GP_TRANSITIONS: Dictionary = {
 
 
 # A fresh comment in the open state. Timestamps are ISO-8601 strings written by the caller
-# (io owns clock access; core stays deterministic for tests).
+# (io owns clock access; core stays deterministic for tests). gpAnchor = optional world
+# position [[x, y]] captured from the LAST red-pen stroke on the sheet at raise time — the
+# locate-to-comment input for the review panel (empty when the sheet has no marks).
 # 一条处于 open 态的新意见。时间戳由调用方写入 ISO-8601 字符串（时钟访问归 io；core 保持
-# 可测的确定性）。
+# 可测的确定性）。gpAnchor＝可选世界坐标 [[x, y]]，提出时取该图纸**最后一笔红笔**的中点
+# —— 供校审面板「点击定位」使用（图纸无红笔时为空）。
 static func gpNew(gpId: String, gpSheetId: String, gpAuthor: String, gpText: String,
-		gpAt: String, gpLevel: String = "") -> Dictionary:
+		gpAt: String, gpLevel: String = "", gpAnchor: Array = []) -> Dictionary:
 	return {
 		"id": gpId,
 		"sheet_id": gpSheetId,
@@ -69,6 +72,7 @@ static func gpNew(gpId: String, gpSheetId: String, gpAuthor: String, gpText: Str
 		"at": gpAt,
 		"state": GP_STATE_OPEN,
 		"replies": [] as Array,
+		"anchor": gpAnchor,
 	}
 
 
@@ -96,6 +100,17 @@ static func gpNormalize(gpRaw: Variant) -> Dictionary:
 			"text": str(gpReply.get("text", "")),
 			"at": str(gpReply.get("at", "")),
 		})
+	# The anchor survives only as a well-formed [[x, y]] pair (or empty) — a hand-edited
+	# archive can never smuggle junk into the locator. Legacy archives without the key
+	# normalize to empty.
+	# 锚点只以合法 [[x, y]] 对（或空）存活 —— 手改存档无法把垃圾塞进定位器；不带该键的
+	# 旧档归一化为空。
+	var gpAnchor: Array = []
+	var gpRawA: Variant = gpD.get("anchor", null)
+	if gpRawA is Array:
+		var gpA: Array = gpRawA as Array
+		if gpA.size() == 2:
+			gpAnchor = [float(gpA[0]), float(gpA[1])] as Array
 	return {
 		"id": gpId,
 		"sheet_id": str(gpD.get("sheet_id", "")),
@@ -105,6 +120,7 @@ static func gpNormalize(gpRaw: Variant) -> Dictionary:
 		"at": str(gpD.get("at", "")),
 		"state": gpState,
 		"replies": gpReplies,
+		"anchor": gpAnchor,
 	}
 
 

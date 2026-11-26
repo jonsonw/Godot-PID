@@ -2,33 +2,37 @@ class_name GPReviewToolbox
 extends PanelContainer
 # Copyright © 2026 Jonson Wang
 #
-# The REVIEWER'S TOOLBOX (W15 follow-up / ADR-49 D3 UI-fit): the left dock REPLACEMENT for
-# sessions without the sheet-edit capability. Judged by CAPABILITY, not by role —
-# `gpCanEditProps()` (GP_CAP_SHEET_EDIT) is the single criterion, so admin-with-designer
-# seeds and designer+reviewer duals keep the normal palette, while a pure reviewer (or a
-# manager) gets this toolbox instead of a symbol library full of tools the gates would
-# refuse anyway ("not shown at all" beats "shown but refused").
-# **校审者工具箱**（W15 后续 / ADR-49 D3 的 UI 适配）：左侧栏在**无图纸编辑能力**的会话下的
-# 替换面。判据按**能力**而非角色 —— `gpCanEditProps()`（GP_CAP_SHEET_EDIT）是唯一判据：admin
-# 叠加 designer 的种子与「设计兼校审」保持正常图元库；纯校审者（或管理者）拿到的是这个工具箱
-# 而不是一排闸门本来就会拒绝的工具（「根本不显示」胜过「显示但拒绝」）。
+# The REVIEWER'S TOOLBOX (W15 follow-up / ADR-49 D3 UI-fit; tools-in-panel ruling
+# 2026-11-26): the left dock REPLACEMENT for sessions without the sheet-edit capability.
+# Judged by CAPABILITY, not by role — gpCanEditProps() (GP_CAP_SHEET_EDIT) is the single
+# criterion. Contents:
+#   1. summary (active sheet / DESIGNER / open comments / signoff state);
+#   2. the red-pen TOOLS THEMSELVES — freehand / line / arrow / text + clear + exit, one
+#      click arms the tool on the active canvas (no second click, no canvas-top toolbar);
+#   3. notify-the-designer button (enabled once the sheet's comments are all closed).
+# gpApply is THE switch, also lazily assembles the GPReviewPanel right-dock tab (design
+# view) and keeps the mark layer attached so red ink is ALWAYS visible.
+# **校审者工具箱**（W15 后续 / ADR-49 D3 的 UI 适配；2026-11-26 拍板「工具直接进面板」）：
+# 左侧栏在**无图纸编辑能力**的会话下的替换面。判据按**能力**而非角色 —— gpCanEditProps()
+#（GP_CAP_SHEET_EDIT）是唯一判据。内容：
+#   1. 摘要（当前图纸 / **设计人** / 未闭环意见 / 签出状态）；
+#   2. 红笔**工具本体** —— 自由笔 / 直线 / 箭头 / 文字 + 清除本图 + 退出标注，一键即在
+#      活动画布上膛（无二次点击，无画布顶部浮条）；
+#   3. 「通知设计人」按钮（图纸意见全部闭环后可点）。
+# gpApply 是唯一开关，同时惰性装配 GPReviewPanel 右栏标签页（设计视图）并保持标注层挂载，
+# 使红笔**永远可见**。
 #
-# One-blade wiring / 单刀接线: the static gpApply() is THE switch, called from
+# One-blade wiring / 单刀接线: gpApply is called from
 # GPIdentityCoordinator._gpSyncPermissionSession — the ONE place every session change
-# (login / switch / logout / roster edit) already funnels through. Idempotent: calling it
-# again with the same state is a no-op. Button actions route through
-# gpMenuCoord.gpOnMenu(...) — the SAME code path as the menu bar (never a second dispatcher).
-# **单刀接线**：静态 gpApply() 是**唯一开关**，由 GPIdentityCoordinator._gpSyncPermissionSession
-# 调用 —— 那是每次会话变化（登录 / 切换 / 登出 / 名单编辑）早已汇聚的**唯一**咽喉。幂等：
-# 同态重调是无操作。按钮动作经 gpMenuCoord.gpOnMenu(...) 路由 —— 与菜单栏**同一条代码路径**
-#（绝无第二分发器）。
+# (login / switch / logout / roster edit) already funnels through. Idempotent. Button
+# actions that are NOT direct toolbox operations ride gpMenuCoord.gpOnMenu(...) — the SAME
+# code path as the menu bar.
+# 单刀接线：gpApply 由 GPIdentityCoordinator._gpSyncPermissionSession 调用 —— 每次会话
+# 变化（登录 / 切换 / 登出 / 名单编辑）早已汇聚的唯一咽喉。幂等。非工具箱直接操作的动作
+# 经 gpMenuCoord.gpOnMenu(...) 路由 —— 与菜单栏同一条代码路径。
 #
-# Layering / 分层: ui/shell side; consumes the session review state (GPReviewCoordinator)
-# and the core helpers (GPReviewComment.gpOpenCount). No lambda captures (R7); anchors via
-# set_anchors_and_offsets_preset (R8). Coding rule: every variable declares its type.
-# 分层：ui/shell 侧；消费会话校审状态（GPReviewCoordinator）与 core 助手
-#（GPReviewComment.gpOpenCount）。无 lambda 捕获（R7）；锚点走 set_anchors_and_offsets_preset
-#（R8）。编码规范：所有变量显式声明类型。
+# Coding rule: every variable declares its type explicitly.
+# 编码规范：所有变量均显式声明类型。
 
 # The host shell contract. / 外壳契约。
 var gpHost: GPShellHost = null
@@ -36,6 +40,10 @@ var gpHost: GPShellHost = null
 # Summary labels refreshed by gpRefresh(). / 由 gpRefresh() 刷新的摘要标签。
 var _gpSheetLabel: Label = null
 var _gpSummary: Label = null
+
+# The designer line + the notify button. / 设计人行 + 通知按钮。
+var _gpOwnerLabel: Label = null
+var _gpNotifyBtn: Button = null
 
 
 # The DECISION (pure, testable): does the current session want the toolbox? True iff the
@@ -47,37 +55,63 @@ static func gpWantsToolbox() -> bool:
 	return not GPPermissions.gpCanEditProps()
 
 
-# THE switch (idempotent). Swap the left dock for the toolbox when the session cannot edit
-# sheets; restore it when it can. Safe before / after project load and on repeated calls.
-# **唯一开关**（幂等）。会话无图纸编辑能力时把左栏换成工具箱；有能力时还原。项目载入前后
-# 与重复调用均安全。
+# THE switch (idempotent). Three duties in one funnel: (a) swap the left dock for the
+# toolbox per capability; (b) lazily assemble the review panel right-dock tab (ALL
+# sessions — the design view needs the comment list); (c) keep the mark layer attached to
+# the active canvas so red ink is ALWAYS visible, and announce unread notifications.
+# **唯一开关**（幂等）。一个咽喉三件事：(a) 按能力换左栏；(b) 惰性装配校审面板右栏标签
+#（**所有**会话 —— 设计视图需要意见列表）；(c) 保持标注层挂载使红笔永远可见，并播报未读通知。
 static func gpApply(gpHost: GPShellHost) -> void:
 	if gpHost == null:
 		return
-	var gpEdit: bool = not gpWantsToolbox()
+	gpEnsurePanel(gpHost)
 	var gpToolbox: GPReviewToolbox = null
 	for gpChild in gpHost.gpBodySplit.get_children():
 		var gpCand: GPReviewToolbox = gpChild as GPReviewToolbox
 		if gpCand != null:
 			gpToolbox = gpCand
-	if gpEdit:
+	if not gpWantsToolbox():
 		# Restore the normal palette; the toolbox keeps existing hidden (cheap, avoids
 		# rebuild churn on role flips). / 还原正常图元库；工具箱保留但隐藏（代价极小，
 		# 避免角色翻转时的重建抖动）。
 		gpHost.gpLeftDock.visible = true
 		if gpToolbox != null:
 			gpToolbox.visible = false
+	else:
+		gpHost.gpLeftDock.visible = false
+		if gpToolbox == null:
+			gpToolbox = GPReviewToolbox.new()
+			gpToolbox.gpHost = gpHost
+			gpHost.gpBodySplit.add_child(gpToolbox)
+			# Put the toolbox where the left dock sits (first slot of the body split).
+			# 把工具箱放到左栏的位置（Body split 的第一槽位）。
+			gpHost.gpBodySplit.move_child(gpToolbox, 0)
+		gpToolbox.visible = true
+		gpToolbox.gpRefresh()
+	# Red ink is ALWAYS visible: attach the mark layer to the active canvas (idempotent).
+	# 红笔永远可见：把标注层幂等挂到活动画布。
+	GPMarkLayer.gpAttach(gpHost.gpActiveCanvas())
+	# Announce unread notifications addressed to the session user (designer hand-off).
+	# 播报发给会话用户的未读通知（设计人交接）。
+	var gpUnread: int = GPReviewCoordinator.gpUnreadCount(gpHost.gpCurrentUser)
+	if gpUnread > 0:
+		gpHost.gpSetState("status.review_notified", [gpUnread])
+
+
+# Lazily assemble the review panel tab in the right dock (idempotent). Public so tests and
+# future callers can force it. / 在右栏惰性装配校审面板标签（幂等）。公开以便测试与未来
+# 调用方强制装配。
+static func gpEnsurePanel(gpHost: GPShellHost) -> void:
+	if gpHost == null or gpHost.gpTabs == null:
 		return
-	gpHost.gpLeftDock.visible = false
-	if gpToolbox == null:
-		gpToolbox = GPReviewToolbox.new()
-		gpToolbox.gpHost = gpHost
-		gpHost.gpBodySplit.add_child(gpToolbox)
-		# Put the toolbox where the left dock sits (first slot of the body split).
-		# 把工具箱放到左栏的位置（Body split 的第一槽位）。
-		gpHost.gpBodySplit.move_child(gpToolbox, 0)
-	gpToolbox.visible = true
-	gpToolbox.gpRefresh()
+	for gpChild in gpHost.gpTabs.get_children():
+		if gpChild is GPReviewPanel:
+			(gpChild as GPReviewPanel).gpRefresh()
+			return
+	var gpPanel: GPReviewPanel = GPReviewPanel.new()
+	gpPanel.gpHost = gpHost
+	gpPanel.name = I18n.gpTr("rpanel.title")
+	gpHost.gpTabs.add_child(gpPanel)
 
 
 func _ready() -> void:
@@ -92,10 +126,46 @@ func _ready() -> void:
 	_gpSheetLabel.text = I18n.gpTr("toolbox.no_sheet")
 	_gpSheetLabel.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	gpV.add_child(_gpSheetLabel)
+	_gpOwnerLabel = Label.new()
+	_gpOwnerLabel.text = I18n.gpTr("toolbox.owner_none")
+	_gpOwnerLabel.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gpV.add_child(_gpOwnerLabel)
 	_gpSummary = Label.new()
 	_gpSummary.text = I18n.gpTr("toolbox.no_sheet")
 	_gpSummary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	gpV.add_child(_gpSummary)
+	# The red-pen TOOLS THEMSELVES (2026-11-26 ruling: one click, no second step).
+	# 红笔**工具本体**（2026-11-26 拍板：一键上膛，无第二步）。
+	if GPPermissions.gpCanAnnotate():
+		var gpToolsHead: Label = Label.new()
+		gpToolsHead.text = I18n.gpTr("toolbox.marks_head")
+		gpV.add_child(gpToolsHead)
+		var gpTools: Array = [
+			[GPReviewMark.GP_KIND_FREEHAND, "review.marks_tool_freehand"],
+			[GPReviewMark.GP_KIND_LINE, "review.marks_tool_line"],
+			[GPReviewMark.GP_KIND_ARROW, "review.marks_tool_arrow"],
+			[GPReviewMark.GP_KIND_TEXT, "review.marks_tool_text"],
+		] as Array
+		for gpRawT in gpTools:
+			var gpT: Array = gpRawT as Array
+			var gpBtn: Button = Button.new()
+			gpBtn.text = I18n.gpTr(str(gpT[1]))
+			gpBtn.pressed.connect(gpArmTool.bind(str(gpT[0])))
+			gpV.add_child(gpBtn)
+		var gpClear: Button = Button.new()
+		gpClear.text = I18n.gpTr("review.marks_clear")
+		gpClear.pressed.connect(gpClearSheet)
+		gpV.add_child(gpClear)
+		var gpExit: Button = Button.new()
+		gpExit.text = I18n.gpTr("review.marks_exit")
+		gpExit.pressed.connect(gpExitMarks)
+		gpV.add_child(gpExit)
+	# The designer hand-off. / 设计人交接。
+	_gpNotifyBtn = Button.new()
+	_gpNotifyBtn.text = I18n.gpTr("toolbox.btn_notify")
+	_gpNotifyBtn.pressed.connect(gpNotifyDesigner)
+	_gpNotifyBtn.disabled = true
+	gpV.add_child(_gpNotifyBtn)
 	var gpBtnInbox: Button = Button.new()
 	gpBtnInbox.text = I18n.gpTr("toolbox.btn_inbox")
 	gpBtnInbox.pressed.connect(gpOpenInbox)
@@ -104,10 +174,6 @@ func _ready() -> void:
 	gpBtnGate.text = I18n.gpTr("toolbox.btn_gate")
 	gpBtnGate.pressed.connect(gpOpenGate)
 	gpV.add_child(gpBtnGate)
-	var gpBtnMarks: Button = Button.new()
-	gpBtnMarks.text = I18n.gpTr("toolbox.btn_marks")
-	gpBtnMarks.pressed.connect(gpToggleMarks)
-	gpV.add_child(gpBtnMarks)
 	# Chain setup stays manager-only (hidden for reviewers; the menu handler refuses
 	# honestly anyway). / 链设置仍仅管理者（对校审者隐藏；菜单处理器本就如实拒绝）。
 	if GPPermissions.gpCanRewriteMatrix():
@@ -124,18 +190,79 @@ func _ready() -> void:
 			gpHost.gpCenter.gpActiveChanged.connect(gpRefresh)
 
 
-# All four actions go through the menu dispatcher — ONE code path, zero duplication.
-# 四个动作全部走菜单分发器 —— 一条代码路径，零重复。
+# Arm a red-pen tool in ONE click: attach the layer to the active canvas, enter edit mode
+# (capability re-enforced inside), select the kind. / 一键上膛红笔工具：把标注层挂到活动
+# 画布、进入编辑模式（内部复核能力位）、选中笔型。
+func gpArmTool(gpKind: String) -> void:
+	if gpHost == null:
+		return
+	var gpLayer: GPMarkLayer = GPMarkLayer.gpAttach(gpHost.gpActiveCanvas())
+	if gpLayer == null:
+		return
+	gpLayer.gpSetEditMode(true)
+	if not gpLayer.gpEditMode:
+		return
+	gpLayer.gpTool = gpKind
+	gpHost.gpSetState("status.marks_armed", [I18n.gpTr("review.marks_tool_" + gpKind)])
+
+
+func gpExitMarks() -> void:
+	if gpHost == null:
+		return
+	var gpLayer: GPMarkLayer = GPMarkLayer.gpAttach(gpHost.gpActiveCanvas())
+	if gpLayer != null:
+		gpLayer.gpSetEditMode(false)
+
+
+func gpClearSheet() -> void:
+	if gpHost == null:
+		return
+	var gpLayer: GPMarkLayer = GPMarkLayer.gpAttach(gpHost.gpActiveCanvas())
+	if gpLayer != null:
+		gpLayer.gpClearSheet()
+		gpRefresh()
+
+
+# Notify the sheet's designer: allowed only when the sheet's comments are ALL closed
+# (2026-11-26 ruling: 通知发生在意见完成之后). The record rides the archive
+# (review.notifications), so the designer sees it on ANY machine after loading.
+# 通知图纸设计人：仅当该图纸意见**全部闭环**后可点（2026-11-26 拍板：通知发生在意见完成
+# 之后）。记录随存档走（review.notifications），设计人在**任何机器**载入后都能看到。
+func gpNotifyDesigner() -> void:
+	if gpHost == null or gpHost.gpCenter == null:
+		return
+	var gpSheet: GPSheet = gpHost.gpCenter.gpActiveSheet()
+	if gpSheet == null:
+		gpHost.gpSetState("status.no_sheet", [])
+		return
+	if gpSheet.gpOwner == "":
+		gpHost.gpSetState("toolbox.err_no_owner", [])
+		return
+	var gpOpen: int = GPReviewComment.gpOpenCount(GPReviewCoordinator.gpCommentsAll(),
+		gpSheet.gpId)
+	if gpOpen > 0:
+		gpHost.gpSetState("toolbox.err_open", [gpOpen])
+		return
+	GPReviewCoordinator.gpAddNotification({
+		"to": gpSheet.gpOwner,
+		"sheet_id": gpSheet.gpId,
+		"at": Time.get_datetime_string_from_system(),
+		"text": I18n.gpTr("toolbox.notify_text") % gpSheet.gpName,
+		"read_at": "",
+	} as Dictionary)
+	if gpHost.gpDocManager != null:
+		gpHost.gpDocManager.gpMarkDirty()
+	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review.notify", gpSheet.gpId,
+		gpSheet.gpOwner)
+	gpHost.gpSetState("status.review_notified_ok", [gpSheet.gpOwner])
+
+
 func gpOpenInbox() -> void:
 	gpHost.gpMenuCoord.gpOnMenu("review_inbox")
 
 
 func gpOpenGate() -> void:
 	gpHost.gpMenuCoord.gpOnMenu("review_gate")
-
-
-func gpToggleMarks() -> void:
-	gpHost.gpMenuCoord.gpOnMenu("review_marks")
 
 
 func gpOpenChain() -> void:
@@ -149,9 +276,14 @@ func gpRefresh() -> void:
 	var gpSheet: GPSheet = gpHost.gpCenter.gpActiveSheet()
 	if gpSheet == null:
 		_gpSheetLabel.text = I18n.gpTr("toolbox.no_sheet")
+		_gpOwnerLabel.text = ""
 		_gpSummary.text = ""
+		if _gpNotifyBtn != null:
+			_gpNotifyBtn.disabled = true
 		return
 	_gpSheetLabel.text = I18n.gpTr("toolbox.sheet_of") % gpSheet.gpName
+	_gpOwnerLabel.text = (I18n.gpTr("toolbox.owner_none") if gpSheet.gpOwner == ""
+		else I18n.gpTr("toolbox.owner_of") % gpSheet.gpOwner)
 	var gpOpen: int = GPReviewComment.gpOpenCount(GPReviewCoordinator.gpCommentsAll(),
 		gpSheet.gpId)
 	var gpSigns: Array = GPReviewCoordinator.gpSignoffs()
@@ -164,3 +296,7 @@ func gpRefresh() -> void:
 		I18n.gpTr("toolbox.open_count") % gpOpen,
 		I18n.gpTr("toolbox.sign_state") % gpSigned,
 	]
+	# The notify button unlocks only when the sheet's loop is fully closed AND owned.
+	# 通知按钮仅在该图纸闭环全清**且有归属人**时解锁。
+	if _gpNotifyBtn != null:
+		_gpNotifyBtn.disabled = gpOpen > 0 or gpSheet.gpOwner == ""

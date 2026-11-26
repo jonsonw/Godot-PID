@@ -119,3 +119,35 @@ static func gpDropSheet(gpMarks: Array, gpSheetId: String) -> Array:
 		if gpM.is_empty() or str(gpM.get("sheet_id", "")) != gpSheetId:
 			gpOut.append(gpM)
 	return gpOut
+
+
+# The bounding-box CENTER of one mark's points — the comment-anchor source (a comment
+# raised after circling something points AT the circle). Returns [] for invalid marks.
+# 一条标注各点的**包围盒中心** —— 意见锚点的来源（圈画后提出的意见指向那个圈）。非法标注
+# 返回 []。
+static func gpStrokeCenter(gpMark: Dictionary) -> Array:
+	var gpNorm: Dictionary = gpNormalize(gpMark)
+	if gpNorm.is_empty():
+		return []
+	var gpMinX: float = INF
+	var gpMinY: float = INF
+	var gpMaxX: float = -INF
+	var gpMaxY: float = -INF
+	for gpRawP in gpNorm.get("pts", []) as Array:
+		var gpP: Array = gpRawP as Array
+		var gpX: float = float(gpP[0])
+		var gpY: float = float(gpP[1])
+		gpMinX = minf(gpMinX, gpX)
+		gpMinY = minf(gpMinY, gpY)
+		gpMaxX = maxf(gpMaxX, gpX)
+		gpMaxY = maxf(gpMaxY, gpY)
+	return [[(gpMinX + gpMaxX) * 0.5, (gpMinY + gpMaxY) * 0.5]] as Array
+
+
+# The anchor (stroke center) of the LAST mark on a sheet — the raise-time capture input.
+# 某图纸**最后一笔**标注的中点 —— 提出意见时的锚点捕获输入。
+static func gpLastStrokeCenter(gpMarks: Array, gpSheetId: String) -> Array:
+	var gpSheet: Array = gpForSheet(gpMarks, gpSheetId)
+	if gpSheet.is_empty():
+		return []
+	return gpStrokeCenter(gpSheet[gpSheet.size() - 1] as Dictionary)

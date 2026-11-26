@@ -35,6 +35,7 @@ static func gpEmptyReview() -> Dictionary:
 		"comments": [] as Array,
 		"markups": [] as Array,
 		"signoffs": [] as Array,
+		"notifications": [] as Array,
 	}
 
 
@@ -45,6 +46,24 @@ static func gpEmptyReview() -> Dictionary:
 # 及其几何执法住在那里；不带 "kind" 的旧档归一化为 freehand，与补丁前形态逐字节兼容。
 static func gpNormalizeMarkup(gpRaw: Variant) -> Dictionary:
 	return GPReviewMark.gpNormalize(gpRaw)
+
+
+# Normalize one notification. "to" is the recipient user name (required); read_at empty
+# means UNREAD. / 归一化一条通知。"to" 为收件用户名（必填）；read_at 为空即**未读**。
+static func gpNormalizeNotification(gpRaw: Variant) -> Dictionary:
+	if not (gpRaw is Dictionary):
+		return {}
+	var gpD: Dictionary = gpRaw as Dictionary
+	var gpTo: String = str(gpD.get("to", "")).strip_edges()
+	if gpTo == "":
+		return {}
+	return {
+		"to": gpTo,
+		"sheet_id": str(gpD.get("sheet_id", "")),
+		"at": str(gpD.get("at", "")),
+		"text": str(gpD.get("text", "")),
+		"read_at": str(gpD.get("read_at", "")),
+	}
 
 
 # Normalize the whole review dict from an archive root.
@@ -64,6 +83,12 @@ static func gpReadReview(gpRoot: Dictionary) -> Dictionary:
 		if not gpM.is_empty():
 			gpMarkups.append(gpM)
 	gpOut["markups"] = gpMarkups
+	var gpNotifs: Array = []
+	for gpRawN in gpD.get("notifications", []) as Array:
+		var gpN: Dictionary = gpNormalizeNotification(gpRawN)
+		if not gpN.is_empty():
+			gpNotifs.append(gpN)
+	gpOut["notifications"] = gpNotifs
 	return gpOut
 
 
@@ -74,6 +99,8 @@ static func gpHasContent(gpReview: Dictionary) -> bool:
 	if not (gpReview.get("markups", []) as Array).is_empty():
 		return true
 	if not (gpReview.get("signoffs", []) as Array).is_empty():
+		return true
+	if not (gpReview.get("notifications", []) as Array).is_empty():
 		return true
 	return GPReviewChain.gpIsEnabled(gpReview.get("chain", {}) as Dictionary)
 

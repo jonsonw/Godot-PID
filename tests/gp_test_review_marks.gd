@@ -157,6 +157,65 @@ func gpTestAnnotateCapability() -> void:
 	GPReviewCoordinator.gpReset()
 
 
+# Stroke-center anchors: the comment raised after circling points AT the circle.
+# 笔迹中点锚点：圈画后提出的意见指向那个圈。
+func gpTestStrokeCenter() -> void:
+	var gpMark: Dictionary = GPReviewMark.gpNormalize(
+		{"sheet_id": "s1", "kind": "arrow", "pts": [[0.0, 0.0], [10.0, 4.0]]})
+	var gpC: Array = GPReviewMark.gpStrokeCenter(gpMark)
+	gpEq(gpC.size(), 1, "a valid stroke must yield one anchor point")
+	gpEq(float(((gpC[0] as Array)[0])), 5.0, "the anchor x must be the bbox center")
+	gpEq(float(((gpC[0] as Array)[1])), 2.0, "the anchor y must be the bbox center")
+	var gpLast: Array = GPReviewMark.gpLastStrokeCenter([
+		GPReviewMark.gpNormalize({"sheet_id": "s1", "pts": [[0.0, 0.0], [2.0, 2.0]]}),
+		GPReviewMark.gpNormalize({"sheet_id": "s2", "pts": [[0.0, 0.0], [100.0, 100.0]]}),
+		GPReviewMark.gpNormalize({"sheet_id": "s1", "pts": [[0.0, 0.0], [10.0, 4.0]]}),
+	], "s1")
+	gpEq(float(((gpLast[0] as Array)[0])), 5.0,
+		"the last stroke of s1 must win (not another sheet's)")
+	gpEq(GPReviewMark.gpLastStrokeCenter([], "s1").size(), 0,
+		"a mark-less sheet must yield an empty anchor")
+
+
+# Comments carry the anchor through normalization; legacy archives normalize to empty.
+# 意见锚点随归一化存活；旧档归一化为空。
+func gpTestCommentAnchor() -> void:
+	var gpC: Dictionary = GPReviewComment.gpNormalize(
+		{"id": "c1", "text": "ok", "anchor": [3.0, 4.0]})
+	gpEq((gpC.get("anchor", []) as Array).size(), 2, "a valid anchor must survive")
+	gpEq(float(((gpC.get("anchor", []) as Array)[1])), 4.0, "the anchor y must ride")
+	var gpOld: Dictionary = GPReviewComment.gpNormalize({"id": "c2", "text": "old"})
+	gpEq((gpOld.get("anchor", []) as Array).size(), 0,
+		"a legacy comment must normalize to an empty anchor")
+	gpEq((GPReviewComment.gpNormalize(
+		{"id": "c3", "text": "junk", "anchor": ["x"]}).get("anchor", []) as Array).size(), 0,
+		"a malformed anchor must drop to empty")
+
+
+# Notifications: normalization law, unread counting and the inbox-read act.
+# 通知：归一化执法、未读计数与收件箱阅读动作。
+func gpTestNotifications() -> void:
+	var gpN: Dictionary = GPReviewIo.gpNormalizeNotification(
+		{"to": "zhang", "sheet_id": "s1", "at": "t0", "text": "closed"})
+	gpEq(str(gpN.get("to", "")), "zhang", "a valid notification must survive")
+	gpEq(str(gpN.get("read_at", "")), "", "a fresh notification must be UNREAD")
+	gpEq((GPReviewIo.gpNormalizeNotification({"to": "  "}) as Dictionary).size(), 0,
+		"a notification without a recipient must refuse")
+	GPReviewCoordinator.gpReset()
+	GPReviewCoordinator.gpSyncFromPayload({}, [])
+	GPReviewCoordinator.gpAddNotification(gpN)
+	gpCheck(GPReviewIo.gpHasContent(GPReviewCoordinator.gpReviewForSave()),
+		"notifications alone must count as content")
+	gpEq(GPReviewCoordinator.gpUnreadCount("zhang"), 1,
+		"zhang must see exactly one unread notification")
+	gpEq(GPReviewCoordinator.gpUnreadCount("li"), 0,
+		"li must see none (it is addressed to zhang)")
+	GPReviewCoordinator.gpMarkNotificationsRead("zhang")
+	gpEq(GPReviewCoordinator.gpUnreadCount("zhang"), 0,
+		"opening the inbox must mark zhang's notifications read")
+	GPReviewCoordinator.gpReset()
+
+
 # The toolbox DECISION matrix (capability, not role): pure reviewer / manager get the
 # toolbox; designer, admin+designer seed and the no-gate local bypass keep the palette.
 # 工具箱**决策矩阵**（按能力，不按角色）：纯校审者 / 管理者拿工具箱；设计者、admin 叠加
