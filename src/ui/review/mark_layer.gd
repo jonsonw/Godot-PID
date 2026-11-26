@@ -189,7 +189,15 @@ func _draw() -> void:
 	for gpRaw in gpMarks:
 		_gpDrawOne(gpRaw as Dictionary)
 	if not _gpDraft.is_empty() and gpTool != GPReviewMark.GP_KIND_TEXT:
-		_gpDrawStroke(_gpDraft, gpTool)
+		# The draft lives in WORLD coords (like committed marks); draw_line expects LOCAL
+		# (screen) coords, so the same world->screen conversion applies BEFORE drawing —
+		# otherwise the live preview lands wherever raw world numbers happen to point.
+		# 草稿与已提交标注同住**世界系**；draw_line 吃的是**本地（屏幕）坐标**，绘制前必须
+		# 过同一道世界→屏幕换算 —— 否则实时预览会落在裸世界数值所指的任意位置（不跟手）。
+		var gpScr: Array = []
+		for gpRawP in _gpDraft:
+			gpScr.append(gpCanvas.gpScreenFromWorld(gpRawP as Vector2))
+		_gpDrawStroke(gpScr, gpTool)
 
 
 func _gpDrawOne(gpM: Dictionary) -> Dictionary:
@@ -277,7 +285,9 @@ func _gpCommitText() -> void:
 			"author": GPPermissions.gpSessionUser,
 			"at": Time.get_datetime_string_from_system(),
 			"kind": GPReviewMark.GP_KIND_TEXT,
-			"pts": [_gpTextPt],
+			# Same ONE bridge as _gpCommit: a raw Vector2 must never reach gpNormalize.
+			# 与 _gpCommit 同一条**唯一桥梁**：裸 Vector2 永不直达 gpNormalize。
+			"pts": GPReviewMark.gpSerializePts([_gpTextPt]),
 			"text": gpText,
 		}
 		var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpMark)

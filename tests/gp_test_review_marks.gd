@@ -42,6 +42,15 @@ func gpTestSerializePts() -> void:
 	# [x, y] pairs pass through; junk is dropped. / [x, y] 对原样透传；垃圾点被丢弃。
 	gpEq(GPReviewMark.gpSerializePts([[1.0, 2.0], "junk", [3.0]]).size(), 1,
 		"only well-formed pairs survive the bridge")
+	# The TEXT commit path uses the same bridge (the second crash regression pin: a raw
+	# Vector2 in pts killed gpNormalize at the text window).
+	# 文字提交走**同一条桥梁**（第二枚崩溃回归钉：pts 里的裸 Vector2 在文字窗口击穿
+	# gpNormalize）。
+	var gpTextNorm: Dictionary = GPReviewMark.gpNormalize({"kind": "text",
+		"pts": GPReviewMark.gpSerializePts([Vector2(7.0, 8.0)]), "text": "缺切断阀"})
+	gpEq(str(gpTextNorm.get("kind", "")), "text",
+		"a serialized one-point text must normalize cleanly")
+	gpEq(str(gpTextNorm.get("text", "")), "缺切断阀", "text must survive the bridge")
 
 
 # The per-kind geometry law. / 按笔型的几何执法。
