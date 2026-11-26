@@ -155,3 +155,27 @@ func gpTestAnnotateCapability() -> void:
 		"a manager must NOT annotate either (ADR-49: manager does not draw)")
 	GPPermissions.gpClearSession()
 	GPReviewCoordinator.gpReset()
+
+
+# The toolbox DECISION matrix (capability, not role): pure reviewer / manager get the
+# toolbox; designer, admin+designer seed and the no-gate local bypass keep the palette.
+# 工具箱**决策矩阵**（按能力，不按角色）：纯校审者 / 管理者拿工具箱；设计者、admin 叠加
+# designer 种子与无门 local 旁路保持图元库。
+func gpTestToolboxDecisionMatrix() -> void:
+	GPPermissions.gpSetProjectMatrix({})
+	GPPermissions.gpSetSession("r", ["reviewer"] as Array[String])
+	gpCheck(GPReviewToolbox.gpWantsToolbox(), "a pure reviewer must get the toolbox")
+	GPPermissions.gpSetSession("m", ["manager"] as Array[String])
+	gpCheck(GPReviewToolbox.gpWantsToolbox(),
+		"a manager (no-draw ruling) must get the toolbox too")
+	GPPermissions.gpSetSession("d", ["designer"] as Array[String])
+	gpCheck(not GPReviewToolbox.gpWantsToolbox(),
+		"a designer must keep the symbol palette")
+	GPPermissions.gpSetSession("a", ["manager", "designer"] as Array[String])
+	gpCheck(not GPReviewToolbox.gpWantsToolbox(),
+		"an admin+designer seed must keep the palette (capability union)")
+	GPPermissions.gpSetSession("local", [] as Array[String])
+	gpCheck(not GPReviewToolbox.gpWantsToolbox(),
+		"the no-gate local bypass must keep the palette")
+	GPPermissions.gpClearSession()
+	GPReviewCoordinator.gpReset()

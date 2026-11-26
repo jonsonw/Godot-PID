@@ -93,6 +93,12 @@ func _gpSyncPermissionSession(gpUser: String) -> void:
 			for gpR in gpRaw as Array:
 				gpRoles.append(str(gpR))
 	GPPermissions.gpSetSession(gpUser, gpRoles)
+	# W15 follow-up: the UI follows the session — a session WITHOUT the sheet-edit
+	# capability gets the review toolbox instead of the symbol palette. One call, the
+	# switch itself is idempotent (GPReviewToolbox.gpApply).
+	# W15 后续：界面跟随会话 —— 无图纸编辑能力的会话拿到校审工具箱而非图元库。
+	# 一次调用，开关自身幂等（GPReviewToolbox.gpApply）。
+	GPReviewToolbox.gpApply(gpHost)
 
 
 # v1.3.4: the session-user dropdown (top quick toolbar): 修改密码 / 退出登录 / 切换用户.
