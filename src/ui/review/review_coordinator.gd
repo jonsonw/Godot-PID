@@ -41,6 +41,13 @@ static var gpRedoStack: Array = []
 # 载入的存档是否带成员名单（D4 判定序 1 的输入）。
 static var gpHasRoster: bool = false
 
+# The REVIEW LAYER visibility toggle (2026-11-26 ruling: marks + closed comments form a
+# layer of their own — AUTO by default, i.e. a loop-closed sheet's ink is hidden; ON =
+# force-visible for a temporary look). Session UI pref, reset with the project.
+# **校审图层**显示开关（2026-11-26 拍板：红笔 + 已闭意见自成一层 —— 默认**自动**，即
+# 闭环图纸的墨水默认隐藏；开 = 强制全显以便临时查看）。会话 UI 偏好，随工程重置。
+static var gpReviewLayerOn: bool = false
+
 
 # Reset everything (static hygiene for tests and for closing a project).
 # 全部重置（测试与关闭工程的静态卫生）。
@@ -49,6 +56,8 @@ static func gpReset() -> void:
 	gpUndoStack = []
 	gpRedoStack = []
 	gpHasRoster = false
+	gpReviewLayerOn = false
+	gpExportWithMarks = false
 
 
 # Sync from a load payload's "review" key (already normalized by GPReviewIo) and the
@@ -115,6 +124,51 @@ static func gpSignoffs() -> Array:
 	return gpReview.get("signoffs", []) as Array
 
 
+# ---- the review layer / 校审图层 ----
+
+# Whether a sheet's review loop is CLOSED: it carries comments and every one of them is
+# closed — the sheet is done, its ink hides by default (the layer toggle overrides).
+# 某张图纸的校审闭环是否**已闭**：有意见且全部 closed —— 图纸已完结，其墨水默认隐藏
+#（图层开关可临时显示）。
+static func gpSheetLoopClosed(gpSheetId: String) -> bool:
+	var gpCount: int = 0
+	for gpRaw in gpCommentsAll():
+		var gpC: Dictionary = gpRaw as Dictionary
+		if str(gpC.get("sheet_id", "")) != gpSheetId:
+			continue
+		gpCount += 1
+		if str(gpC.get("state", "")) != GPReviewComment.GP_STATE_CLOSED:
+			return false
+	return gpCount > 0
+
+
+# Toggle the layer (menu action). Returns the new state. / 切换图层开关（菜单动作）。
+# 返回新状态。
+static func gpToggleReviewLayer() -> bool:
+	gpReviewLayerOn = not gpReviewLayerOn
+	return gpReviewLayerOn
+
+
+# Export-with-marks toggle (2026-11-26 ruling: the checkable choice for print / PDF
+# export). Session pref, reset with the project.
+# 「导出含红笔标注」开关（2026-11-26 拍板：打印 / 导出 PDF 的**可勾选项**）。会话偏好，
+# 随工程重置。
+static var gpExportWithMarks: bool = false
+
+
+# The marks to hand an exporter: the session markups when the toggle is on, else empty.
+# 交给导出器的标注：开关开启时会话标注，否则为空。
+static func gpExportMarks() -> Array:
+	if not gpExportWithMarks:
+		return [] as Array
+	return gpCommentsMarkups()
+
+
+static func gpToggleExportMarks() -> bool:
+	gpExportWithMarks = not gpExportWithMarks
+	return gpExportWithMarks
+
+
 # Append one signoff record. / 追加一条签出记录。
 static func gpAddSignoff(gpRecord: Dictionary) -> void:
 	if gpReview.is_empty():
@@ -134,8 +188,18 @@ static func gpPushOp(gpOp: Dictionary) -> void:
 
 # Append one markup stroke (red pen; never in the loop). Ids are ensured over the whole
 # list, the add op is recorded, and the STORED mark (with its id) is returned.
+# 2026-11-26 ruling: ONLY the reviewer mutates marks — every mutation hard-gates
+# gpCanAnnotate() here (the ONE enforcement point; UI disables are UX, this is the law).
 # 追加一条红笔笔迹（不进闭环）。对全表确保 id、记录 add op，返回**落库后**的标注（带 id）。
+# 2026-11-26 拍板：**仅校审者**可变更标注 —— 一切变更在此硬闸 gpCanAnnotate()（唯一执法点；
+# UI 禁用是体验，此处才是法律）。
+static func gpCanMutateMarks() -> bool:
+	return GPPermissions.gpCanAnnotate()
+
+
 static func gpAddMarkup(gpStroke: Dictionary) -> Dictionary:
+	if not gpCanMutateMarks():
+		return {}
 	if gpReview.is_empty():
 		gpReview = GPReviewIo.gpEmptyReview()
 	var gpMarks: Array = (gpReview.get("markups", []) as Array).duplicate(true)
@@ -149,6 +213,8 @@ static func gpAddMarkup(gpStroke: Dictionary) -> Dictionary:
 
 # Delete one mark by id (undoable). / 按 id 删除一条标注（可撤销）。
 static func gpDeleteMark(gpMarkId: String) -> bool:
+	if not gpCanMutateMarks():
+		return false
 	var gpMarks: Array = gpCommentsMarkups()
 	for gpI in range(gpMarks.size()):
 		var gpM: Dictionary = gpMarks[gpI] as Dictionary
@@ -163,6 +229,8 @@ static func gpDeleteMark(gpMarkId: String) -> bool:
 # Clear every mark of one sheet as ONE batch op (undoable). / 把一张图纸的全部标注作为
 # **一个批量 op** 清除（可撤销）。
 static func gpClearSheetMarks(gpSheetId: String) -> int:
+	if not gpCanMutateMarks():
+		return 0
 	var gpMarks: Array = gpCommentsMarkups()
 	var gpVictims: Array = []
 	var gpIdx: int = -1
@@ -183,6 +251,8 @@ static func gpClearSheetMarks(gpSheetId: String) -> int:
 # Move / retype one mark (before / after share the id; undoable).
 # 移动 / 改写一条标注（前后同 id；可撤销）。
 static func gpUpdateMark(gpBefore: Dictionary, gpAfter: Dictionary) -> bool:
+	if not gpCanMutateMarks():
+		return false
 	if gpReview.is_empty() or gpBefore.is_empty():
 		return false
 	var gpOp: Dictionary = GPReviewMarkStack.gpOpMod(gpBefore, gpAfter)
@@ -193,6 +263,8 @@ static func gpUpdateMark(gpBefore: Dictionary, gpAfter: Dictionary) -> bool:
 
 # Undo the last mark op; true when applied. / 撤销最近一个标注 op；有动作返回 true。
 static func gpUndo() -> bool:
+	if not gpCanMutateMarks():
+		return false
 	if gpUndoStack.is_empty():
 		return false
 	var gpOp: Dictionary = gpUndoStack.pop_back() as Dictionary
@@ -205,6 +277,8 @@ static func gpUndo() -> bool:
 
 # Redo the last undone op; true when applied. / 重做最近被撤销的 op；有动作返回 true。
 static func gpRedo() -> bool:
+	if not gpCanMutateMarks():
+		return false
 	if gpRedoStack.is_empty():
 		return false
 	var gpOp: Dictionary = gpRedoStack.pop_back() as Dictionary

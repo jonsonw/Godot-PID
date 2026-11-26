@@ -99,8 +99,15 @@ func gpRefresh() -> void:
 		if gpS != null:
 			_gpSheetNames[gpS.gpId] = gpS.gpName
 	_gpList.clear()
+	# The REVIEW LAYER rule (2026-11-26): a loop-closed sheet's comments hide by default;
+	# the layer toggle forces them visible (temporary look).
+	# **校审图层**规则（2026-11-26）：闭环图纸的意见默认隐藏；图层开关可临时强制显示。
+	var gpLayerOn: bool = GPReviewCoordinator.gpReviewLayerOn
 	for gpRaw in GPReviewCoordinator.gpCommentsAll():
 		var gpC: Dictionary = gpRaw as Dictionary
+		var gpSid: String = str(gpC.get("sheet_id", ""))
+		if not gpLayerOn and GPReviewCoordinator.gpSheetLoopClosed(gpSid):
+			continue
 		var gpSheetName: String = str(_gpSheetNames.get(str(gpC.get("sheet_id", "")),
 			str(gpC.get("sheet_id", ""))))
 		_gpList.add_item(I18n.gpTr("rpanel.row") % [

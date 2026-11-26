@@ -58,6 +58,12 @@ var gpCategory: String = "general"
 var _gpXf: GPPreviewTransform = GPPreviewTransform.new()
 var _gpViewSize: Vector2 = Vector2.ZERO
 
+# Middle-button pan transient state (2026-11-26 ruling). Member vars, not lambda captures.
+# 中键平移瞬态（2026-11-26 拍板）。成员变量而非 lambda 捕获（R7）。
+var _gpPanning: bool = false
+var _gpPanFrom: Vector2 = Vector2.ZERO
+var _gpPanOffsetFrom: Vector2 = Vector2.ZERO
+
 # Tool dispatch. / 工具派发。
 var _gpCtx: GPSymbolEditorContext = null
 var _gpRegistry: GPSymbolToolRegistry = GPSymbolToolRegistry.new()
@@ -166,12 +172,27 @@ func gpHitShape(gpLocal: Vector2) -> int:
 func gpOnInput(gpEv: InputEvent) -> void:
 	if gpEv is InputEventMouseButton:
 		var gpMb: InputEventMouseButton = gpEv as InputEventMouseButton
+		# 2026-11-26 ruling: middle-drag pans in EVERY view — the symbol editor included.
+		# 2026-11-26 拍板：所有视图按住中键可平移 —— 符号编辑器也不例外。
+		if gpMb.button_index == MOUSE_BUTTON_MIDDLE:
+			if gpMb.pressed:
+				_gpPanFrom = gpMb.position
+				_gpPanOffsetFrom = _gpXf.gpPanOffset
+				_gpPanning = true
+			else:
+				_gpPanning = false
+			return
 		if gpMb.button_index == MOUSE_BUTTON_LEFT:
 			if gpMb.pressed:
 				_gpOnPress(gpMb.position, gpMb.shift_pressed, gpMb.double_click)
 			else:
 				_gpOnRelease(gpMb.position)
 	elif gpEv is InputEventMouseMotion:
+		if _gpPanning:
+			_gpXf.gpPanOffset = _gpPanOffsetFrom \
+				+ ((gpEv as InputEventMouseMotion).position - _gpPanFrom)
+			gpChanged.emit()
+			return
 		_gpOnMotion((gpEv as InputEventMouseMotion).position)
 	elif gpEv is InputEventKey:
 		var gpK: InputEventKey = gpEv as InputEventKey

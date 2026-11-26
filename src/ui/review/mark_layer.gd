@@ -417,9 +417,19 @@ func _gpSelectedMark() -> Dictionary:
 func _draw() -> void:
 	if gpCanvas == null or gpCanvas.gpSheet == null:
 		return
+	var gpSid: String = gpSheetId()
+	# The REVIEW LAYER rule (2026-11-26 ruling): a loop-closed sheet's ink hides by
+	# default; the layer toggle forces it visible for a temporary look. Edit mode ignores
+	# this — the reviewer must always see what they edit.
+	# **校审图层**规则（2026-11-26 拍板）：闭环图纸的墨水默认隐藏；图层开关可临时强制
+	# 显示。编辑模式不受此限 —— 校审者必须始终看得见自己正在编辑的东西。
+	if not gpEditMode and gpSid != "" \
+			and GPReviewCoordinator.gpSheetLoopClosed(gpSid) \
+			and not GPReviewCoordinator.gpReviewLayerOn:
+		return
 	var gpSel: Dictionary = _gpSelectedMark()
 	var gpMarks: Array = GPReviewMark.gpForSheet(
-		GPReviewCoordinator.gpCommentsMarkups(), gpSheetId())
+		GPReviewCoordinator.gpCommentsMarkups(), gpSid)
 	for gpRaw in gpMarks:
 		var gpM: Dictionary = gpRaw as Dictionary
 		# A mark being dragged is drawn from its working copy, not the stored one.

@@ -362,3 +362,70 @@ func gpTestCoordinatorUndoRedo() -> void:
 	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 3,
 		"the clear's undo must restore the sheet's marks")
 	GPReviewCoordinator.gpReset()
+
+
+# The MUTATION gate (2026-11-26 fourth ruling): ONLY the reviewer mutates marks — designer
+# and manager are refused at the COORDINATOR (the ONE enforcement point); the no-gate
+# local bypass still allows everything.
+# **变更硬闸**（2026-11-26 第四次拍板）：仅校审者可变更标注 —— 设计者与管理者在**协调器**
+# 处被拒（唯一执法点）；无门 local 旁路照旧全通。
+func gpTestMutationGate() -> void:
+	GPReviewCoordinator.gpReset()
+	GPPermissions.gpClearSession()
+	GPPermissions.gpSetProjectMatrix({})
+	var gpM: Dictionary = GPReviewCoordinator.gpAddMarkup(GPReviewMark.gpNormalize(
+		{"sheet_id": "s1", "pts": [[0.0, 0.0], [1.0, 1.0]]}))
+	gpCheck(not gpM.is_empty(), "the no-gate local bypass must still draw marks")
+	var gpStoredId: String = str(gpM.get("id", ""))
+	GPPermissions.gpSetSession("designer-a", ["designer"] as Array[String])
+	gpEq(GPReviewCoordinator.gpAddMarkup(GPReviewMark.gpNormalize(
+		{"sheet_id": "s1", "pts": [[2.0, 2.0], [3.0, 3.0]]})).size(), 0,
+		"a designer must NOT draw marks")
+	gpCheck(not GPReviewCoordinator.gpDeleteMark(gpStoredId),
+		"a designer must NOT delete marks")
+	gpCheck(not GPReviewCoordinator.gpUndo(), "a designer must NOT undo mark ops")
+	gpEq(GPReviewCoordinator.gpClearSheetMarks("s1"), 0,
+		"a designer must NOT clear a sheet's marks")
+	GPPermissions.gpSetSession("reviewer-a", ["reviewer"] as Array[String])
+	gpCheck(GPReviewCoordinator.gpDeleteMark(gpStoredId), "the reviewer deletes marks")
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 0,
+		"the reviewer's delete must remove the mark")
+	gpCheck(GPReviewCoordinator.gpUndo(), "the reviewer undoes the delete")
+	GPPermissions.gpClearSession()
+	GPReviewCoordinator.gpReset()
+
+
+# The REVIEW LAYER (2026-11-26 fourth ruling): a loop-closed sheet's ink and comments hide
+# by default; the toggle forces them visible; the export checkable rides or drops the ink.
+# **校审图层**（2026-11-26 第四次拍板）：闭环图纸的墨水与意见默认隐藏；开关强制显示；
+# 导出勾选项决定墨水是否随纸。
+func gpTestLayerAndExportToggles() -> void:
+	GPReviewCoordinator.gpReset()
+	var gpOpen: Dictionary = GPReviewComment.gpNew("c1", "s1", "li", "add nozzle", "t0")
+	GPReviewCoordinator.gpSyncFromPayload({"comments": [gpOpen]}, [])
+	gpCheck(not GPReviewCoordinator.gpSheetLoopClosed("s1"),
+		"an open comment keeps its sheet's ink visible")
+	gpEq(GPReviewCoordinator.gpExportMarks().size(), 0,
+		"the export marks must be EMPTY while the checkable is off")
+	var gpClosed: Dictionary = GPReviewComment.gpNormalize(
+		{"id": "c1", "sheet_id": "s1", "author": "li", "text": "done", "state": "closed"})
+	GPReviewCoordinator.gpSyncFromPayload({"comments": [gpClosed]}, [])
+	gpCheck(GPReviewCoordinator.gpSheetLoopClosed("s1"),
+		"a sheet whose comments are ALL closed is loop-closed")
+	gpCheck(not GPReviewCoordinator.gpSheetLoopClosed("s2"),
+		"a sheet with no comments is never loop-closed")
+	gpCheck(GPReviewCoordinator.gpToggleReviewLayer(),
+		"the layer toggle must switch ON")
+	GPReviewCoordinator.gpReset()
+	gpCheck(not GPReviewCoordinator.gpReviewLayerOn,
+		"the project reset must drop the layer toggle")
+	# Export checkable: on -> the session markups ride. / 导出勾选：开 -> 会话标注随纸。
+	GPReviewCoordinator.gpSyncFromPayload(GPReviewIo.gpEmptyReview(), [])
+	GPReviewCoordinator.gpAddMarkup(GPReviewMark.gpNormalize(
+		{"sheet_id": "s1", "pts": [[0.0, 0.0], [1.0, 1.0]]}))
+	gpCheck(GPReviewCoordinator.gpToggleExportMarks(), "the export toggle must switch ON")
+	gpEq(GPReviewCoordinator.gpExportMarks().size(), 1,
+		"with the checkable ON the session markups must ride")
+	GPReviewCoordinator.gpReset()
+	gpEq(GPReviewCoordinator.gpExportMarks().size(), 0,
+		"the project reset must drop the export checkable")

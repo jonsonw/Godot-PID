@@ -138,7 +138,7 @@ static func gpNeedsSheet(gpKind: String) -> bool:
 # Dispatch one export. The UI calls this and never learns which writer ran.
 # 分发一次导出。界面调用它，且永远不需要知道跑的是哪个写出器。
 static func gpExport(gpKind: String, gpPath: String, gpGraph: GPPIDGraph,
-		gpPacks: Array, gpSheet: GPSheet = null) -> GPIOResult:
+		gpPacks: Array, gpSheet: GPSheet = null, gpMarks: Array = []) -> GPIOResult:
 	if not gpIsKnown(gpKind):
 		return GPIOResult.gpFailure("export.unknown_kind", "status.export_fail", gpKind)
 	if gpPath.is_empty():
@@ -162,5 +162,6 @@ static func gpExport(gpKind: String, gpPath: String, gpGraph: GPPIDGraph,
 		# PDF 投影整张图纸（含图框），故缺图纸则无法工作。
 		if gpSheet == null:
 			return GPIOResult.gpFailure("pdf.no_sheet", "status.export_fail", gpPath)
-		return GPPdfExporter.gpExportSheet(gpGraph, gpSheet, gpPath)
+		return GPPdfExporter.gpExportSheet(gpGraph, gpSheet, gpPath, Callable(), [],
+			"", gpMarks)
 	return GPProjectExport.gpExportToFile(gpKind, gpPath, gpGraph, gpPacks)

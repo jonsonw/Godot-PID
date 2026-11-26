@@ -35,6 +35,12 @@ var gpViewSize: Vector2 = Vector2.ZERO
 # 被预览字形的作者空间包围盒。
 var gpBox: Rect2 = Rect2(Vector2.ZERO, Vector2(GP_UNIT_BOX, GP_UNIT_BOX))
 
+# View PAN offset in LOCAL pixels (2026-11-26 ruling: middle-drag pan in every view).
+# Default ZERO keeps the fit-and-center behaviour byte-identical for all previews.
+# 视图**平移**偏移（本地像素）（2026-11-26 拍板：所有视图按住中键可平移）。
+# 默认零偏移使所有预览的「适配居中」行为逐字节不变。
+var gpPanOffset: Vector2 = Vector2.ZERO
+
 
 # Build a transform for gpShapes() inside a preview of gpViewSize pixels.
 # 为 gpShapes() 构造「gpViewSize 像素预览内」的变换。
@@ -73,40 +79,43 @@ func gpScale() -> float:
 	return gpK
 
 
-# Preview-local pixel -> author space.
-# 预览本地像素 -> 作者空间。
+# Preview-local pixel -> author space (pan-aware).
+# 预览本地像素 -> 作者空间（感知平移）。
 func gpLocalToAuthor(gpLocal: Vector2) -> Vector2:
 	var gpView: Rect2 = gpViewRect()
 	var gpK: float = gpScale()
 	var gpCtr: Vector2 = gpView.get_center()
 	var gpBoxCtr: Vector2 = gpBox.get_center()
-	return Vector2(gpBoxCtr.x + (gpLocal.x - gpCtr.x) / gpK, gpBoxCtr.y + (gpLocal.y - gpCtr.y) / gpK)
+	return Vector2(gpBoxCtr.x + (gpLocal.x - gpCtr.x - gpPanOffset.x) / gpK,
+		gpBoxCtr.y + (gpLocal.y - gpCtr.y - gpPanOffset.y) / gpK)
 
 
-# Author space -> preview-local pixel.
-# 作者空间 -> 预览本地像素。
+# Author space -> preview-local pixel (pan-aware).
+# 作者空间 -> 预览本地像素（感知平移）。
 func gpAuthorToLocal(gpAuthor: Vector2) -> Vector2:
 	var gpView: Rect2 = gpViewRect()
 	var gpK: float = gpScale()
 	var gpCtr: Vector2 = gpView.get_center()
 	var gpBoxCtr: Vector2 = gpBox.get_center()
-	return Vector2(gpCtr.x + (gpAuthor.x - gpBoxCtr.x) * gpK, gpCtr.y + (gpAuthor.y - gpBoxCtr.y) * gpK)
+	return Vector2(gpCtr.x + (gpAuthor.x - gpBoxCtr.x) * gpK + gpPanOffset.x,
+		gpCtr.y + (gpAuthor.y - gpBoxCtr.y) * gpK + gpPanOffset.y)
 
 
-# Normalized port (0..1) -> preview-local pixel. The FULL preview rect is the envelope,
-# matching how GPSymbolView draws ports against the symbol's nominal envelope on the canvas.
-# 归一化端口（0..1）-> 预览本地像素。整幅预览矩形即包络，与画布上 GPSymbolView
-# 相对图元标称包络绘制端口的方式一致。
+# Normalized port (0..1) -> preview-local pixel (pan-aware). The FULL preview rect is the
+# envelope, matching how GPSymbolView draws ports against the symbol's nominal envelope.
+# 归一化端口（0..1）-> 预览本地像素（感知平移）。整幅预览矩形即包络，与画布上
+# GPSymbolView 相对图元标称包络绘制端口的方式一致。
 func gpPortLocal(gpN: Vector2) -> Vector2:
 	var gpView: Rect2 = gpViewRect()
-	return gpView.get_center() + (gpN - Vector2(0.5, 0.5)) * gpView.size
+	return gpView.get_center() + (gpN - Vector2(0.5, 0.5)) * gpView.size + gpPanOffset
 
 
-# Preview-local pixel -> normalized port (0..1), clamped to the envelope.
-# 预览本地像素 -> 归一化端口（0..1），夹取到包络内。
+# Preview-local pixel -> normalized port (0..1), clamped to the envelope (pan-aware).
+# 预览本地像素 -> 归一化端口（0..1），夹取到包络内（感知平移）。
 func gpLocalToNorm(gpLocal: Vector2) -> Vector2:
 	var gpView: Rect2 = gpViewRect()
-	var gpN: Vector2 = (gpLocal - gpView.get_center()) / gpView.size + Vector2(0.5, 0.5)
+	var gpN: Vector2 = (gpLocal - gpView.get_center() - gpPanOffset) / gpView.size \
+		+ Vector2(0.5, 0.5)
 	gpN.x = clampf(gpN.x, 0.0, 1.0)
 	gpN.y = clampf(gpN.y, 0.0, 1.0)
 	return gpN

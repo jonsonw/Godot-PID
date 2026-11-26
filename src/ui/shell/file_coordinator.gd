@@ -657,15 +657,18 @@ func gpPrintSheet() -> void:
 	if gpName == "":
 		gpName = "G-PID"
 	var gpPath: String = "%s/%s-%s.pdf" % [gpDir, gpName, gpStamp]
+	# 2026-11-26: the export-with-marks checkable decides whether red ink rides the PDF.
+	# 2026-11-26：「导出含标注」勾选项决定红笔是否随 PDF 出纸。
 	var gpOut: GPIOResult = GPExporterRegistry.gpExport("pdf", gpPath,
-		gpHost.gpActiveGraph(), GPSymbolLibrary.gpUserPacks(), gpSheet)
+		gpHost.gpActiveGraph(), GPSymbolLibrary.gpUserPacks(), gpSheet,
+		GPReviewCoordinator.gpExportMarks())
 	if not gpOut.gpIsOk():
 		gpHost.gpSetState(gpOut.gpMessageKey, [gpPath])
 		return
 	var gpAbs: String = ProjectSettings.globalize_path(gpPath)
-	# Best-effort hand-off: a headless or locked-down environment has no viewer, and that must
-	# not look like a failed export — the PDF exists and the status says where.
-	# 尽力交接：无界面或被锁死的环境没有查看器，这不该看起来像导出失败 —— PDF 已存在，状态栏给出位置。
+	# Best-effort hand-off: a headless / locked-down environment has no viewer — the PDF
+	# exists and the status says where; that must not look like a failed export.
+	# 尽力交接：无界面或被锁死的环境没有查看器 —— PDF 已存在、状态栏给出位置，不算失败。
 	OS.shell_open(gpAbs)
 	gpHost.gpSetState("status.print_handoff", [gpAbs])
 
@@ -675,19 +678,15 @@ func gpPrintSheet() -> void:
 # The dispatch lives in the registry, so adding a format never touches this method again.
 # 分派逻辑在注册表中，故新增格式再也不会碰到本方法。
 func gpDoExport(gpPath: String, gpKind: String) -> void:
-	# The save dialog does not append extensions: a bare typed name would land on disk with
-	# no suffix at all. Completion lives in the registry (single source of truth) — it also
-	# finishes a trailing ".pid" instead of doubling it ("W6.pid" -> "W6.pid.xml", never
-	# "W6.pid.pid.xml").
-	# 保存对话框不补扩展名：手打的裸名会以**无后缀**落盘。补全逻辑归注册表（单一事实来源）
-	# —— 它还会补完结尾的「.pid」而非翻倍（「W6.pid」->「W6.pid.xml」，
-	# 绝不产生「W6.pid.pid.xml」）。
+	# The save dialog does not append extensions: completion lives in the registry (single
+	# source of truth) — it finishes a trailing ".pid" instead of doubling it.
+	# 保存对话框不补扩展名：补全逻辑归注册表（单一事实来源）—— 补完结尾「.pid」而非翻倍。
 	var gpExt: String = GPExporterRegistry.gpExtensionOf(gpKind)
 	gpPath = GPExporterRegistry.gpFinishName(gpPath, gpExt)
-	# ADR-39 / E05: PDF and DXF are delivery artefacts, so the SAME DRC gate that guards XLSX
-	# must guard them too. A blocked export writes no file and says why.
-	# ADR-39 / E05：PDF 与 DXF 是交付物，故守卫 XLSX 的**同一套** DRC 闸门也必须守卫它们。
-	# 被阻断的导出不写文件，并说明原因。
+	# ADR-39 / E05: PDF and DXF are delivery artefacts — the SAME DRC gate that guards XLSX
+	# guards them; a blocked export writes no file and says why.
+	# ADR-39 / E05：PDF 与 DXF 是交付物 —— 守卫 XLSX 的**同一套** DRC 闸门也守卫它们；
+	# 被阻断的导出不写文件并说明原因。
 	if gpKind == GPExporterRegistry.GP_PDF or gpKind == GPExporterRegistry.GP_DXF:
 		var gpSheetGate: GPSheet = _gpActiveSheet()
 		if gpSheetGate != null:
@@ -699,16 +698,16 @@ func gpDoExport(gpPath: String, gpKind: String) -> void:
 				gpHost.gpSetState("drc.export_blocked", [int(gpGate.get("errors", 0))])
 				return
 	var gpPacks: Array = GPSymbolLibrary.gpUserPacks()
+	var gpMarkRide: Array = [] if gpKind != GPExporterRegistry.GP_PDF \
+		else GPReviewCoordinator.gpExportMarks()
 	var gpOut: GPIOResult = GPExporterRegistry.gpExport(gpKind, gpPath,
-		gpHost.gpActiveGraph(), gpPacks, _gpActiveSheet())
+		gpHost.gpActiveGraph(), gpPacks, _gpActiveSheet(), gpMarkRide)
 	if not gpOut.gpIsOk():
 		gpHost.gpSetState(gpOut.gpMessageKey, [gpPath])
 		return
 	var gpStats: Dictionary = gpOut.gpPayload as Dictionary
-	# A failed cast yields null, and calling .get() on null would abort the export flow at the
-	# very last step — after the file was already written.
-	# 失败的转换会产出 null，而对 null 调 .get() 会让导出流程在**最后一步**中断 ——
-	# 那时文件其实已经写好了。
+	# A failed cast yields null — calling .get() on null would abort AFTER the file was
+	# already written. 失败的转换产出 null —— 对 null 调 .get() 会在文件已写好**之后**中断。
 	if gpStats == null:
 		gpHost.gpSetState("status.exported", [gpPath, 0, 0])
 		return

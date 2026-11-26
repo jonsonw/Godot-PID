@@ -459,8 +459,10 @@ func _gpOnAtlasDirSelected(gpDirPath: String) -> void:
 	# and a one-sheet export never disagree about geometry.
 	# gpCaption 保持缺省 Callable、gpDefs 传空 —— 与注册表单图 PDF 路径**同一约定**
 	#（活动默认库），使图册页面与单图导出在几何上永不分家。
+	# 2026-11-26: the export-with-marks checkable decides whether red ink rides the atlas.
+	# 2026-11-26：「导出含标注」勾选项决定红笔是否随图册出纸。
 	var gpRes: GPIOResult = GPAtlasExporter.gpExportAtlas(_gpLiveSheets(), gpDirPath,
-		Callable(), [], "", Callable(I18n, "gpTr"))
+		Callable(), [], "", Callable(I18n, "gpTr"), GPReviewCoordinator.gpExportMarks())
 	if not gpRes.gpOk:
 		gpHost.gpSetState(gpRes.gpMessageKey)
 		return

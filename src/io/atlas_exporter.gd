@@ -114,7 +114,8 @@ static func _gpText(gpTr: Callable, gpKey: String, gpFallback: String) -> String
 # [param gpTr] 语言翻译器（接收 i18n 键的 Callable）；空 = 英文兜底。
 static func gpExportAtlas(gpSheets: Array[GPSheet], gpDirPath: String,
 		gpCaption: Callable = Callable(), gpDefs: Array[GPSymbolDef] = [],
-		gpFontPath: String = "", gpTr: Callable = Callable()) -> GPIOResult:
+		gpFontPath: String = "", gpTr: Callable = Callable(),
+		gpMarks: Array = []) -> GPIOResult:
 	# 1) Validate: only REAL sheets count. / 校验：只有**真实**图纸算数。
 	var gpValid: Array[GPSheet] = []
 	for gpSheet in gpSheets:
@@ -145,7 +146,7 @@ static func gpExportAtlas(gpSheets: Array[GPSheet], gpDirPath: String,
 			gpFailed.append({"sheet": gpS.gpName, "file": gpFile, "code": "atlas.no_graph"})
 			continue
 		var gpRes: GPIOResult = GPPdfExporter.gpExportSheet(gpS.gpGraph, gpS,
-			gpDirPath.path_join(gpFile), gpCaption, gpDefs, gpFontPath)
+			gpDirPath.path_join(gpFile), gpCaption, gpDefs, gpFontPath, gpMarks)
 		if gpRes.gpOk:
 			gpRows.append({"number": gpS.gpNumber, "name": gpS.gpName, "file": gpFile})
 		else:

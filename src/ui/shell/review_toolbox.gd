@@ -65,6 +65,15 @@ static func gpApply(gpHost: GPShellHost) -> void:
 	if gpHost == null:
 		return
 	gpEnsurePanel(gpHost)
+	# Session change = the mark EDIT session dies (2026-11-26 ruling: only the reviewer
+	# mutates marks). The armed edit mode MUST NOT survive a user switch — force-exit it
+	# on every canvas, silently and before anything else.
+	# 会话变化 = 标注**编辑会话**终止（2026-11-26 拍板：仅校审者可变更标注）。进入编辑态
+	# 绝不能跨用户切换存活 —— 先在**所有**画布上强制退出。
+	for gpCv in gpHost.gpCenter.gpAllCanvases():
+		var gpLayer: GPMarkLayer = GPMarkLayer.gpOf(gpCv)
+		if gpLayer != null:
+			gpLayer.gpSetEditMode(false)
 	var gpToolbox: GPReviewToolbox = null
 	for gpChild in gpHost.gpBodySplit.get_children():
 		var gpCand: GPReviewToolbox = gpChild as GPReviewToolbox

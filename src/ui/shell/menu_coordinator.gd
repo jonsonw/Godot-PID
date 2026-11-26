@@ -171,6 +171,20 @@ func gpRefreshEditMenu() -> void:
 # users without the annotate capability — they still SEE the reviewer's pen.
 # W15 补丁：切换活动画布的红笔标注浮层。惰性挂载使冻结的画布 / 中间区文件零改动；
 # 再次调用即摘除（关闭）。无批注能力者仅只读渲染 —— 依然**看得见**校审者的红笔。
+# The review-layer actions (extracted so gpOnMenu stays under the ADR-47 function budget):
+# the LAYER toggle forces loop-closed ink visible for a temporary look; the CHECKABLE
+# export toggle decides whether red ink rides print / PDF.
+# 校审图层动作（抽出使 gpOnMenu 保持 ADR-47 函数预算内）：**图层**开关临时强制显示已闭
+# 墨水；**可勾选**的导出开关决定红笔是否随打印 / PDF 出纸。
+func _gpReviewLayerAction(gpAction: String) -> void:
+	if gpAction == "review_marks_layer":
+		var gpOn: bool = GPReviewCoordinator.gpToggleReviewLayer()
+		gpHost.gpSetState("status.marks_layer_on" if gpOn else "status.marks_layer_off")
+	else:
+		var gpExp: bool = GPReviewCoordinator.gpToggleExportMarks()
+		gpHost.gpSetState("status.export_marks_on" if gpExp else "status.export_marks_off")
+
+
 func gpToggleReviewMarks() -> void:
 	var gpCanvas: GPCanvas2D = gpHost.gpActiveCanvas()
 	if gpCanvas == null:
@@ -304,6 +318,8 @@ func gpOnMenu(gpAction: String) -> void:
 			# W15 补丁：切换活动画布的红笔标注浮层。渲染对所有人开放；编辑模式仅校审者
 			#（能力位由 GPMarkLayer.gpSetEditMode 执法）。
 			gpToggleReviewMarks()
+		"review_marks_layer", "review_export_marks":
+			_gpReviewLayerAction(gpAction)
 		"tool_drc":
 			# B2: the one-click health check. It runs on the ACTIVE sheet and shows the list in
 			# the dock, because DRC is a fix/re-run loop, not a one-shot dialog.

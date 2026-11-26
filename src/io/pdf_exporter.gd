@@ -35,6 +35,58 @@ const GP_FONT_CANDIDATES: Array[String] = [
 	"/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
 ]
 
+# ---- red-pen mark entities (2026-11-26: marks MAY ride the PDF export) ----
+# 红笔标注实体（2026-11-26：标注**可以**随 PDF 导出）。
+# World-constant ink look, MIRRORED from GPMarkEdit (ui) — core/io must not reference ui
+# (architecture guard), so the numbers are duplicated here on purpose; if the screen look
+# changes, these must follow. WYSIWYG: the printed ink equals the world-space ink.
+# 墨水外观的**世界常量**，从 GPMarkEdit（ui）**镜像**而来 —— core/io 不得引用 ui（架构守卫），
+# 故数字刻意在此复制；屏幕外观若变，此处必须跟随。WYSIWYG：纸上墨水＝世界系墨水。
+const GP_MARK_W: float = 2.5
+const GP_MARK_HEAD: float = 14.0
+const GP_MARK_TEXT_H: float = 16.0
+const GP_MARK_DROP: float = 14.0
+const GP_MARK_LAYER: String = "REVIEW"
+
+
+# Build print entities for one sheet's red-pen marks. Pure (no canvas, no clock); the
+# arrowhead is drawn as two open strokes (the print model has no fill op).
+# 为一张图纸的红笔标注构建打印实体。纯函数（无画布、无时钟）；箭头头部以两段开放笔
+# 画出（打印模型无填充 op）。
+static func gpMarkEntities(gpMarks: Array, gpSheetId: String) -> Array[Dictionary]:
+	var gpOut: Array[Dictionary] = []
+	for gpRaw in gpMarks:
+		var gpM: Dictionary = gpRaw as Dictionary
+		if gpM.is_empty() or str(gpM.get("sheet_id", "")) != gpSheetId:
+			continue
+		var gpPts: PackedVector2Array = PackedVector2Array()
+		for gpRawP in gpM.get("pts", []) as Array:
+			var gpP: Array = gpRawP as Array
+			if gpP != null and gpP.size() >= 2:
+				gpPts.append(Vector2(float(gpP[0]), float(gpP[1])))
+		match str(gpM.get("kind", "")):
+			"freehand", "line":
+				if gpPts.size() >= 2:
+					gpOut.append({"op": GPPrintModel.GP_OP_POLY, "pts": gpPts,
+						"closed": false, "w": GP_MARK_W, "layer": GP_MARK_LAYER})
+			"arrow":
+				if gpPts.size() >= 2:
+					gpOut.append({"op": GPPrintModel.GP_OP_POLY, "pts": gpPts,
+						"closed": false, "w": GP_MARK_W, "layer": GP_MARK_LAYER})
+					var gpDir: Vector2 = (gpPts[1] - gpPts[0]).normalized()
+					if gpDir != Vector2.ZERO:
+						var gpSide: Vector2 = Vector2(-gpDir.y, gpDir.x)
+						var gpBase: Vector2 = gpPts[1] - gpDir * GP_MARK_HEAD
+						for gpSgn: float in [-1.0, 1.0]:
+							gpOut.append({"op": GPPrintModel.GP_OP_LINE,
+								"a": gpPts[1], "b": gpBase + gpSide * (GP_MARK_HEAD * 0.36) * gpSgn,
+								"w": GP_MARK_W, "layer": GP_MARK_LAYER})
+			"text":
+				if gpPts.size() >= 1 and not str(gpM.get("text", "")).is_empty():
+					GPPrintModel.gpPushText(gpOut, gpPts[0] + Vector2(0.0, GP_MARK_DROP),
+						str(gpM.get("text", "")), GP_MARK_TEXT_H, "l", GP_MARK_LAYER)
+	return gpOut
+
 
 # Convenience pipeline: load font -> project -> build -> write atomically.
 # 便利流程：载字体 -> 投影 -> 组装 -> 原子落盘。
@@ -43,14 +95,18 @@ const GP_FONT_CANDIDATES: Array[String] = [
 # [param gpDefs] the library to project with; empty = the LIVE default library — the same
 # convention gpExportLists and the DXF writer use, so a test can feed a synthetic library.
 # [param gpFontPath] explicit source font; empty = GP_FONT_CANDIDATES (test seam).
+# [param gpMarks] the session's red-pen marks; those of THIS sheet ride the PDF
+# (2026-11-26 ruling: the export-with-marks toggle decides whether they are passed in).
 # [param gpCaption] 图签字段名解析器（由界面层绑定 I18n）；缺省 = 字段名退化为裸键，
 # 与打印模型自身的回退一致。
 # [param gpDefs] 投影所用图元库；空 = **活动**默认库 —— 与 gpExportLists 及 DXF 写出器
 # 同一约定，使测试可以喂合成的图元库。
 # [param gpFontPath] 显式源字体；空 = GP_FONT_CANDIDATES（测试注入口）。
+# [param gpMarks] 会话的红笔标注；**本图**的标注随 PDF 出纸（2026-11-26 拍板：是否传入由
+# 「导出含标注」开关决定）。
 static func gpExportSheet(gpGraph: GPPIDGraph, gpSheet: GPSheet, gpPath: String,
 		gpCaption: Callable = Callable(), gpDefs: Array[GPSymbolDef] = [],
-		gpFontPath: String = "") -> GPIOResult:
+		gpFontPath: String = "", gpMarks: Array = []) -> GPIOResult:
 	if gpSheet == null:
 		return GPIOResult.gpFailure("pdf.no_sheet", "status.export_fail", gpPath)
 	if gpPath.is_empty():
@@ -62,6 +118,8 @@ static func gpExportSheet(gpGraph: GPPIDGraph, gpSheet: GPSheet, gpPath: String,
 	if gpLib.is_empty():
 		gpLib = GPSymbolLibrary.gpDefaultDefs()
 	var gpEntities: Array[Dictionary] = GPPrintModel.gpProject(gpSheet, gpLib, gpCaption)
+	if not gpMarks.is_empty():
+		gpEntities.append_array(gpMarkEntities(gpMarks, gpSheet.gpId))
 	var gpBuilt: Dictionary = gpBuildPdf(gpEntities, gpSheet, gpFont)
 	if not bool(gpBuilt["ok"]):
 		return GPIOResult.gpFailure("pdf.no_font", "status.export_fail", gpPath)

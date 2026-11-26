@@ -116,6 +116,8 @@ const GP_MENUS: Dictionary = {
 	"menu.review": [
 		["menu.review_inbox", "review_inbox"],
 		["menu.review_marks", "review_marks"],
+		["menu.review_marks_layer", "review_marks_layer"],
+		["menu.review_export_marks", "review_export_marks"],
 		["menu.review_gate", "review_gate"],
 		["menu.review_chain", "review_chain"],
 		["menu.review_record", "review_record"],
