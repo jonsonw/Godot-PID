@@ -34,6 +34,9 @@ extends RefCounted
 const GP_BALLOON_R: float = 18.0
 const GP_BALLOON_FONT: float = 16.0
 const GP_BALLOON_DROP: float = 6.0
+# The gap between the disc rim and the ink it labels (world units).
+# 圆盘边缘与其所标注墨水之间的间隙（世界单位）。
+const GP_BALLOON_GAP: float = 4.0
 #
 # Coding rule: every variable declares its type explicitly; every function is static.
 # 编码规范：所有变量显式声明类型；函数全部静态。
@@ -83,19 +86,34 @@ static func gpDrawMark(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpM: Dictionary,
 	return gpNorm
 
 
-# The balloon tag at the mark's bbox center: a white disc with a colored rim and the
-# R-number. WORLD-constant (scales with the view; see header).
-# 笔迹包围盒中心的气泡号牌：白底彩边圆盘 + R 号。**世界恒定**（随视图缩放；见文件头）。
+# The balloon tag: a white disc with a colored rim and the R-number. WORLD-constant
+# (scales with the view; see header). Placement (2026-11-29 user feedback: the disc must
+# never cover the ink it labels): strokes = the bbox center; TEXT = OUTSIDE the body, to
+# its left, vertically centered on the glyphs — the text anchor IS the body's left edge,
+# so a bbox center would sit right on the first characters.
+# 气泡号牌：白底彩边圆盘 + R 号。**世界恒定**（随视图缩放；见文件头）。落位（2026-11-29
+# 用户反馈：号牌不得压住所标注的墨水）：笔迹 = 包围盒中心；**文字 = 本体之外**、左侧、
+# 与字形垂直居中 —— 文字锚点即本体左端，包围盒中心会正压在头几个字上。
 static func gpDrawBalloon(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpNorm: Dictionary,
 		gpNo: int, gpRim: Color) -> void:
-	var gpC: Array = GPReviewMark.gpStrokeCenter(gpNorm)
-	if gpC.is_empty():
-		return
-	var gpP: Array = gpC[0] as Array
-	var gpCenter: Vector2 = gpCanvas.gpScreenFromWorld(
-		Vector2(float(gpP[0]), float(gpP[1])))
 	var gpZoom: float = GPMarkEdit.gpZoomOf(gpCanvas)
 	var gpR: float = GP_BALLOON_R * gpZoom
+	var gpCenter: Vector2 = Vector2.ZERO
+	var gpFound: bool = false
+	if str(gpNorm.get("kind", "")) == GPReviewMark.GP_KIND_TEXT:
+		var gpRect: Rect2 = GPMarkEdit.gpTextRect(gpNorm, gpCanvas)
+		if gpRect.size != Vector2.ZERO:
+			gpCenter = Vector2(gpRect.position.x - gpR - GP_BALLOON_GAP * gpZoom,
+				gpRect.position.y + gpRect.size.y * 0.5)
+			gpFound = true
+	else:
+		var gpC: Array = GPReviewMark.gpStrokeCenter(gpNorm)
+		if not gpC.is_empty():
+			var gpP: Array = gpC[0] as Array
+			gpCenter = gpCanvas.gpScreenFromWorld(Vector2(float(gpP[0]), float(gpP[1])))
+			gpFound = true
+	if not gpFound:
+		return
 	gpCi.draw_circle(gpCenter, gpR, Color.WHITE)
 	gpCi.draw_circle(gpCenter, gpR, gpRim, false, 1.5 * gpZoom, true)
 	var gpLabel: String = GPReviewComment.gpNoLabel(gpNo)

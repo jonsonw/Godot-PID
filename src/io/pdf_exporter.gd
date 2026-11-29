@@ -27,35 +27,30 @@ extends RefCounted
 const GP_PT_PER_MM: float = 72.0 / 25.4
 
 # Candidate CJK-capable SINGLE-font TTFs (a .ttc collection cannot be embedded as one
-# FontFile2). First readable candidate wins; a settings-driven override arrives with the
-# settings UI that needs it.
-# 候选的**单体** TTF（.ttc 集合无法作为单个 FontFile2 内嵌）。第一个可读者胜出；
-# 设置驱动的覆盖项随需要它的设置界面一起到来。
+# FontFile2). First readable candidate wins. / 候选**单体** TTF（.ttc 无法作单个 FontFile2
+# 内嵌）。第一个可读者胜出；设置驱动的覆盖项随需要它的设置界面一起到来。
 const GP_FONT_CANDIDATES: Array[String] = [
 	"/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
 ]
 
 # ---- red-pen mark entities (2026-11-26: marks MAY ride the PDF export) ----
-# 红笔标注实体（2026-11-26：标注**可以**随 PDF 导出）。
-# World-constant ink look, MIRRORED from GPMarkEdit (ui) — core/io must not reference ui
-# (architecture guard), so the numbers are duplicated here on purpose; if the screen look
-# changes, these must follow. WYSIWYG: the printed ink equals the world-space ink.
-# 墨水外观的**世界常量**，从 GPMarkEdit（ui）**镜像**而来 —— core/io 不得引用 ui（架构守卫），
-# 故数字刻意在此复制；屏幕外观若变，此处必须跟随。WYSIWYG：纸上墨水＝世界系墨水。
+# World-constant ink look, MIRRORED from GPMarkEdit (ui) — io must not reference ui, so
+# the numbers are duplicated on purpose; if the screen look changes, these must follow.
+# 红笔标注实体（2026-11-26：标注可随 PDF 导出）。墨水外观**世界常量**，从 GPMarkEdit（ui）
+# **镜像** —— io 不得引用 ui，数字刻意复制；屏幕外观若变，此处必须跟随。纸上墨水＝世界系墨水。
 const GP_MARK_W: float = 2.5
 const GP_MARK_HEAD: float = 14.0
 const GP_MARK_TEXT_H: float = 16.0
 const GP_MARK_DROP: float = 14.0
 const GP_MARK_LAYER: String = "REVIEW"
-# The balloon tag's world radius (2026-11-29 binding ruling; mirrors the screen affordance).
-# 气泡号牌的**世界半径**（2026-11-29 挂靠拍板；镜像屏幕可及件）。
 const GP_MARK_BALLOON_R: float = 18.0
+const GP_MARK_BALLOON_GAP: float = 4.0
 
 
-# Build print entities for one sheet's red-pen marks. Pure (no canvas, no clock); the
-# arrowhead is two open strokes (no fill op); a "_balloon" label rides as a disc + text.
-# 为一张图纸的红笔标注构建打印实体。纯函数（无画布、无时钟）；箭头头部为两段开放笔
-#（打印模型无填充 op）；带 "_balloon" 标签的标注随圆盘 + 号牌出纸。
+# Build print entities for one sheet's red-pen marks (pure; arrowhead = 2 open strokes;
+# "_balloon" rides as a disc placed like the screen rule: strokes = bbox center, text = left).
+# 为一张图纸的红笔标注构建打印实体（纯函数；箭头头部两段开放笔；带 "_balloon" 标签的
+# 标注随圆盘出纸，落位同屏幕法则：笔迹＝包围盒中心，文字＝本体左侧）。
 static func gpMarkEntities(gpMarks: Array, gpSheetId: String) -> Array[Dictionary]:
 	var gpOut: Array[Dictionary] = []
 	for gpRaw in gpMarks:
@@ -72,23 +67,27 @@ static func gpMarkEntities(gpMarks: Array, gpSheetId: String) -> Array[Dictionar
 				if gpPts.size() >= 2:
 					gpOut.append({"op": GPPrintModel.GP_OP_POLY, "pts": gpPts,
 						"closed": false, "w": GP_MARK_W, "layer": GP_MARK_LAYER})
-				if gpPts.size() >= 2 and str(gpM.get("kind", "")) == "arrow":
-					var gpDir: Vector2 = (gpPts[1] - gpPts[0]).normalized()
-					if gpDir != Vector2.ZERO:
-						var gpSide: Vector2 = Vector2(-gpDir.y, gpDir.x)
-						var gpBase: Vector2 = gpPts[1] - gpDir * GP_MARK_HEAD
-						for gpSgn: float in [-1.0, 1.0]:
-							gpOut.append({"op": GPPrintModel.GP_OP_LINE, "a": gpPts[1],
-								"b": gpBase + gpSide * (GP_MARK_HEAD * 0.36) * gpSgn,
-								"w": GP_MARK_W, "layer": GP_MARK_LAYER})
+					if str(gpM.get("kind", "")) == "arrow":
+						var gpDir: Vector2 = (gpPts[1] - gpPts[0]).normalized()
+						if gpDir != Vector2.ZERO:
+							var gpSide: Vector2 = Vector2(-gpDir.y, gpDir.x)
+							for gpSgn: float in [-1.0, 1.0]:
+								gpOut.append({"op": GPPrintModel.GP_OP_LINE, "a": gpPts[1],
+									"b": gpPts[1] - gpDir * GP_MARK_HEAD + gpSide * (GP_MARK_HEAD * 0.36) * gpSgn,
+									"w": GP_MARK_W, "layer": GP_MARK_LAYER})
 			"text":
 				if gpPts.size() >= 1 and not str(gpM.get("text", "")).is_empty():
 					GPPrintModel.gpPushText(gpOut, gpPts[0] + Vector2(0.0, GP_MARK_DROP),
 						str(gpM.get("text", "")), GP_MARK_TEXT_H, "l", GP_MARK_LAYER)
-		# A bound mark rides with its R-number disc at the bbox center.
-		# 已挂靠标注随 R 号圆盘出纸，位置取包围盒中心。
+		# Balloon placement mirrors the screen rule — never cover the labeled ink.
+		# 气泡落位镜像屏幕法则 —— 不得压住所标注的墨水。
 		var gpBalloon: String = str(gpM.get("_balloon", ""))
-		var gpC: Array = GPReviewMark.gpStrokeCenter(gpM) if gpBalloon != "" else []
+		var gpC: Array = []
+		if gpBalloon != "" and not gpPts.is_empty():
+			gpC = ([[gpPts[0].x - GP_MARK_BALLOON_R - GP_MARK_BALLOON_GAP,
+				gpPts[0].y + GP_MARK_DROP - GP_MARK_TEXT_H * 0.5]
+				if str(gpM.get("kind", "")) == GPReviewMark.GP_KIND_TEXT
+				else GPReviewMark.gpStrokeCenter(gpM)]) as Array
 		if not gpC.is_empty():
 			var gpAt: Vector2 = Vector2(float((gpC[0] as Array)[0]), float((gpC[0] as Array)[1]))
 			GPPrintModel.gpPushCircle(gpOut, gpAt, GP_MARK_BALLOON_R, GP_MARK_W, GP_MARK_LAYER)
