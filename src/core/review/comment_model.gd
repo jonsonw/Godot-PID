@@ -380,3 +380,26 @@ static func gpSyncText(gpComments: Array, gpCommentId: String, gpText: String) -
 		gpOut[gpI] = gpC
 		return gpOut
 	return gpComments
+
+
+# Withdraw ONE comment OWNED by gpUser (2026-11-29 user ruling: the reviewer may withdraw
+# their own comment in the inbox at ANY state) — returns {} on refusal (unknown id / not
+# the author), else {"comments": <updated copy>, "mark_ids": <bound ids to remove>}. The
+# withdrawn R-number MAY be reused later (the ledger max drops with the comment —
+# acceptable: the withdrawn comment is no longer in any ledger).
+# 撤回 gpUser **本人**的一条意见（2026-11-29 拍板：任何状态均可撤回）—— 被拒（未知 id /
+# 非本人）返回 {}；否则 {"comments": 更新副本, "mark_ids": 应删挂靠标注 id}。撤回的 R 号
+# 后续**可能**被复用（台账 max 随意见消失）—— 可接受：撤回的意见已不在任何台账中。
+static func gpWithdraw(gpComments: Array, gpCommentId: String, gpUser: String) -> Dictionary:
+	if gpCommentId == "" or gpUser == "":
+		return {}
+	var gpOut: Array = (gpComments as Array).duplicate(true)
+	for gpI in range(gpOut.size()):
+		var gpC: Dictionary = gpOut[gpI] as Dictionary
+		if str(gpC.get("id", "")) != gpCommentId:
+			continue
+		if str(gpC.get("author", "")) != gpUser:
+			return {}
+		gpOut.remove_at(gpI)
+		return {"comments": gpOut, "mark_ids": gpC.get("mark_ids", []) as Array}
+	return {}

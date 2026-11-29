@@ -80,6 +80,9 @@ static func gpOpenDialog(gpHost: GPShellHost, gpMissing: Array[Dictionary],
 		gpProjectScope: bool) -> void:
 	var gpWin: Window = Window.new()
 	gpWin.title = I18n.gpTr("review.gate_title")
+	# X-close law (2026-11-29): Godot never auto-closes on the native X — wire it.
+	# X 键铁律（2026-11-29）：Godot 原生 X 从不自动关窗 —— 必须接线。
+	gpWin.close_requested.connect(gpWin.queue_free)
 	gpWin.unresizable = false
 	gpWin.visible = false
 	gpWin.min_size = Vector2i(560, 380)

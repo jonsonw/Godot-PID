@@ -3,21 +3,15 @@ extends RefCounted
 # Copyright © 2026 Jonson Wang
 #
 # The review COMMENT INBOX dialog (W15 B4 / ADR-49 D3): one ADR-48 window listing the
-# ACTIVE sheet's comments with role-aware actions —
-#   raise        = reviewer only;
-#   reply        = the sheet's owner (or any designer on an unowned sheet); replies append,
-#                  nobody ever edits anybody's words;
-#   close/reopen = reviewer ONLY — the trust anchor: a designer can never certify their own
-#                  loop shut (ADR-49 D3).
-# 校审**意见收件箱**弹窗（W15 B4 / ADR-49 D3）：一个 ADR-48 窗口列出**当前**图纸的意见，
-# 动作按角色执法 —— 提出 = 仅校审者；回复 = 图纸归属者（无主图上任一设计者）；回复只增
-# 不改，任何人不改对方文字；关闭 / 重开 = **仅校审者** —— 流程信任锚点：设计者永远不能
-# 自证闭环（ADR-49 D3）。
+# ACTIVE sheet's comments — raise = reviewer only; reply = the sheet's owner (replies
+# append, nobody edits anybody's words); close/reopen = reviewer ONLY (ADR-49 D3 trust
+# anchor: a designer can never certify their own loop shut).
+# 校审**意见收件箱**弹窗（W15 B4 / ADR-49 D3）：一个 ADR-48 窗口列出**当前**图纸意见 ——
+# 提出 = 仅校审者；回复 = 图纸归属者（只增不改）；关闭 / 重开 = **仅校审者**（ADR-49 D3
+# 信任锚点：设计者永远不能自证闭环）。
 #
-# The dialog is rebuilt per open; no state survives it beyond GPReviewCoordinator (R7: no
-# lambda captures — member Callables / bind only).
-# 弹窗按次重建；除 GPReviewCoordinator 外无状态存活（R7：不用 lambda 捕获 —— 成员
-# Callable / bind only）。
+# Rebuilt per open; no state survives beyond GPReviewCoordinator (R7: no lambda captures).
+# 弹窗按次重建；除 GPReviewCoordinator 外无状态存活（R7：不用 lambda 捕获）。
 #
 # Coding rule: every variable declares its type explicitly.
 # 编码规范：所有变量显式声明类型。
@@ -30,6 +24,9 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 	GPReviewCoordinator.gpMarkNotificationsRead(gpHost.gpCurrentUser)
 	var gpWin: Window = Window.new()
 	gpWin.title = I18n.gpTr("review.inbox_title")
+	# THE X BUTTON LAW (2026-11-29): Godot NEVER auto-closes on the native X — wire it.
+	# **X 键铁律**（2026-11-29）：Godot 原生 X **从不**自动关窗 —— 必须接线。
+	gpWin.close_requested.connect(gpWin.queue_free)
 	gpWin.unresizable = false
 	gpWin.visible = false
 	gpWin.min_size = Vector2i(620, 460)
@@ -92,6 +89,12 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 		gpReopenBtn.text = I18n.gpTr("review.reopen_btn")
 		gpReopenBtn.pressed.connect(gpDecisionPressed.bind(gpHost, gpWin, "reopen"))
 		gpDecisionRow.add_child(gpReopenBtn)
+		# Withdraw ONE's OWN comment (2026-11-29): any state, ink goes with it.
+		# 撤回**本人**意见（2026-11-29）：任何状态，墨水一并移除。
+		var gpDelBtn: Button = Button.new()
+		gpDelBtn.text = I18n.gpTr("review.del_btn")
+		gpDelBtn.pressed.connect(gpDeletePressed.bind(gpHost, gpWin))
+		gpDecisionRow.add_child(gpDelBtn)
 	# The designer decision row (2026-11-26 v2 ruling): accept / reject (reason required) /
 	# report-done on the SELECTED comment. Gated by the sheet-edit capability.
 	# 设计者决定行（2026-11-26 v2 拍板）：对**选中**意见接受 / 拒绝（必须原因）/ 通知完成。
@@ -126,11 +129,9 @@ static func gpRaisePressed(gpHost: GPShellHost, gpEdit: LineEdit, gpWin: Window)
 	if gpSheet == null or gpText == "":
 		return
 	var gpComments: Array = (GPReviewCoordinator.gpCommentsAll() as Array).duplicate(true)
-	# Anchor the comment to the LAST red-pen stroke on this sheet (2026-11-26 user ruling:
-	# clicking a comment in the design view must locate it — a comment raised after
-	# circling points AT the circle; empty when the sheet has no marks).
-	# 把意见锚定到本图纸**最后一笔**红笔（2026-11-26 用户拍板：设计视图点击意见必须能定位
-	# —— 圈画后提出的意见指向那个圈；图纸无红笔时为空）。
+	# Anchor to the LAST red-pen stroke on the sheet (2026-11-26 ruling: a raised comment
+	# locates at its circle; empty when the sheet has no marks).
+	# 锚定到本图纸**最后一笔**红笔（2026-11-26 拍板：意见指向那个圈；无红笔时为空）。
 	var gpAnchor: Array = GPReviewMark.gpLastStrokeCenter(
 		GPReviewCoordinator.gpCommentsMarkups(), gpSheet.gpId)
 	gpComments.append(GPReviewComment.gpNew(_gpNextCommentId(gpComments), gpSheet.gpId,
@@ -145,16 +146,12 @@ static func gpRaisePressed(gpHost: GPShellHost, gpEdit: LineEdit, gpWin: Window)
 	gpOpen(gpHost)
 
 
-# Raise FROM A MARK SELECTION (2026-11-29 binding ruling): a small ADR-48 window collects
-# the comment text, then the new comment binds the selected mark ids (1 comment : N marks;
-# a mark belongs to at most one comment — enforced at gpBindMarksToComment for later binds,
-# and here by construction: the ids come straight from one selection). The anchor is the
-# bbox center of the BOUND marks (fallback: the legacy last-stroke center). Reviewer
-# capability hard-gated (the SAME gate as every mark mutation).
-# 从**标注选区**提出意见（2026-11-29 挂靠拍板）：一个 ADR-48 小窗收集意见文字，随后新意见
-# 绑定选中的标注 id（1 意见 : N 标注；一笔标注至多属一条意见 —— 后续挂靠由
-# gpBindMarksToComment 执法，此处按构造保证：id 来自同一选区）。锚点取**挂靠标注**的
-# 包围盒中心（兜底：旧法最后一笔中点）。批注能力硬闸（与一切标注变更同闸）。
+# Raise FROM A MARK SELECTION (2026-11-29 ruling): an ADR-48 window collects the text,
+# then the comment binds the selection (1 : N; one-mark-one-comment by construction here,
+# by gpBindMarksToComment later). Anchor = the bound marks' bbox center. Reviewer-gated.
+# 从**标注选区**提出意见（2026-11-29 拍板）：ADR-48 小窗收文字，随后意见绑定选区（1 : N；
+# 此处按构造、后续由 gpBindMarksToComment 保证一笔标注至多属一条意见）。锚点＝挂靠标注
+# 包围盒中心。批注能力硬闸。
 static func gpRaiseWindow(gpHost: GPShellHost, gpMarkIds: Array, gpPreText: String) -> void:
 	if gpHost == null:
 		return
@@ -166,6 +163,7 @@ static func gpRaiseWindow(gpHost: GPShellHost, gpMarkIds: Array, gpPreText: Stri
 		return
 	var gpWin: Window = Window.new()
 	gpWin.title = I18n.gpTr("review.raise_win_title")
+	gpWin.close_requested.connect(gpWin.queue_free)
 	gpWin.unresizable = false
 	gpWin.visible = false
 	gpWin.min_size = Vector2i(420, 130)
@@ -212,8 +210,8 @@ static func _gpRaiseFromMarks(gpHost: GPShellHost, gpWin: Window, gpEdit: LineEd
 	GPReviewToolbox.gpEnsurePanel(gpHost)
 
 
-# The world bbox center over the given marks of ONE sheet; [] when none survive.
-# 一张图纸内给定标注的世界包围盒中心；无一幸存时返回 []。
+# The world bbox center over the given marks of one sheet; [] when none survive.
+# 一张图纸内给定标注的世界包围盒中心；无一幸存返回 []。
 static func _gpMarksAnchor(gpMarks: Array, gpMarkIds: Array, gpSheetId: String) -> Array:
 	var gpWanted: Dictionary = {}
 	for gpRawId in gpMarkIds:
@@ -271,11 +269,10 @@ static func gpReplyPressed(gpHost: GPShellHost, gpEdit: LineEdit, gpWin: Window)
 	gpOpen(gpHost)
 
 
-# THE decision executor (shared by the inbox AND the design-view review panel): applies one
-# designer action to one comment, appends the decision to the ledger, notifies the comment
-# author (reject reason / done cue), audits and marks dirty. Returns true when applied.
-# **决定执行器**（收件箱与设计视图校审面板共用）：对一条意见执行一个设计者动作，把决定追加
-# 进台账，通知意见提出人（拒绝原因 / 完成提示），审计并标脏。执行成功返回 true。
+# THE decision executor (shared by the inbox AND the design-view panel): applies one
+# designer action, appends the ledger entry, notifies the author, audits, marks dirty.
+# **决定执行器**（收件箱与设计视图面板共用）：执行设计者动作、追加台账、通知提出人、
+# 审计并标脏。
 static func gpApplyDecision(gpHost: GPShellHost, gpCommentId: String, gpAct: String,
 		gpReason: String) -> bool:
 	if gpCommentId == "":
@@ -342,12 +339,10 @@ static func gpDesignerPressed(gpHost: GPShellHost, gpWin: Window, gpAct: String)
 		gpOpen(gpHost)
 
 
-# Reject REQUIRES a reason (2026-11-26 ruling): a small ADR-48 window collects it, then
-# hands off to the shared executor. gpOnDone runs AFTER a successful apply (bound method
-# Callables only — R7), so the inbox reopens while the review panel just refreshes itself.
-# 拒绝**必须原因**（2026-11-26 拍板）：一个 ADR-48 小窗收集原因，随后交给共用执行器。
-# gpOnDone 在成功执行后调用（只用绑定了参数的成员 Callable —— R7），收件箱据此重开，
-# 校审面板据此就地刷新。
+# Reject REQUIRES a reason (2026-11-26 ruling): an ADR-48 window collects it, then hands
+# off to the shared executor; gpOnDone runs after success (bound Callables — R7).
+# 拒绝**必须原因**（2026-11-26 拍板）：ADR-48 小窗收集原因后交共用执行器；gpOnDone 在
+# 成功后调用（绑定成员 Callable —— R7）。
 static func gpRejectWindow(gpHost: GPShellHost, gpTarget: String, gpOnDone: Callable) -> void:
 	if not GPPermissions.gpCanEditProps():
 		gpHost.gpSetState("review.err_role", [])
@@ -357,6 +352,7 @@ static func gpRejectWindow(gpHost: GPShellHost, gpTarget: String, gpOnDone: Call
 		return
 	var gpRWin: Window = Window.new()
 	gpRWin.title = I18n.gpTr("review.reject_win_title")
+	gpRWin.close_requested.connect(gpRWin.queue_free)
 	gpRWin.unresizable = false
 	gpRWin.visible = false
 	gpRWin.min_size = Vector2i(380, 120)
@@ -389,9 +385,8 @@ static func _gpRejectConfirmed(gpHost: GPShellHost, gpRWin: Window, gpEdit: Line
 		gpOnDone.call()
 
 
-# Close / reopen the SELECTED comment — reviewer only (enforced by the row's existence,
-# re-checked here for honesty). / 关闭 / 重开**选中**意见 —— 仅校审者（行的存在即执法，
-# 此处复核以诚实）。
+# Close / reopen the SELECTED comment — reviewer only (re-checked for honesty).
+# 关闭 / 重开**选中**意见 —— 仅校审者（此处复核以诚实）。
 static func gpDecisionPressed(gpHost: GPShellHost, gpWin: Window, gpAct: String) -> void:
 	if not GPPermissions.gpSessionRoles().has("reviewer"):
 		gpHost.gpSetState("review.err_role", [])
@@ -419,6 +414,34 @@ static func gpDecisionPressed(gpHost: GPShellHost, gpWin: Window, gpAct: String)
 		gpHost.gpDocManager.gpMarkDirty()
 	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review." + gpAct, gpTarget, "")
 	gpHost.gpSetState("status.review_decided", [gpAct])
+	gpWin.queue_free()
+	gpOpen(gpHost)
+
+
+# Withdraw the SELECTED comment (reviewer, OWN authorship only — 2026-11-29 ruling):
+# out of the ledger at ANY state, its marks go with it (the ink rides the mark stack —
+# undoable; the comment is not). Rebuilds the inbox.
+# 撤回**选中**意见（校审者，仅限本人 —— 2026-11-29 拍板）：任何状态出台账，标注一并移除
+#（墨水走标注栈可撤销；意见不可撤销）。收件箱重建。
+static func gpDeletePressed(gpHost: GPShellHost, gpWin: Window) -> void:
+	if not GPPermissions.gpSessionRoles().has("reviewer"):
+		gpHost.gpSetState("review.err_role", [])
+		return
+	var gpTarget: String = gpSelectedId(gpWin)
+	if gpTarget == "":
+		gpHost.gpSetState("review.err_select", [])
+		return
+	var gpOut: Dictionary = GPReviewComment.gpWithdraw(
+		GPReviewCoordinator.gpCommentsAll(), gpTarget, gpHost.gpCurrentUser)
+	if gpOut.is_empty():
+		gpHost.gpSetState("review.err_del_author", [])
+		return
+	GPReviewCoordinator.gpSetComments(gpOut.get("comments", []) as Array)
+	GPReviewCoordinator.gpDeleteMarksByIds(gpOut.get("mark_ids", []) as Array, true)
+	if gpHost.gpDocManager != null:
+		gpHost.gpDocManager.gpMarkDirty()
+	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review.delete_comment", gpTarget, "")
+	gpHost.gpSetState("status.review_deleted", [])
 	gpWin.queue_free()
 	gpOpen(gpHost)
 

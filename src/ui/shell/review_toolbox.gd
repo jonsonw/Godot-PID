@@ -292,6 +292,19 @@ func gpDeleteSelected() -> void:
 	if gpLayer.gpDeleteSelected():
 		_gpMarkDirty()
 		gpHost.gpSetState("status.marks_deleted", [])
+	else:
+		# The binding gate refused (2026-11-29 ruling: comment-bound ink leaves only via
+		# the inbox's comment delete) — or the selection was empty. Say WHICH honestly.
+		# 挂靠闸拒绝（2026-11-29 拍板：属于意见的墨水只能经收件箱删意见离开）—— 或选区
+		# 为空。如实告知是哪一种。
+		var gpBound: bool = false
+		for gpRawId in gpLayer.gpSelectionIds():
+			if GPReviewComment.gpCommentIdForMark(
+					GPReviewCoordinator.gpCommentsAll(), str(gpRawId)) != "":
+				gpBound = true
+				break
+		if gpBound:
+			gpHost.gpSetState("review.err_bound", [])
 
 
 # Raise a comment FROM the multi selection: the new comment binds every selected mark

@@ -9,8 +9,7 @@ extends RefCounted
 # 保存回写，并供校审 UI（意见收件箱、出图闸、链设置）与受闸导出读取。
 #
 # WHY STATICS / 为何静态: exactly the GPPermissions precedent (ADR-49 D1) — the review
-# state belongs to the SESSION, not to a widget; every consumer (menus, panels, dialogs)
-# reaches it without contract churn; headless tests reset it first (static hygiene).
+# state belongs to the SESSION, not a widget; consumers reach it without contract churn.
 # 与 GPPermissions 同一先例（ADR-49 D1）——校审状态属于**会话**而非控件；所有消费方
 #（菜单 / 面板 / 弹窗）零契约改动直达；headless 测试先重置（静态卫生）。
 #
@@ -345,14 +344,21 @@ static func gpDeleteMark(gpMarkId: String) -> bool:
 	return false
 
 
-# Delete ONE batch of marks by ids as ONE op (undoable; the multi-select delete).
-# Returns the number actually deleted.
-# 按 id **一个批量 op** 删除一批标注（可撤销；多选删除）。返回实际删除数。
-static func gpDeleteMarksByIds(gpIds: Array) -> int:
+# Delete ONE batch of marks by ids as ONE op (undoable). BOUND marks refuse (2026-11-29:
+# comment-bound ink leaves ONLY via the inbox's comment delete); gpForce bypasses ONLY
+# that check. Returns the number actually deleted.
+# 按 id 一个批量 op 删除（可撤销）。已挂靠标注被拒（2026-11-29：属于意见的墨水只能经收件箱
+# 删意见离开）；gpForce 只旁路挂靠闸。返回实际删除数。
+static func gpDeleteMarksByIds(gpIds: Array, gpForce: bool = false) -> int:
 	if not gpCanMutateMarks():
 		return 0
 	if gpIds.is_empty():
 		return 0
+	var gpBind: Dictionary = gpBindingMap()
+	if not gpForce:
+		for gpRawId in gpIds:
+			if gpBind.has(str(gpRawId)):
+				return 0
 	var gpWanted: Dictionary = {}
 	for gpRawId in gpIds:
 		gpWanted[str(gpRawId)] = true

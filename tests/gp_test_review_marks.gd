@@ -617,3 +617,50 @@ func gpTestCommentTextSync() -> void:
 		"the frozen comment's text must not move")
 	GPPermissions.gpClearSession()
 	GPReviewCoordinator.gpReset()
+
+
+# The DELETE gates (2026-11-29 user ruling): comment-bound ink never leaves via the
+# canvas delete (0 deleted, ink intact); the inbox's own-comment withdrawal removes the
+# comment AND its marks at any state.
+# **删除闸**（2026-11-29 用户拍板）：属于意见的墨水绝不从画布删除（删 0 条、墨水无损）；
+# 收件箱撤回本人意见在**任何状态**下移除意见**连同**标注。
+func gpTestDeleteGates() -> void:
+	GPReviewCoordinator.gpReset()
+	GPReviewCoordinator.gpSyncFromPayload({}, [])
+	GPPermissions.gpSetProjectMatrix({})
+	GPPermissions.gpSetSession("reviewer-a", ["reviewer"] as Array[String])
+	var gpBound: Dictionary = GPReviewCoordinator.gpAddMarkup(
+		GPReviewMark.gpNormalize({"sheet_id": "s1", "pts": [[0.0, 0.0], [1.0, 1.0]]}))
+	var gpFree: Dictionary = GPReviewCoordinator.gpAddMarkup(
+		GPReviewMark.gpNormalize({"sheet_id": "s1", "pts": [[2.0, 0.0], [3.0, 1.0]]}))
+	GPReviewCoordinator.gpSetComments(GPReviewComment.gpEnsureNumbers([
+		GPReviewComment.gpNew("c1", "s1", "reviewer-a", "fix", "t0", "", [],
+			[str(gpBound.get("id", ""))]),
+	]))
+	# The canvas delete gate: a bound mark refuses, an unbound one goes through.
+	# 画布删除闸：已挂靠拒绝，未挂靠放行。
+	gpEq(GPReviewCoordinator.gpDeleteMarksByIds([str(gpBound.get("id", ""))]), 0,
+		"a bound mark must NOT be deletable from the canvas")
+	gpCheck(not GPReviewCoordinator.gpCommentsMarkups().is_empty(),
+		"the refused deletion must leave every mark intact")
+	gpEq(GPReviewCoordinator.gpDeleteMarksByIds([str(gpFree.get("id", ""))]), 1,
+		"an unbound mark must delete normally")
+	# The inbox withdrawal: wrong author refuses; the owner takes the comment AND the ink
+	# (the force path — the ONLY lawful way to delete bound ink).
+	# 收件箱撤回：非本人拒绝；本人移除意见**连同**墨水（force 旁路 —— 删已挂靠墨水的唯一
+	# 合法路径）。
+	var gpOut: Dictionary = GPReviewComment.gpWithdraw(
+		GPReviewCoordinator.gpCommentsAll(), "c1", "someone-else")
+	gpCheck(gpOut.is_empty(), "another user's comment must not be withdrawable")
+	gpOut = GPReviewComment.gpWithdraw(
+		GPReviewCoordinator.gpCommentsAll(), "c1", "reviewer-a")
+	gpCheck(not gpOut.is_empty(), "the author must withdraw their own comment")
+	GPReviewCoordinator.gpSetComments(gpOut.get("comments", []) as Array)
+	gpEq(GPReviewCoordinator.gpDeleteMarksByIds(gpOut.get("mark_ids", []) as Array, true), 1,
+		"the bound marks must go WITH the comment (the force path)")
+	gpEq(GPReviewCoordinator.gpCommentById("c1"), {},
+		"the withdrawn comment must leave the ledger")
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 0,
+		"the sheet must end with no ink")
+	GPPermissions.gpClearSession()
+	GPReviewCoordinator.gpReset()
