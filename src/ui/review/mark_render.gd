@@ -23,8 +23,17 @@ extends RefCounted
 #   已挂靠 + rejected               -> **灰墨**恒显（2026-11-29 拍板：设计者要看拒绝原因）；
 #   未挂靠                          -> 图纸闭环且图层关闭时隐藏。
 #
-# Balloons are SCREEN-CONSTANT (r=11 px) — a UI affordance like the selection rim, not ink.
-# 气泡**屏幕恒定**（r=11 px）—— 与选中描边同类的可及性 UI，不是墨水。
+# Balloons are WORLD-CONSTANT (2026-11-29 user feedback: the tag rides ON the ink, so it
+# must scale with the view exactly like the strokes do — screen-constant left it shrunken
+# next to the ink at high zoom). The radius mirrors the PRINTED disc (18 world units), so
+# screen and paper show the same proportion. Font size picks from the LIVE zoom — the
+# same sizing scheme the symbol tags / mark text use.
+# 气泡**世界恒定**（2026-11-29 用户反馈：号牌长在墨水上，必须与笔迹一样随视图缩放 ——
+# 屏幕恒定在高倍缩放下相对墨水显得过小）。半径镜像**打印**圆盘（18 世界单位），屏幕与
+# 纸面比例一致。字号由实时缩放选定 —— 与位号文字 / 标注文字同一字号方案。
+const GP_BALLOON_R: float = 18.0
+const GP_BALLOON_FONT: float = 16.0
+const GP_BALLOON_DROP: float = 6.0
 #
 # Coding rule: every variable declares its type explicitly; every function is static.
 # 编码规范：所有变量显式声明类型；函数全部静态。
@@ -32,10 +41,6 @@ extends RefCounted
 # The gray ink of a REJECTED comment's marks (2026-11-29 ruling).
 # rejected 意见标注的**灰墨**（2026-11-29 拍板）。
 const GP_GRAY_INK: Color = Color(0.55, 0.55, 0.55, 0.85)
-
-# Balloon look (screen px). / 气泡外观（屏幕像素）。
-const GP_BALLOON_R: float = 11.0
-const GP_BALLOON_FONT: int = 11
 
 
 # Draw ONE mark under the binding law; returns the normalized mark ({} when refused or
@@ -79,7 +84,8 @@ static func gpDrawMark(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpM: Dictionary,
 
 
 # The balloon tag at the mark's bbox center: a white disc with a colored rim and the
-# R-number. Screen-constant. / 笔迹包围盒中心的气泡号牌：白底彩边圆盘 + R 号。屏幕恒定。
+# R-number. WORLD-constant (scales with the view; see header).
+# 笔迹包围盒中心的气泡号牌：白底彩边圆盘 + R 号。**世界恒定**（随视图缩放；见文件头）。
 static func gpDrawBalloon(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpNorm: Dictionary,
 		gpNo: int, gpRim: Color) -> void:
 	var gpC: Array = GPReviewMark.gpStrokeCenter(gpNorm)
@@ -88,11 +94,14 @@ static func gpDrawBalloon(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpNorm: Dictio
 	var gpP: Array = gpC[0] as Array
 	var gpCenter: Vector2 = gpCanvas.gpScreenFromWorld(
 		Vector2(float(gpP[0]), float(gpP[1])))
-	gpCi.draw_circle(gpCenter, GP_BALLOON_R, Color.WHITE)
-	gpCi.draw_circle(gpCenter, GP_BALLOON_R, gpRim, false, 1.5, true)
+	var gpZoom: float = GPMarkEdit.gpZoomOf(gpCanvas)
+	var gpR: float = GP_BALLOON_R * gpZoom
+	gpCi.draw_circle(gpCenter, gpR, Color.WHITE)
+	gpCi.draw_circle(gpCenter, gpR, gpRim, false, 1.5 * gpZoom, true)
 	var gpLabel: String = GPReviewComment.gpNoLabel(gpNo)
 	var gpFont: Font = ThemeDB.fallback_font
+	var gpSize: int = int(GP_BALLOON_FONT * gpZoom)
 	var gpW: float = gpFont.get_string_size(gpLabel, HORIZONTAL_ALIGNMENT_LEFT,
-		-1, GP_BALLOON_FONT).x
-	gpCi.draw_string(gpFont, gpCenter + Vector2(-gpW * 0.5, 4.0), gpLabel,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, GP_BALLOON_FONT, gpRim)
+		-1, gpSize).x
+	gpCi.draw_string(gpFont, gpCenter + Vector2(-gpW * 0.5, GP_BALLOON_DROP * gpZoom),
+		gpLabel, HORIZONTAL_ALIGNMENT_LEFT, -1, gpSize, gpRim)
