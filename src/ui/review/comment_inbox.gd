@@ -49,7 +49,7 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 	for gpC in gpCommentsOf(gpHost):
 		gpList.add_item(gpRowText(gpC as Dictionary))
 		gpList.set_item_metadata(gpList.item_count - 1, str((gpC as Dictionary).get("id", "")))
-	# The raise row (reviewer only). / 提出意见行（仅校审者）。
+	# The raise row (reviewer only). / 提出行（仅校审者）。
 	var gpRoles: Array[String] = GPPermissions.gpSessionRoles()
 	if gpRoles.has("reviewer"):
 		var gpRaiseRow: HBoxContainer = HBoxContainer.new()
@@ -62,8 +62,8 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 		gpRaiseBtn.text = I18n.gpTr("review.raise_btn")
 		gpRaiseBtn.pressed.connect(gpRaisePressed.bind(gpHost, gpRaise, gpWin))
 		gpRaiseRow.add_child(gpRaiseBtn)
-	# The reply row (the sheet owner / any designer on an unowned sheet).
-	# 回复行（图纸归属者 / 无主图上任一设计者）。
+	# The reply row (sheet owner / any designer on an unowned sheet).
+	# 回复行（归属者 / 无主图上任一设计者）。
 	if gpRoles.has("designer") and gpSheet != null \
 			and (gpSheet.gpOwner == "" or gpSheet.gpOwner == gpHost.gpCurrentUser):
 		var gpReplyRow: HBoxContainer = HBoxContainer.new()
@@ -76,8 +76,8 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 		gpReplyBtn.text = I18n.gpTr("review.reply_btn")
 		gpReplyBtn.pressed.connect(gpReplyPressed.bind(gpHost, gpReply, gpWin))
 		gpReplyRow.add_child(gpReplyBtn)
-	# The reviewer decision row: accept (close) / reject (reopen) on the SELECTED comment.
-	# 校审者裁决行：对**选中**意见接受（关闭）/ 驳回（重开）。
+	# The reviewer decision row: close / reopen on the SELECTED comment.
+	# 校审者裁决行：对**选中**意见关闭 / 重开。
 	if gpRoles.has("reviewer"):
 		var gpDecisionRow: HBoxContainer = HBoxContainer.new()
 		gpV.add_child(gpDecisionRow)
@@ -89,16 +89,14 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 		gpReopenBtn.text = I18n.gpTr("review.reopen_btn")
 		gpReopenBtn.pressed.connect(gpDecisionPressed.bind(gpHost, gpWin, "reopen"))
 		gpDecisionRow.add_child(gpReopenBtn)
-		# Withdraw ONE's OWN comment (2026-11-29): any state, ink goes with it.
-		# 撤回**本人**意见（2026-11-29）：任何状态，墨水一并移除。
+		# Withdraw ONE's OWN comment (2026-11-29): open/replied only, ink follows.
+		# 撤回**本人**意见（2026-11-29）：仅 open/replied，墨水一并移除。
 		var gpDelBtn: Button = Button.new()
 		gpDelBtn.text = I18n.gpTr("review.del_btn")
 		gpDelBtn.pressed.connect(gpDeletePressed.bind(gpHost, gpWin))
 		gpDecisionRow.add_child(gpDelBtn)
-	# The designer decision row (2026-11-26 v2 ruling): accept / reject (reason required) /
-	# report-done on the SELECTED comment. Gated by the sheet-edit capability.
-	# 设计者决定行（2026-11-26 v2 拍板）：对**选中**意见接受 / 拒绝（必须原因）/ 通知完成。
-	# 由图纸编辑能力执法。
+	# The designer decision row (2026-11-26 v2): accept / reject (reason) / report-done.
+	# 设计者决定行（2026-11-26 v2 拍板）：接受 / 拒绝（必须原因）/ 通知完成。
 	if GPPermissions.gpCanEditProps():
 		var gpDesRow: HBoxContainer = HBoxContainer.new()
 		gpV.add_child(gpDesRow)
@@ -122,7 +120,7 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 	gpWin.popup_centered()
 
 
-# Raise: a new open comment by the session reviewer. / 提出：会话校审者的一条新 open 意见。
+# Raise: a new open comment by the session reviewer. / 提出：会话校审者的新 open 意见。
 static func gpRaisePressed(gpHost: GPShellHost, gpEdit: LineEdit, gpWin: Window) -> void:
 	var gpSheet: GPSheet = gpActiveOf(gpHost)
 	var gpText: String = gpEdit.text.strip_edges()
@@ -147,11 +145,9 @@ static func gpRaisePressed(gpHost: GPShellHost, gpEdit: LineEdit, gpWin: Window)
 
 
 # Raise FROM A MARK SELECTION (2026-11-29 ruling): an ADR-48 window collects the text,
-# then the comment binds the selection (1 : N; one-mark-one-comment by construction here,
-# by gpBindMarksToComment later). Anchor = the bound marks' bbox center. Reviewer-gated.
-# 从**标注选区**提出意见（2026-11-29 拍板）：ADR-48 小窗收文字，随后意见绑定选区（1 : N；
-# 此处按构造、后续由 gpBindMarksToComment 保证一笔标注至多属一条意见）。锚点＝挂靠标注
-# 包围盒中心。批注能力硬闸。
+# then the comment binds the selection (1 : N by construction here). Anchor = bbox center.
+# 从**标注选区**提出意见（2026-11-29 拍板）：ADR-48 小窗收文字，随后意见绑定选区
+#（1 : N，按构造保证）。锚点＝挂靠标注包围盒中心。批注能力硬闸。
 static func gpRaiseWindow(gpHost: GPShellHost, gpMarkIds: Array, gpPreText: String) -> void:
 	if gpHost == null:
 		return
@@ -238,7 +234,7 @@ static func _gpMarksAnchor(gpMarks: Array, gpMarkIds: Array, gpSheetId: String) 
 
 
 # Reply: append to the SELECTED comment; the model refuses illegal states as {}.
-# 回复：追加到**选中**的意见；模型以 {} 拒绝非法状态。
+# 回复：追加到**选中**意见；模型以 {} 拒绝非法状态。
 static func gpReplyPressed(gpHost: GPShellHost, gpEdit: LineEdit, gpWin: Window) -> void:
 	var gpText: String = gpEdit.text.strip_edges()
 	if gpText == "":
@@ -386,7 +382,7 @@ static func _gpRejectConfirmed(gpHost: GPShellHost, gpRWin: Window, gpEdit: Line
 
 
 # Close / reopen the SELECTED comment — reviewer only (re-checked for honesty).
-# 关闭 / 重开**选中**意见 —— 仅校审者（此处复核以诚实）。
+# 关闭 / 重开**选中**意见 —— 仅校审者（此处复核）。
 static func gpDecisionPressed(gpHost: GPShellHost, gpWin: Window, gpAct: String) -> void:
 	if not GPPermissions.gpSessionRoles().has("reviewer"):
 		gpHost.gpSetState("review.err_role", [])
@@ -418,11 +414,11 @@ static func gpDecisionPressed(gpHost: GPShellHost, gpWin: Window, gpAct: String)
 	gpOpen(gpHost)
 
 
-# Withdraw the SELECTED comment (reviewer, OWN authorship only — 2026-11-29 ruling):
-# out of the ledger at ANY state, its marks go with it (the ink rides the mark stack —
-# undoable; the comment is not). Rebuilds the inbox.
-# 撤回**选中**意见（校审者，仅限本人 —— 2026-11-29 拍板）：任何状态出台账，标注一并移除
-#（墨水走标注栈可撤销；意见不可撤销）。收件箱重建。
+# Withdraw the SELECTED comment (reviewer, OWN authorship; open / replied ONLY — the
+# amended 2026-11-29 ruling freezes it once accepted); its marks go with it (the ink
+# rides the mark stack — undoable). Rebuilds the inbox.
+# 撤回**选中**意见（校审者本人；仅 open / replied —— 修订拍板：accepted 即冻结）；标注
+# 一并移除（墨水走标注栈可撤销）。收件箱重建。
 static func gpDeletePressed(gpHost: GPShellHost, gpWin: Window) -> void:
 	if not GPPermissions.gpSessionRoles().has("reviewer"):
 		gpHost.gpSetState("review.err_role", [])
@@ -436,8 +432,11 @@ static func gpDeletePressed(gpHost: GPShellHost, gpWin: Window) -> void:
 	if gpOut.is_empty():
 		gpHost.gpSetState("review.err_del_author", [])
 		return
-	GPReviewCoordinator.gpSetComments(gpOut.get("comments", []) as Array)
+	# Marks FIRST, then the set: the panel's live refresh (fired by gpSetComments) must
+	# see the post-withdrawal state.
+	# 先删墨水再设意见：面板的实时刷新（由 gpSetComments 触发）必须看到撤回后的终态。
 	GPReviewCoordinator.gpDeleteMarksByIds(gpOut.get("mark_ids", []) as Array, true)
+	GPReviewCoordinator.gpSetComments(gpOut.get("comments", []) as Array)
 	if gpHost.gpDocManager != null:
 		gpHost.gpDocManager.gpMarkDirty()
 	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review.delete_comment", gpTarget, "")

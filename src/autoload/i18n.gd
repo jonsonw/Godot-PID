@@ -1046,7 +1046,7 @@ const GP_STRINGS: Dictionary = {
 	"review.notify_comment_updated": { "zh": "意见 %s 的标注文字已修改，请重新查看。", "en": "Comment %s's text was revised — please take another look." },
 	"review.del_btn":         { "zh": "删除意见", "en": "Delete comment" },
 	"review.err_bound":       { "zh": "该标注已挂靠校审意见 —— 请在收件箱删除对应意见（标注将一并移除）。", "en": "This mark belongs to a comment — delete the comment in the inbox (its ink goes with it)." },
-	"review.err_del_author":  { "zh": "只能删除本人提出的意见。", "en": "You may only delete your own comments." },
+	"review.err_del_author":  { "zh": "只能撤回本人提出、且设计者尚未接受的意见。", "en": "You may only withdraw your own comment before the designer accepts it." },
 	"status.review_deleted":  { "zh": "校审意见已删除（挂靠标注一并移除，标注可撤销）", "en": "Comment deleted (bound marks removed, ink undoable)" },
 	"review.gate_title":      { "zh": "出图预检", "en": "Issue Gate" },
 	"review.gate_scope_project": { "zh": "项目级出版预检（全部图纸）", "en": "Project-level publication gate (all sheets)" },

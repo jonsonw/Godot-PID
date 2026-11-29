@@ -8,6 +8,14 @@ extends "res://tests/gp_test.gd"
 #（不带 "kind" 的旧档 → freehand）、按笔型的几何拒绝（诚实空字典）、按图纸过滤 / 清除、
 # io 往返（读侧 + 字节稳定挂载）、会话协调器管线，以及批注能力映射。
 
+# The live-listener fire counter (R7: a member method, not a lambda).
+# 实时监听的触发计数（R7：成员方法而非 lambda）。
+var _gpFireCount: int = 0
+
+
+func _gpFire() -> void:
+	_gpFireCount += 1
+
 
 # Legacy shape compatibility: a pre-patch markup (no kind) normalizes to freehand, unchanged.
 # 旧形态兼容：补丁前的笔迹（无 kind）归一化为 freehand，逐字段不变。
@@ -619,11 +627,11 @@ func gpTestCommentTextSync() -> void:
 	GPReviewCoordinator.gpReset()
 
 
-# The DELETE gates (2026-11-29 user ruling): comment-bound ink never leaves via the
-# canvas delete (0 deleted, ink intact); the inbox's own-comment withdrawal removes the
-# comment AND its marks at any state.
-# **删除闸**（2026-11-29 用户拍板）：属于意见的墨水绝不从画布删除（删 0 条、墨水无损）；
-# 收件箱撤回本人意见在**任何状态**下移除意见**连同**标注。
+# The DELETE gates (2026-11-29 user ruling, AMENDED same day): comment-bound ink never
+# leaves via the canvas delete (0 deleted, ink intact); the inbox's own-comment withdrawal
+# removes the comment AND its marks — open / replied ONLY, FROZEN once accepted.
+# **删除闸**（2026-11-29 用户拍板，同日修订）：属于意见的墨水绝不从画布删除（删 0 条、墨水
+# 无损）；收件箱撤回本人意见移除意见**连同**标注 —— 仅 open / replied，accepted 即**冻结**。
 func gpTestDeleteGates() -> void:
 	GPReviewCoordinator.gpReset()
 	GPReviewCoordinator.gpSyncFromPayload({}, [])
@@ -662,5 +670,40 @@ func gpTestDeleteGates() -> void:
 		"the withdrawn comment must leave the ledger")
 	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 0,
 		"the sheet must end with no ink")
+	GPPermissions.gpClearSession()
+	GPReviewCoordinator.gpReset()
+
+
+# The 2026-11-29 AMENDED freeze + the panel's LIVE refresh subscription.
+# 2026-11-29 **修订**冻结 + 面板的**实时**刷新订阅。
+func gpTestFreezeAndListen() -> void:
+	GPReviewCoordinator.gpReset()
+	GPReviewCoordinator.gpSyncFromPayload({}, [])
+	GPPermissions.gpSetProjectMatrix({})
+	GPPermissions.gpSetSession("reviewer-a", ["reviewer"] as Array[String])
+	GPReviewCoordinator.gpSetComments([GPReviewComment.gpNew("c1", "s1", "reviewer-a",
+		"fix", "t0")])
+	# open withdraws fine. / open 可撤回。
+	gpCheck(not GPReviewComment.gpWithdraw(
+		GPReviewCoordinator.gpCommentsAll(), "c1", "reviewer-a").is_empty(),
+		"an open comment must stay withdrawable")
+	# accepted FREEZES the withdrawal — a designer's decision may not be erased.
+	# accepted **冻结**撤回 —— 设计者已做的决定不得被抹掉。
+	var gpAcc: Dictionary = GPReviewComment.gpAccept(
+		GPReviewCoordinator.gpCommentById("c1"), "designer-a", "t1")
+	GPReviewCoordinator.gpSetComments([gpAcc])
+	gpCheck(GPReviewComment.gpWithdraw(
+		GPReviewCoordinator.gpCommentsAll(), "c1", "reviewer-a").is_empty(),
+		"an ACCEPTED comment must be FROZEN against withdrawal")
+	# The LIVE subscription: a set fires the listener; unlisten silences it. A member
+	# method Callable — R7 (no lambda into a foreign static).
+	# **实时**订阅：设置即触发监听；退订即静默。成员方法 Callable —— R7（禁 lambda 存外来静态）。
+	_gpFireCount = 0
+	GPReviewCoordinator.gpListen(_gpFire)
+	GPReviewCoordinator.gpSetComments([gpAcc])
+	gpEq(_gpFireCount, 1, "a comment set must fire the live listener")
+	GPReviewCoordinator.gpUnlisten(_gpFire)
+	GPReviewCoordinator.gpSetComments([gpAcc])
+	gpEq(_gpFireCount, 1, "an unsubscribed listener must stay silent")
 	GPPermissions.gpClearSession()
 	GPReviewCoordinator.gpReset()

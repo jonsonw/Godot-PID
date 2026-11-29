@@ -14,10 +14,11 @@ extends VBoxContainer
 # 聚焦到该世界坐标（gpFocusWorld）。每行都带「谁校审的」（作者 / 状态 / 日期）。
 #
 # Wiring / 接线: assembled lazily by GPReviewToolbox.gpApply (the single session funnel);
-# refresh rides gpActiveChanged + each gpApply. Comment mutations do NOT push-refresh this
-# list (v1 boundary: switch sheet / re-enter to refresh).
-# 接线：由 GPReviewToolbox.gpApply 惰性装配（会话唯一咽喉）；刷新挂在 gpActiveChanged 与
-# 每次 gpApply。意见变更**不**推送刷新本列表（v1 边界：切换图纸 / 重新进入会话后刷新）。
+# refresh rides gpActiveChanged + each gpApply + a LIVE subscription to comment changes
+# (2026-11-29 ruling: the inbox's actions update this list in place, no sheet switch).
+# 接线：由 GPReviewToolbox.gpApply 惰性装配（会话唯一咽喉）；刷新挂 gpActiveChanged、
+# 每次 gpApply，并**实时订阅**意见变更（2026-11-29 拍板：收件箱动作就地更新本列表，
+# 无需切图纸）。
 #
 # Coding rule: every variable declares its type explicitly.
 # 编码规范：所有变量均显式声明类型。
@@ -33,6 +34,10 @@ var _gpMarkList: ItemList = null
 var _gpAccBtn: Button = null
 var _gpRejBtn: Button = null
 var _gpDoneBtn: Button = null
+# The reviewer decision row buttons. / 校审者决定行按钮。
+var _gpCloseBtn: Button = null
+var _gpReopenBtn: Button = null
+var _gpDelBtn: Button = null
 
 # sheet_id -> display name, rebuilt on each refresh. / sheet_id → 显示名，每次刷新重建。
 var _gpSheetNames: Dictionary = {}
@@ -66,6 +71,25 @@ func _ready() -> void:
 		_gpDoneBtn.text = I18n.gpTr("review.done_btn")
 		_gpDoneBtn.pressed.connect(gpDesignerPressed.bind("done"))
 		gpDesRow.add_child(_gpDoneBtn)
+	# The REVIEWER decision row (2026-11-29 ruling: close the loop / reopen / withdraw
+	# directly here — no inbox detour). Same shared core laws as the inbox.
+	# **校审者**决定行（2026-11-29 拍板：关闭闭环 / 重开 / 撤回就在此处 —— 不必绕收件箱）。
+	# 与收件箱共用同一套 core 法则。
+	if GPPermissions.gpSessionRoles().has("reviewer"):
+		var gpRevRow: HBoxContainer = HBoxContainer.new()
+		add_child(gpRevRow)
+		_gpCloseBtn = Button.new()
+		_gpCloseBtn.text = I18n.gpTr("review.close_btn")
+		_gpCloseBtn.pressed.connect(gpReviewerPressed.bind("close"))
+		gpRevRow.add_child(_gpCloseBtn)
+		_gpReopenBtn = Button.new()
+		_gpReopenBtn.text = I18n.gpTr("review.reopen_btn")
+		_gpReopenBtn.pressed.connect(gpReviewerPressed.bind("reopen"))
+		gpRevRow.add_child(_gpReopenBtn)
+		_gpDelBtn = Button.new()
+		_gpDelBtn.text = I18n.gpTr("review.del_btn")
+		_gpDelBtn.pressed.connect(gpWithdrawPressed)
+		gpRevRow.add_child(_gpDelBtn)
 	# The RED-PEN MARK list (2026-11-26 user feedback: the designer could not see the
 	# reviewer's on-canvas annotations listed anywhere — a text MARK is not a COMMENT, so
 	# the list must show both). Clicking locates exactly like a comment.
@@ -86,6 +110,12 @@ func _ready() -> void:
 	if gpHost != null and gpHost.gpCenter != null:
 		if not gpHost.gpCenter.gpActiveChanged.is_connected(gpRefresh):
 			gpHost.gpCenter.gpActiveChanged.connect(gpRefresh)
+	# LIVE comment-change subscription (2026-11-29): the coordinator pushes every
+	# mutation here; the callable dies with this node, pruned at emit time.
+	# **实时**意见变更订阅（2026-11-29）：协调器推送一切变更；Callable 随本节点消亡，
+	# 发射时失效即剔除。
+	GPReviewCoordinator.gpListen(gpRefresh)
+	tree_exited.connect(_gpOnExited)
 
 
 # Rebuild the list: one row per comment across ALL sheets, order = sheets then raise order.
@@ -190,6 +220,64 @@ func gpDesignerPressed(gpAct: String) -> void:
 # 拒绝**必须原因**：共用 ADR-48 原因小窗；成功后本面板就地刷新。
 func gpRejectPressed() -> void:
 	GPCommentInbox.gpRejectWindow(gpHost, _gpSelectedCommentId(), gpRefresh)
+
+
+# The REVIEWER decision buttons (2026-11-29 ruling: close / reopen right here — the same
+# core laws as the inbox; the live subscription refreshes the list).
+# **校审者**决定按钮（2026-11-29 拍板：关闭 / 重开就在此处 —— 与收件箱同一套 core 法则；
+# 实时订阅自动刷新列表）。
+func gpReviewerPressed(gpAct: String) -> void:
+	var gpId: String = _gpSelectedCommentId()
+	if gpId == "":
+		if gpHost != null:
+			gpHost.gpSetState("review.err_select", [])
+		return
+	var gpComments: Array = (GPReviewCoordinator.gpCommentsAll() as Array).duplicate(true)
+	for gpI in range(gpComments.size()):
+		var gpC: Dictionary = gpComments[gpI] as Dictionary
+		if str(gpC.get("id", "")) != gpId:
+			continue
+		var gpNow: String = Time.get_datetime_string_from_system()
+		var gpOut: Dictionary = (GPReviewComment.gpClose(gpC, gpNow) if gpAct == "close"
+			else GPReviewComment.gpReopen(gpC, gpNow))
+		if gpOut.is_empty():
+			if gpHost != null:
+				gpHost.gpSetState("review.err_state", [])
+			return
+		gpComments[gpI] = gpOut
+		GPReviewCoordinator.gpSetComments(gpComments)
+		if gpHost != null and gpHost.gpDocManager != null:
+			gpHost.gpDocManager.gpMarkDirty()
+		GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review." + gpAct, gpId, "")
+		if gpHost != null:
+			gpHost.gpSetState("status.review_decided", [gpAct])
+		return
+	if gpHost != null:
+		gpHost.gpSetState("review.err_select", [])
+
+
+# Withdraw the SELECTED OWN comment (2026-11-29: open / replied ONLY — past that the
+# comment is frozen); the bound ink goes with it via the forced mark delete.
+# 撤回**选中**的本人意见（2026-11-29：仅 open / replied —— 之后意见冻结）；挂靠墨水经
+# 强制标注删除一并移除。
+func gpWithdrawPressed() -> void:
+	var gpId: String = _gpSelectedCommentId()
+	var gpOut: Dictionary = GPReviewComment.gpWithdraw(
+		GPReviewCoordinator.gpCommentsAll(), gpId, gpHost.gpCurrentUser)
+	if gpOut.is_empty():
+		gpHost.gpSetState("review.err_del_author", [])
+		return
+	GPReviewCoordinator.gpSetComments(gpOut.get("comments", []) as Array)
+	GPReviewCoordinator.gpDeleteMarksByIds(gpOut.get("mark_ids", []) as Array, true)
+	if gpHost.gpDocManager != null:
+		gpHost.gpDocManager.gpMarkDirty()
+	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review.delete_comment", gpId, "")
+	gpHost.gpSetState("status.review_deleted", [])
+
+
+# The unsubscribe hook (R7: a named method, not a lambda). / 退订钩子（R7：命名方法而非 lambda）。
+func _gpOnExited() -> void:
+	GPReviewCoordinator.gpUnlisten(gpRefresh)
 
 
 func _gpSelectedCommentId() -> String:

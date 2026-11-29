@@ -8,18 +8,13 @@ extends RefCounted
 # 会话校审**状态**持有者（W15 B4 / ADR-49 D3/D4）：载入时从存档同步归一化校审载荷，每次
 # 保存回写，并供校审 UI（意见收件箱、出图闸、链设置）与受闸导出读取。
 #
-# WHY STATICS / 为何静态: exactly the GPPermissions precedent (ADR-49 D1) — the review
-# state belongs to the SESSION, not a widget; consumers reach it without contract churn.
-# 与 GPPermissions 同一先例（ADR-49 D1）——校审状态属于**会话**而非控件；所有消费方
-#（菜单 / 面板 / 弹窗）零契约改动直达；headless 测试先重置（静态卫生）。
+# WHY STATICS / 为何静态: the GPPermissions precedent (ADR-49 D1) — review state belongs
+# to the SESSION, not a widget; consumers reach it without contract churn.
+# 与 GPPermissions 同一先例（ADR-49 D1）——校审状态属于**会话**而非控件；消费方零契约直达。
 #
-# Layer note / 分层注记: this lives in ui/ because its one dynamic input (the roster
-# presence) and its one consumer (the shell) are ui-side; the MODEL and the GATE are pure
-# core (GPReviewComment / GPReviewChain), the PERSISTENCE is io (GPReviewIo). This file
-# holds no logic beyond state plumbing.
-# 本文件住 ui/ 是因为其唯一的动态输入（名单存在性）与唯一消费方（外壳）在 ui 侧；模型与
-# 闸是纯 core（GPReviewComment / GPReviewChain），持久化归 io（GPReviewIo）。
-# 本文件除状态管线外不含任何逻辑。
+# Layer note / 分层注记: ui/ because its dynamic input (roster) and consumer (shell) are
+# ui-side; model+gate are core, persistence is io. No logic beyond state plumbing.
+# 本文件住 ui/（动态输入与消费方在 ui 侧）；模型+闸归 core、持久化归 io；除状态管线外无逻辑。
 #
 # Coding rule: every variable declares its type explicitly; every function is static.
 # 编码规范：所有变量显式声明类型；函数全部静态。
@@ -29,10 +24,9 @@ extends RefCounted
 static var gpReview: Dictionary = {}
 
 # The dedicated REVIEW MARK undo / redo stacks (op records; GPReviewMarkStack applies
-# them). Separate from the main GPCommandStack on purpose — marks must not trip the
-# ownership gate or the audit.
-# 红笔标注**专属**撤销 / 重做栈（op 记录；由 GPReviewMarkStack 应用）。刻意与主
-# GPCommandStack 分离 —— 标注不得触碰归属闸或审计。
+# them). Separate from the main stack — marks must not trip the ownership gate / audit.
+# 红笔标注**专属**撤销 / 重做栈（op 记录；由 GPReviewMarkStack 应用）。刻意与主栈分离 ——
+# 标注不得触碰归属闸或审计。
 static var gpUndoStack: Array = []
 static var gpRedoStack: Array = []
 
@@ -40,18 +34,15 @@ static var gpRedoStack: Array = []
 # 载入的存档是否带成员名单（D4 判定序 1 的输入）。
 static var gpHasRoster: bool = false
 
-# The REVIEW LAYER visibility toggle (2026-11-26 ruling: marks + closed comments form a
-# layer of their own — AUTO by default, i.e. a loop-closed sheet's ink is hidden; ON =
-# force-visible for a temporary look). Session UI pref, reset with the project.
-# **校审图层**显示开关（2026-11-26 拍板：红笔 + 已闭意见自成一层 —— 默认**自动**，即
-# 闭环图纸的墨水默认隐藏；开 = 强制全显以便临时查看）。会话 UI 偏好，随工程重置。
+# The REVIEW LAYER visibility toggle (2026-11-26 ruling: AUTO = a loop-closed sheet's ink
+# hides; ON = force-visible). Session UI pref. / **校审图层**开关（2026-11-26 拍板：
+# 自动＝闭环图纸墨水隐藏；开＝强制全显）。会话 UI 偏好。
 static var gpReviewLayerOn: bool = false
 
-# The comment-locate HIGHLIGHT (2026-11-29 ruling: clicking a comment in the panel flashes
-# its bound marks on the canvas). Session state: the comment id + the tick it was set at;
-# the mark layer renders the flash while it is fresh. Not persisted.
-# 意见定位**高亮**（2026-11-29 拍板：面板点击意见时画布上闪烁其挂靠标注）。会话状态：
-# 意见 id + 设置时刻；保鲜期内由标注层渲染闪烁。不落档。
+# The comment-locate HIGHLIGHT (2026-11-29 ruling: the panel's click flashes the bound
+# marks). Session state: id + tick; fresh only. Not persisted.
+# 意见定位**高亮**（2026-11-29 拍板：面板点击闪烁挂靠标注）。会话状态：id + 时刻；保鲜即显。
+# 不落档。
 static var gpHighlightCommentId: String = ""
 static var gpHighlightAtMs: int = 0
 
@@ -59,8 +50,7 @@ static var gpHighlightAtMs: int = 0
 const GP_HIGHLIGHT_MS: int = 2000
 
 
-# Reset everything (static hygiene for tests and for closing a project).
-# 全部重置（测试与关闭工程的静态卫生）。
+# Reset everything (tests / closing a project). / 全部重置（测试与关闭工程）。
 static func gpReset() -> void:
 	gpReview = {}
 	gpUndoStack = []
@@ -108,12 +98,40 @@ static func gpSetChain(gpChain: Dictionary) -> Dictionary:
 	return gpReview
 
 
+# Comment-change listeners (the design-view panel's real-time refresh; 2026-11-29 user
+# ruling: the inbox's actions must update the panel WITHOUT a sheet switch). Registered
+# via gpListen / gpUnlisten; a Callable on a freed node reports invalid and is pruned at
+# emit time. NOT cleared by gpReset (UI hooks, not session state).
+# 意见变更**监听**（设计视图面板的实时刷新；2026-11-29 用户拍板：收件箱动作须在不切图纸的
+# 情况下更新面板）。经 gpListen / gpUnlisten 注册；已释放节点的 Callable 发射时失效即剔除。
+# gpReset **不**清空（UI 钩子，非会话状态）。
+static var _gpListeners: Array[Callable] = []
+
+
+# Subscribe to comment changes (panel refresh). / 订阅意见变更（面板刷新）。
+static func gpListen(gpCb: Callable) -> void:
+	if not _gpListeners.has(gpCb):
+		_gpListeners.append(gpCb)
+
+
+# Unsubscribe. / 退订。
+static func gpUnlisten(gpCb: Callable) -> void:
+	_gpListeners.erase(gpCb)
+
+
 # Replace the comment list wholesale after a closed-loop mutation, keeping the reference
-# identity of gpReview. / 闭环变更后整体替换意见表，保持 gpReview 的引用同一性。
+# identity of gpReview, then notify the listeners. / 闭环变更后整体替换意见表，保持
+# gpReview 的引用同一性，随后通知监听者。
 static func gpSetComments(gpComments: Array) -> Dictionary:
 	if gpReview.is_empty():
 		gpReview = GPReviewIo.gpEmptyReview()
 	gpReview["comments"] = gpComments
+	for gpI in range(_gpListeners.size() - 1, -1, -1):
+		var gpCb: Callable = _gpListeners[gpI]
+		if not gpCb.is_valid():
+			_gpListeners.remove_at(gpI)
+			continue
+		gpCb.call()
 	return gpReview
 
 
@@ -134,19 +152,13 @@ static func gpCommentsAll() -> Array:
 
 
 # ---- comment<->mark binding / 意见与标注的挂靠 ----
-# ONE-WAY reference (2026-11-29 ruling): a comment lists its bound mark ids; a mark never
-# points back. A mark must belong to AT MOST ONE comment — gpBindMarksToComment silently
-# skips ids already bound to a DIFFERENT comment, so the 1:N law holds even against
-# hand-edited archives. Dangling ids (their mark was deleted) are harmless: every consumer
-# just finds nothing.
-# **单向**引用（2026-11-29 拍板）：意见列出其挂靠标注 id；标注永不回指。一笔标注至多属
-# 一条意见 —— gpBindMarksToComment 静默跳过已被**其它**意见挂靠的 id，即便手改存档也守
-# 住 1:N 法则。悬空 id（标注已删）无害：所有消费方查不到即略过。
+# ONE-WAY reference (2026-11-29): a comment lists its mark ids; a mark never points back;
+# at most ONE comment per mark (dangling ids are harmless — consumers find nothing).
+# **单向**引用（2026-11-29）：意见列出挂靠标注 id；标注永不回指；一笔标注至多一条意见
+#（悬空 id 无害 —— 查不到即略过）。
 
-# mark_id -> {"no": int, "state": str} for every BOUND mark of the session. First comment
-# wins if a hand-edited archive double-binds. Rebuilt per call (comment counts are small).
-# 每一笔**已挂靠**标注的 mark_id -> {"no": int, "state": str}。手改存档重复挂靠时取首条
-# 意见。每次调用重建（意见量级很小）。
+# mark_id -> {"no": int, "state": str} for every BOUND mark. First comment wins on a
+# hand-edited double-bind. / 每笔**已挂靠**标注的 mark_id -> {"no", "state"}；重复挂靠取首条。
 static func gpBindingMap() -> Dictionary:
 	var gpOut: Dictionary = {}
 	for gpRaw in gpCommentsAll():
@@ -160,8 +172,7 @@ static func gpBindingMap() -> Dictionary:
 	return gpOut
 
 
-# The state of the comment a mark is bound to ("" = unbound). / 标注所挂靠意见的状态
-#（"" = 未挂靠）。
+# The state of the comment a mark is bound to ("" = unbound). / 标注所挂靠意见的状态（"" = 未挂靠）。
 static func gpCommentStateForMark(gpMarkId: String) -> String:
 	if gpMarkId == "":
 		return ""
@@ -172,10 +183,9 @@ static func gpCommentStateForMark(gpMarkId: String) -> String:
 
 
 # Bind mark ids to a comment (reviewer action, hard-gated like every mark mutation; the
-# comment itself is NOT mutated in state — only its binding list grows). Already-bound
-# elsewhere ids are skipped; the comment must exist. Returns true when anything bound.
-# 把标注 id 挂靠到一条意见（校审者动作，与一切标注变更同闸；意见**状态**不变 —— 只长
-# 挂靠表）。已被其它意见挂靠的 id 跳过；意见必须存在。有实际挂靠返回 true。
+# comment's STATE is not touched — only its binding list grows). Elsewhere-bound ids skip.
+# 把标注 id 挂靠到意见（校审者动作，与一切标注变更同闸；意见**状态**不变 —— 只长挂靠表）。
+# 已被其它意见挂靠的 id 跳过。
 static func gpBindMarksToComment(gpCommentId: String, gpMarkIds: Array) -> bool:
 	if not gpCanMutateMarks():
 		return false
@@ -233,10 +243,9 @@ static func gpSignoffs() -> Array:
 
 # ---- the review layer / 校审图层 ----
 
-# Whether a sheet's review loop is CLOSED: it carries comments and every one of them is
-# closed — the sheet is done, its ink hides by default (the layer toggle overrides).
-# 某张图纸的校审闭环是否**已闭**：有意见且全部 closed —— 图纸已完结，其墨水默认隐藏
-#（图层开关可临时显示）。
+# Whether a sheet's loop is CLOSED: it carries comments and all are closed — the ink
+# hides by default (the layer toggle overrides). / 图纸闭环**已闭**：有意见且全 closed ——
+# 墨水默认隐藏（图层开关可临时显示）。
 static func gpSheetLoopClosed(gpSheetId: String) -> bool:
 	var gpCount: int = 0
 	for gpRaw in gpCommentsAll():
@@ -249,25 +258,21 @@ static func gpSheetLoopClosed(gpSheetId: String) -> bool:
 	return gpCount > 0
 
 
-# Toggle the layer (menu action). Returns the new state. / 切换图层开关（菜单动作）。
-# 返回新状态。
+# Toggle the layer (menu action); returns the new state. / 切换图层开关（菜单动作）；返回新状态。
 static func gpToggleReviewLayer() -> bool:
 	gpReviewLayerOn = not gpReviewLayerOn
 	return gpReviewLayerOn
 
 
-# Export-with-marks toggle (2026-11-26 ruling: the checkable choice for print / PDF
-# export). Session pref, reset with the project.
-# 「导出含红笔标注」开关（2026-11-26 拍板：打印 / 导出 PDF 的**可勾选项**）。会话偏好，
-# 随工程重置。
+# Export-with-marks toggle (2026-11-26 ruling: the print/PDF checkable). Session pref.
+# 「导出含红笔标注」开关（2026-11-26 拍板：打印/PDF 可勾选项）。会话偏好。
 static var gpExportWithMarks: bool = false
 
 
-# The marks to hand an exporter: the session markups when the toggle is on, else empty.
-# BOUND marks ride with a "_balloon" label (the R-01 tag the PDF draws next to them) —
-# the io layer stays comment-blind: it just renders the extra key it is handed.
-# 交给导出器的标注：开关开启时会话标注，否则为空。已挂靠标注附带 "_balloon" 标签
-#（PDF 在其旁画的 R-01 号牌）—— io 层对意见**不可见**：只渲染递到手里的额外键。
+# The marks for an exporter: session markups when on, else empty; BOUND marks ride a
+# "_balloon" label — io stays comment-blind, it renders the handed key.
+# 交给导出器的标注：开时会话标注，否则空；已挂靠标注附带 "_balloon" —— io 对意见不可见，
+# 只渲染递到的键。
 static func gpExportMarks() -> Array:
 	if not gpExportWithMarks:
 		return [] as Array
@@ -304,13 +309,11 @@ static func gpPushOp(gpOp: Dictionary) -> void:
 	gpRedoStack = []
 
 
-# Append one markup stroke (red pen; never in the loop). Ids are ensured over the whole
-# list, the add op is recorded, and the STORED mark (with its id) is returned.
-# 2026-11-26 ruling: ONLY the reviewer mutates marks — every mutation hard-gates
-# gpCanAnnotate() here (the ONE enforcement point; UI disables are UX, this is the law).
-# 追加一条红笔笔迹（不进闭环）。对全表确保 id、记录 add op，返回**落库后**的标注（带 id）。
-# 2026-11-26 拍板：**仅校审者**可变更标注 —— 一切变更在此硬闸 gpCanAnnotate()（唯一执法点；
-# UI 禁用是体验，此处才是法律）。
+# Append one markup stroke (red pen; never in the loop); returns the STORED mark (id back).
+# 2026-11-26 ruling: ONLY the reviewer mutates marks — gpCanAnnotate() is THE gate; UI
+# disables are UX, this is the law.
+# 追加一条红笔笔迹（不进闭环）；返回**落库后**标注（带 id）。2026-11-26 拍板：**仅校审者**
+# 可变更标注 —— gpCanAnnotate() 即法律；UI 禁用只是体验。
 static func gpCanMutateMarks() -> bool:
 	return GPPermissions.gpCanAnnotate()
 
@@ -345,10 +348,10 @@ static func gpDeleteMark(gpMarkId: String) -> bool:
 
 
 # Delete ONE batch of marks by ids as ONE op (undoable). BOUND marks refuse (2026-11-29:
-# comment-bound ink leaves ONLY via the inbox's comment delete); gpForce bypasses ONLY
-# that check. Returns the number actually deleted.
+# comment-bound ink leaves ONLY via the inbox's comment delete); gpForce bypasses that
+# check. Returns the number actually deleted.
 # 按 id 一个批量 op 删除（可撤销）。已挂靠标注被拒（2026-11-29：属于意见的墨水只能经收件箱
-# 删意见离开）；gpForce 只旁路挂靠闸。返回实际删除数。
+# 删意见离开）；gpForce 旁路该闸。返回实际删除数。
 static func gpDeleteMarksByIds(gpIds: Array, gpForce: bool = false) -> int:
 	if not gpCanMutateMarks():
 		return 0
@@ -379,8 +382,7 @@ static func gpDeleteMarksByIds(gpIds: Array, gpForce: bool = false) -> int:
 	return gpVictims.size()
 
 
-# Clear every mark of one sheet as ONE batch op (undoable). / 把一张图纸的全部标注作为
-# **一个批量 op** 清除（可撤销）。
+# Clear every mark of one sheet as ONE batch op (undoable). / 清除一张图纸全部标注（一个批量 op，可撤销）。
 static func gpClearSheetMarks(gpSheetId: String) -> int:
 	if not gpCanMutateMarks():
 		return 0
@@ -401,8 +403,7 @@ static func gpClearSheetMarks(gpSheetId: String) -> int:
 	return gpVictims.size()
 
 
-# Move / retype one mark (before / after share the id; undoable).
-# 移动 / 改写一条标注（前后同 id；可撤销）。
+# Move / retype one mark (before/after share the id; undoable). / 移动 / 改写标注（前后同 id；可撤销）。
 static func gpUpdateMark(gpBefore: Dictionary, gpAfter: Dictionary) -> bool:
 	if not gpCanMutateMarks():
 		return false
@@ -449,8 +450,8 @@ static func gpCommentsMarkups() -> Array:
 	return gpReview.get("markups", []) as Array
 
 
-# Replace the markup list wholesale after a clear / drop, keeping the reference identity of
-# gpReview. / 清除 / 过滤后整体替换标注表，保持 gpReview 的引用同一性。
+# Replace the markup list wholesale, keeping gpReview's reference identity.
+# 整体替换标注表，保持 gpReview 引用同一性。
 static func gpSetMarkups(gpMarks: Array) -> void:
 	if gpReview.is_empty():
 		gpReview = GPReviewIo.gpEmptyReview()
@@ -483,10 +484,8 @@ static func gpUnreadCount(gpUser: String) -> int:
 	return gpN
 
 
-# Mark every notification TO gpUser as read (stamps read_at; no-op with none). Opening the
-# comment inbox IS the reading act — one honest rule, no read-receipt ceremony.
-# 把发给 gpUser 的通知全部标记已读（盖 read_at；无通知即无操作）。打开意见收件箱**就是**
-# 阅读动作 —— 一条诚实的规则，不搞回执仪式。
+# Mark every notification TO gpUser read (opening the inbox IS the reading act — no
+# read-receipt ceremony). / 把发给 gpUser 的通知标为已读（打开收件箱**就是**阅读动作）。
 static func gpMarkNotificationsRead(gpUser: String) -> void:
 	var gpNotifs: Array = (gpReview.get("notifications", []) as Array).duplicate(true)
 	var gpChanged: bool = false

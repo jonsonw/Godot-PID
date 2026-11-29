@@ -382,14 +382,16 @@ static func gpSyncText(gpComments: Array, gpCommentId: String, gpText: String) -
 	return gpComments
 
 
-# Withdraw ONE comment OWNED by gpUser (2026-11-29 user ruling: the reviewer may withdraw
-# their own comment in the inbox at ANY state) — returns {} on refusal (unknown id / not
-# the author), else {"comments": <updated copy>, "mark_ids": <bound ids to remove>}. The
-# withdrawn R-number MAY be reused later (the ledger max drops with the comment —
-# acceptable: the withdrawn comment is no longer in any ledger).
-# 撤回 gpUser **本人**的一条意见（2026-11-29 拍板：任何状态均可撤回）—— 被拒（未知 id /
-# 非本人）返回 {}；否则 {"comments": 更新副本, "mark_ids": 应删挂靠标注 id}。撤回的 R 号
-# 后续**可能**被复用（台账 max 随意见消失）—— 可接受：撤回的意见已不在任何台账中。
+# Withdraw ONE comment OWNED by gpUser — returns {} on refusal (unknown id / not the
+# author / the loop has STARTED), else {"comments": <updated copy>, "mark_ids": <bound ids
+# to remove>}. 2026-11-29 AMENDED ruling: withdrawal is legal ONLY while the comment is
+# still open / replied — once the DESIGNER has acted (accepted, done, rejected; closed is
+# terminal anyway) the comment is FROZEN: it has entered the formal record and its
+# withdrawal would erase a decision someone already made.
+# 撤回 gpUser **本人**的一条意见 —— 被拒（未知 id / 非本人 / 闭环**已启动**）返回 {}；
+# 否则 {"comments": 更新副本, "mark_ids": 应删挂靠标注 id}。2026-11-29 **修订**拍板：仅
+# open / replied 可撤回 —— 设计者一旦动作（accepted / done / rejected；closed 本就终态）
+# 意见即**冻结**：已进入正式记录，撤回等于抹掉别人已做的决定。
 static func gpWithdraw(gpComments: Array, gpCommentId: String, gpUser: String) -> Dictionary:
 	if gpCommentId == "" or gpUser == "":
 		return {}
@@ -400,6 +402,11 @@ static func gpWithdraw(gpComments: Array, gpCommentId: String, gpUser: String) -
 			continue
 		if str(gpC.get("author", "")) != gpUser:
 			return {}
+		match str(gpC.get("state", GP_STATE_OPEN)):
+			GP_STATE_OPEN, GP_STATE_REPLIED:
+				pass
+			_:
+				return {}
 		gpOut.remove_at(gpI)
 		return {"comments": gpOut, "mark_ids": gpC.get("mark_ids", []) as Array}
 	return {}
