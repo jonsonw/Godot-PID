@@ -125,6 +125,7 @@ func _gpCommit(_gpT: String = "") -> void:
 		var gpAfter: Dictionary = gpBefore.duplicate(true)
 		gpAfter["text"] = gpText
 		GPReviewCoordinator.gpUpdateMark(gpBefore, gpAfter)
+		_gpSyncBoundComment(gpEditingId, gpText, str(gpBefore.get("text", "")))
 		return
 	# Create: one text mark at the anchor. / 新建：锚点处一条文字标注。
 	var gpMark: Dictionary = {
@@ -148,3 +149,35 @@ func _gpMarkById(gpId: String) -> Dictionary:
 		if str(gpM.get("id", "")) == gpId:
 			return gpM
 	return {}
+
+
+# A converted text mark re-edited while its comment is still OPEN (2026-11-29 user
+# ruling): the comment text follows the ink (id / number unchanged — R-02 stays R-02)
+# and the sheet's designer is RE-NOTIFIED via the archive's notifications. Past open the
+# comment is frozen (gpSyncCommentText refuses) and nothing else happens — the ink itself
+# remains the reviewer's to draw.
+# 已转意见的文字标注在意见仍处 **open** 时被再编辑（2026-11-29 用户拍板）：意见文字跟随
+# 墨水（id / 编号不变 —— R-02 仍是 R-02），并经存档通知**重新通知**图纸设计人。open 之后
+# 意见冻结（gpSyncCommentText 拒绝），其余不发生 —— 墨水本身仍是校审者可画的。
+func _gpSyncBoundComment(gpMarkId: String, gpText: String, gpOldText: String) -> void:
+	var gpComments: Array = GPReviewCoordinator.gpCommentsAll()
+	var gpCid: String = GPReviewComment.gpCommentIdForMark(gpComments, gpMarkId)
+	if gpCid == "":
+		return
+	var gpSynced: Array = GPReviewComment.gpSyncText(gpComments, gpCid, gpText)
+	if gpSynced == gpComments:
+		return
+	GPReviewCoordinator.gpSetComments(gpSynced)
+	var gpSheet: GPSheet = _gpLayer.gpCanvas.gpSheet if _gpLayer.gpCanvas != null else null
+	if gpSheet != null and gpSheet.gpOwner != "":
+		GPReviewCoordinator.gpAddNotification({
+			"to": gpSheet.gpOwner,
+			"sheet_id": gpSheet.gpId,
+			"at": Time.get_datetime_string_from_system(),
+			"text": I18n.gpTr("review.notify_comment_updated")
+				% GPReviewComment.gpNoLabel(GPReviewCoordinator.gpCommentById(gpCid)
+					.get("no", 0)),
+			"read_at": "",
+		} as Dictionary)
+	GPAuditWriter.gpRecord(GPPermissions.gpSessionUser, "review.comment_resync",
+		gpCid, gpOldText + " -> " + gpText)

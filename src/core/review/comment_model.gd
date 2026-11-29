@@ -339,3 +339,44 @@ static func gpNoLabel(gpNo: int) -> String:
 	if gpNo <= 0:
 		return ""
 	return "R-%02d" % gpNo
+
+
+# The comment a mark is bound to (first comment wins on a hand-edited double-bind — the
+# same law as the coordinator's binding map). / 一笔标注所挂靠的意见（手改存档重复挂靠时
+# 取首条 —— 与协调器挂靠表同法则）。
+static func gpCommentIdForMark(gpComments: Array, gpMarkId: String) -> String:
+	if gpMarkId == "":
+		return ""
+	for gpRaw in gpComments:
+		var gpC: Dictionary = gpRaw as Dictionary
+		if (gpC.get("mark_ids", []) as Array).has(gpMarkId):
+			return str(gpC.get("id", ""))
+	return ""
+
+
+# Sync a bound comment's TEXT from its text mark (2026-11-29 user ruling: before the
+# designer acts — state still open — the reviewer may re-edit the converted text; the
+# comment keeps its id / number, only the text follows the ink). Returns the comments
+# (updated in a copy, or unchanged when refused: unknown id / empty text / any state past
+# open — replied, accepted, done, closed, rejected — the loop has started and the ledger
+# no longer chases the pen).
+# 把已挂靠意见的**文字**从其文字标注同步（2026-11-29 用户拍板：设计者尚未动作 —— 意见仍
+# 处 open —— 时，校审者可再编辑已转意见的文字；意见 id / 编号不变，仅文字跟随墨水）。
+# 返回意见表（在副本上更新；被拒时原样返回：未知 id / 空文字 / open 之后的任何状态 ——
+# replied、accepted、done、closed、rejected —— 闭环已启动，台账不再追笔）。
+static func gpSyncText(gpComments: Array, gpCommentId: String, gpText: String) -> Array:
+	if gpCommentId == "" or gpText == "":
+		return gpComments
+	var gpOut: Array = (gpComments as Array).duplicate(true)
+	for gpI in range(gpOut.size()):
+		var gpC: Dictionary = gpOut[gpI] as Dictionary
+		if str(gpC.get("id", "")) != gpCommentId:
+			continue
+		if str(gpC.get("state", GP_STATE_OPEN)) != GP_STATE_OPEN:
+			return gpComments
+		if str(gpC.get("text", "")) == gpText:
+			return gpComments
+		gpC["text"] = gpText
+		gpOut[gpI] = gpC
+		return gpOut
+	return gpComments

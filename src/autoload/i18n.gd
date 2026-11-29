@@ -1043,6 +1043,7 @@ const GP_STRINGS: Dictionary = {
 	"review.reject_reason_hint": { "zh": "拒绝原因（必填）", "en": "Rejection reason (required)" },
 	"review.notify_done":     { "zh": "您的意见已修改完成，请复核。", "en": "Your comment has been addressed — please recheck." },
 	"review.notify_rejected": { "zh": "您的意见被拒绝：%s", "en": "Your comment was rejected: %s" },
+	"review.notify_comment_updated": { "zh": "意见 %s 的标注文字已修改，请重新查看。", "en": "Comment %s's text was revised — please take another look." },
 	"review.gate_title":      { "zh": "出图预检", "en": "Issue Gate" },
 	"review.gate_scope_project": { "zh": "项目级出版预检（全部图纸）", "en": "Project-level publication gate (all sheets)" },
 	"review.gate_scope_sheet":   { "zh": "当前图纸出图预检", "en": "Active sheet issue gate" },

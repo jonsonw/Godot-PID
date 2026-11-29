@@ -569,3 +569,51 @@ func gpTestExportBalloon() -> void:
 		"the enrichment must be a copy (the archive never sees _balloon)")
 	GPPermissions.gpClearSession()
 	GPReviewCoordinator.gpReset()
+
+
+# Re-editing a CONVERTED text mark while its comment is still open (2026-11-29 user
+# ruling): the comment text follows the ink, the id / number never change; past open the
+# comment is frozen. / 已转意见的文字标注在意见仍处 open 时被再编辑（2026-11-29 用户拍板）：
+# 意见文字跟随墨水，id / 编号永不变化；open 之后意见冻结。
+func gpTestCommentTextSync() -> void:
+	GPReviewCoordinator.gpReset()
+	GPReviewCoordinator.gpSyncFromPayload({}, [])
+	GPPermissions.gpSetProjectMatrix({})
+	GPPermissions.gpSetSession("reviewer-a", ["reviewer"] as Array[String])
+	var gpM: Dictionary = GPReviewCoordinator.gpAddMarkup(
+		GPReviewMark.gpNormalize({"sheet_id": "s1", "kind": "text",
+			"pts": [[1.0, 1.0]], "text": "泵选型不对"}))
+	var gpMid: String = str(gpM.get("id", ""))
+	GPReviewCoordinator.gpSetComments(GPReviewComment.gpEnsureNumbers([
+		GPReviewComment.gpNew("c1", "s1", "li", "泵选型不对", "t0", "", [], [gpMid]),
+	]))
+	var gpCmts: Array = GPReviewCoordinator.gpCommentsAll()
+	gpEq(GPReviewComment.gpCommentIdForMark(gpCmts, gpMid), "c1",
+		"the bound mark must resolve back to its comment")
+	gpEq(GPReviewComment.gpCommentIdForMark(gpCmts, "ghost"), "",
+		"an unbound mark must resolve to no comment")
+	var gpSynced: Array = GPReviewComment.gpSyncText(gpCmts, "c1", "泵选型不对，应该选齿轮泵")
+	gpCheck(gpSynced != gpCmts, "an open comment must follow the ink")
+	GPReviewCoordinator.gpSetComments(gpSynced)
+	var gpC: Dictionary = GPReviewCoordinator.gpCommentById("c1")
+	gpEq(str(gpC.get("text", "")), "泵选型不对，应该选齿轮泵",
+		"the comment text must sync from the mark")
+	gpEq(int(gpC.get("no", 0)), 1, "the balloon number must NEVER change on a text sync")
+	gpEq(str(gpC.get("id", "")), "c1", "the comment id must survive the sync")
+	gpEq(GPReviewComment.gpSyncText(gpSynced, "c1", ""), gpSynced,
+		"an empty text must be refused")
+	gpEq(GPReviewComment.gpSyncText(gpSynced, "ghost", "x"), gpSynced,
+		"an unknown comment must be refused")
+	# Past open the ledger freezes. / open 之后台账冻结。
+	var gpFrozen: Dictionary = GPReviewComment.gpNormalize({
+		"id": "c2", "sheet_id": "s1", "author": "li", "text": "旧文字", "at": "t0",
+		"state": GPReviewComment.GP_STATE_ACCEPTED, "mark_ids": [gpMid],
+	})
+	GPReviewCoordinator.gpSetComments([gpFrozen])
+	var gpCmts2: Array = GPReviewCoordinator.gpCommentsAll()
+	gpEq(GPReviewComment.gpSyncText(gpCmts2, "c2", "再改"), gpCmts2,
+		"an accepted comment must be FROZEN against the pen")
+	gpEq(str(GPReviewCoordinator.gpCommentById("c2").get("text", "")), "旧文字",
+		"the frozen comment's text must not move")
+	GPPermissions.gpClearSession()
+	GPReviewCoordinator.gpReset()
