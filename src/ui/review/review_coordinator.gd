@@ -48,6 +48,17 @@ static var gpHasRoster: bool = false
 # 闭环图纸的墨水默认隐藏；开 = 强制全显以便临时查看）。会话 UI 偏好，随工程重置。
 static var gpReviewLayerOn: bool = false
 
+# The comment-locate HIGHLIGHT (2026-11-29 ruling: clicking a comment in the panel flashes
+# its bound marks on the canvas). Session state: the comment id + the tick it was set at;
+# the mark layer renders the flash while it is fresh. Not persisted.
+# 意见定位**高亮**（2026-11-29 拍板：面板点击意见时画布上闪烁其挂靠标注）。会话状态：
+# 意见 id + 设置时刻；保鲜期内由标注层渲染闪烁。不落档。
+static var gpHighlightCommentId: String = ""
+static var gpHighlightAtMs: int = 0
+
+# The flash lifetime, ms. / 闪烁保鲜时长（毫秒）。
+const GP_HIGHLIGHT_MS: int = 2000
+
 
 # Reset everything (static hygiene for tests and for closing a project).
 # 全部重置（测试与关闭工程的静态卫生）。
@@ -58,16 +69,22 @@ static func gpReset() -> void:
 	gpHasRoster = false
 	gpReviewLayerOn = false
 	gpExportWithMarks = false
+	gpHighlightCommentId = ""
+	gpHighlightAtMs = 0
 
 
 # Sync from a load payload's "review" key (already normalized by GPReviewIo) and the
-# roster presence. Legacy markups get ids backfilled here.
-# 从载入载荷的 "review" 键（GPReviewIo 已归一化）与名单存在性同步。旧档标注在此回填 id。
+# roster presence. Legacy markups get ids backfilled here; legacy comments get balloon
+# numbers backfilled here.
+# 从载入载荷的 "review" 键（GPReviewIo 已归一化）与名单存在性同步。旧档标注在此回填 id；
+# 旧档意见在此回填气泡编号。
 static func gpSyncFromPayload(gpPayloadReview: Dictionary, gpMembers: Array) -> void:
 	gpReview = gpPayloadReview
 	if gpReview.is_empty():
 		gpReview = GPReviewIo.gpEmptyReview()
 	gpReview["markups"] = GPReviewMark.gpEnsureIds(gpReview.get("markups", []) as Array)
+	gpReview["comments"] = GPReviewComment.gpEnsureNumbers(
+		gpReview.get("comments", []) as Array)
 	gpHasRoster = not gpMembers.is_empty()
 
 
@@ -117,6 +134,97 @@ static func gpCommentsAll() -> Array:
 	return gpReview.get("comments", []) as Array
 
 
+# ---- comment<->mark binding / 意见与标注的挂靠 ----
+# ONE-WAY reference (2026-11-29 ruling): a comment lists its bound mark ids; a mark never
+# points back. A mark must belong to AT MOST ONE comment — gpBindMarksToComment silently
+# skips ids already bound to a DIFFERENT comment, so the 1:N law holds even against
+# hand-edited archives. Dangling ids (their mark was deleted) are harmless: every consumer
+# just finds nothing.
+# **单向**引用（2026-11-29 拍板）：意见列出其挂靠标注 id；标注永不回指。一笔标注至多属
+# 一条意见 —— gpBindMarksToComment 静默跳过已被**其它**意见挂靠的 id，即便手改存档也守
+# 住 1:N 法则。悬空 id（标注已删）无害：所有消费方查不到即略过。
+
+# mark_id -> {"no": int, "state": str} for every BOUND mark of the session. First comment
+# wins if a hand-edited archive double-binds. Rebuilt per call (comment counts are small).
+# 每一笔**已挂靠**标注的 mark_id -> {"no": int, "state": str}。手改存档重复挂靠时取首条
+# 意见。每次调用重建（意见量级很小）。
+static func gpBindingMap() -> Dictionary:
+	var gpOut: Dictionary = {}
+	for gpRaw in gpCommentsAll():
+		var gpC: Dictionary = gpRaw as Dictionary
+		var gpNo: int = int(gpC.get("no", 0))
+		var gpState: String = str(gpC.get("state", ""))
+		for gpRawId in gpC.get("mark_ids", []) as Array:
+			var gpMid: String = str(gpRawId)
+			if gpMid != "" and not gpOut.has(gpMid):
+				gpOut[gpMid] = {"no": gpNo, "state": gpState}
+	return gpOut
+
+
+# The state of the comment a mark is bound to ("" = unbound). / 标注所挂靠意见的状态
+#（"" = 未挂靠）。
+static func gpCommentStateForMark(gpMarkId: String) -> String:
+	if gpMarkId == "":
+		return ""
+	var gpBind: Dictionary = gpBindingMap()
+	if not gpBind.has(gpMarkId):
+		return ""
+	return str((gpBind[gpMarkId] as Dictionary).get("state", ""))
+
+
+# Bind mark ids to a comment (reviewer action, hard-gated like every mark mutation; the
+# comment itself is NOT mutated in state — only its binding list grows). Already-bound
+# elsewhere ids are skipped; the comment must exist. Returns true when anything bound.
+# 把标注 id 挂靠到一条意见（校审者动作，与一切标注变更同闸；意见**状态**不变 —— 只长
+# 挂靠表）。已被其它意见挂靠的 id 跳过；意见必须存在。有实际挂靠返回 true。
+static func gpBindMarksToComment(gpCommentId: String, gpMarkIds: Array) -> bool:
+	if not gpCanMutateMarks():
+		return false
+	if gpCommentId == "" or gpMarkIds.is_empty():
+		return false
+	# Ids already bound anywhere (this or another comment) never re-bind.
+	# 已被任何意见挂靠过的 id 一律不再挂靠。
+	var gpTaken: Dictionary = {}
+	for gpRawC in gpCommentsAll():
+		var gpC: Dictionary = gpRawC as Dictionary
+		for gpRawId in gpC.get("mark_ids", []) as Array:
+			gpTaken[str(gpRawId)] = true
+	var gpFresh: Array = []
+	for gpRawId2 in gpMarkIds:
+		var gpMid: String = str(gpRawId2)
+		if gpMid != "" and not gpTaken.has(gpMid) and not gpFresh.has(gpMid):
+			gpFresh.append(gpMid)
+	if gpFresh.is_empty():
+		return false
+	var gpComments: Array = (gpCommentsAll() as Array).duplicate(true)
+	for gpI in range(gpComments.size()):
+		var gpC2: Dictionary = gpComments[gpI] as Dictionary
+		if str(gpC2.get("id", "")) != gpCommentId:
+			continue
+		var gpIds: Array = (gpC2.get("mark_ids", []) as Array).duplicate(true)
+		for gpMid2 in gpFresh:
+			if not gpIds.has(gpMid2):
+				gpIds.append(gpMid2)
+		gpC2["mark_ids"] = gpIds
+		gpComments[gpI] = gpC2
+		gpReview["comments"] = gpComments
+		return true
+	return false
+
+
+# Flash a comment's bound marks after a panel locate (the layer renders it while fresh).
+# 面板定位后闪烁一条意见的挂靠标注（保鲜期内由标注层渲染）。
+static func gpHighlightComment(gpCommentId: String) -> void:
+	gpHighlightCommentId = gpCommentId
+	gpHighlightAtMs = Time.get_ticks_msec()
+
+
+# Whether the flash is still fresh. / 闪烁是否仍在保鲜期内。
+static func gpHighlightFresh() -> bool:
+	return gpHighlightCommentId != "" \
+		and Time.get_ticks_msec() - gpHighlightAtMs <= GP_HIGHLIGHT_MS
+
+
 # All signoffs (read-only view). / 全部签出（只读视图）。
 static func gpSignoffs() -> Array:
 	if gpReview.is_empty():
@@ -157,11 +265,22 @@ static var gpExportWithMarks: bool = false
 
 
 # The marks to hand an exporter: the session markups when the toggle is on, else empty.
-# 交给导出器的标注：开关开启时会话标注，否则为空。
+# BOUND marks ride with a "_balloon" label (the R-01 tag the PDF draws next to them) —
+# the io layer stays comment-blind: it just renders the extra key it is handed.
+# 交给导出器的标注：开关开启时会话标注，否则为空。已挂靠标注附带 "_balloon" 标签
+#（PDF 在其旁画的 R-01 号牌）—— io 层对意见**不可见**：只渲染递到手里的额外键。
 static func gpExportMarks() -> Array:
 	if not gpExportWithMarks:
 		return [] as Array
-	return gpCommentsMarkups()
+	var gpBind: Dictionary = gpBindingMap()
+	var gpOut: Array = []
+	for gpRaw in gpCommentsMarkups():
+		var gpM: Dictionary = (gpRaw as Dictionary).duplicate(true)
+		if gpBind.has(str(gpM.get("id", ""))):
+			var gpNo: int = int((gpBind[str(gpM.get("id", ""))] as Dictionary).get("no", 0))
+			gpM["_balloon"] = GPReviewComment.gpNoLabel(gpNo)
+		gpOut.append(gpM)
+	return gpOut
 
 
 static func gpToggleExportMarks() -> bool:
@@ -224,6 +343,34 @@ static func gpDeleteMark(gpMarkId: String) -> bool:
 			gpReview["markups"] = GPReviewMarkStack.gpApply(gpMarks, gpOp, true)
 			return true
 	return false
+
+
+# Delete ONE batch of marks by ids as ONE op (undoable; the multi-select delete).
+# Returns the number actually deleted.
+# 按 id **一个批量 op** 删除一批标注（可撤销；多选删除）。返回实际删除数。
+static func gpDeleteMarksByIds(gpIds: Array) -> int:
+	if not gpCanMutateMarks():
+		return 0
+	if gpIds.is_empty():
+		return 0
+	var gpWanted: Dictionary = {}
+	for gpRawId in gpIds:
+		gpWanted[str(gpRawId)] = true
+	var gpMarks: Array = gpCommentsMarkups()
+	var gpVictims: Array = []
+	var gpIdx: int = -1
+	for gpI in range(gpMarks.size()):
+		var gpM: Dictionary = gpMarks[gpI] as Dictionary
+		if gpWanted.has(str(gpM.get("id", ""))):
+			if gpIdx < 0:
+				gpIdx = gpI
+			gpVictims.append(gpM)
+	if gpVictims.is_empty():
+		return 0
+	var gpOp: Dictionary = GPReviewMarkStack.gpOpDel(gpVictims, gpIdx)
+	gpPushOp(gpOp)
+	gpReview["markups"] = GPReviewMarkStack.gpApply(gpMarks, gpOp, true)
+	return gpVictims.size()
 
 
 # Clear every mark of one sheet as ONE batch op (undoable). / 把一张图纸的全部标注作为

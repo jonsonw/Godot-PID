@@ -39,9 +39,14 @@ extends RefCounted
 # —— 决定与原因 / 执行人走同一本只增台账，导出记录可见全程。刻意不设编辑函数。
 #
 # Markups (red-pen strokes) are NOT here — they never enter the loop (D3: a red circle is a
-# circle, not an opinion). They live in review_io's payload as raw strokes.
+# circle, not an opinion). They live in review_io's payload as raw strokes. A comment may
+# REFERENCE marks by id ("mark_ids", 2026-11-29 ruling: one comment binds MANY marks, a
+# mark belongs to AT MOST ONE comment) — binding is display metadata only: no state, no
+# transitions, closed-loop hiding is computed by the UI from the comment's state.
 # 红笔圈注**不在此** —— 不进闭环（D3：红笔是「圈」不是「意见」）。以原始笔迹形式住在
-# review_io 的 payload 里。
+# review_io 的 payload 里。一条意见可按 id **引用**标注（"mark_ids"，2026-11-29 拍板：
+# 一条意见挂多笔标注，一笔标注至多属一条意见）—— 挂靠只是**展示元数据**：无状态、无
+# 转移；闭环隐藏由 UI 依意见状态推算。
 #
 # Coding rule: every variable declares its type explicitly; every function is static.
 # 编码规范：所有变量显式声明类型；函数全部静态。
@@ -85,13 +90,17 @@ const GP_TRANSITIONS: Dictionary = {
 
 # A fresh comment in the open state. Timestamps are ISO-8601 strings written by the caller
 # (io owns clock access; core stays deterministic for tests). gpAnchor = optional world
-# position [[x, y]] captured from the LAST red-pen stroke on the sheet at raise time — the
-# locate-to-comment input for the review panel (empty when the sheet has no marks).
+# position [[x, y]] captured from the BOUND red-pen strokes at raise time — the
+# locate-to-comment input for the review panel (empty when no marks are bound).
+# gpMarkIds = the bound mark ids (empty = free comment, the legacy shape). gpNo = the
+# per-sheet balloon number (0 = unassigned; gpEnsureNumbers backfills).
 # 一条处于 open 态的新意见。时间戳由调用方写入 ISO-8601 字符串（时钟访问归 io；core 保持
-# 可测的确定性）。gpAnchor＝可选世界坐标 [[x, y]]，提出时取该图纸**最后一笔红笔**的中点
-# —— 供校审面板「点击定位」使用（图纸无红笔时为空）。
+# 可测的确定性）。gpAnchor＝可选世界坐标 [[x, y]]，提出时取**挂靠红笔**的包围盒中心
+# —— 供校审面板「点击定位」使用（无挂靠时为空）。gpMarkIds＝挂靠的标注 id（空 = 自由
+# 意见，旧档形态）。gpNo＝图内气泡编号（0 = 未编号；gpEnsureNumbers 回填）。
 static func gpNew(gpId: String, gpSheetId: String, gpAuthor: String, gpText: String,
-		gpAt: String, gpLevel: String = "", gpAnchor: Array = []) -> Dictionary:
+		gpAt: String, gpLevel: String = "", gpAnchor: Array = [],
+		gpMarkIds: Array = []) -> Dictionary:
 	return {
 		"id": gpId,
 		"sheet_id": gpSheetId,
@@ -102,6 +111,8 @@ static func gpNew(gpId: String, gpSheetId: String, gpAuthor: String, gpText: Str
 		"state": GP_STATE_OPEN,
 		"replies": [] as Array,
 		"anchor": gpAnchor,
+		"mark_ids": gpMarkIds.duplicate(),
+		"no": 0,
 	}
 
 
@@ -142,6 +153,18 @@ static func gpNormalize(gpRaw: Variant) -> Dictionary:
 		var gpA: Array = gpRawA as Array
 		if gpA.size() == 2:
 			gpAnchor = [float(gpA[0]), float(gpA[1])] as Array
+	# Bound mark ids: only real STRING ids survive (numbers / junk from a hand-edited
+	# archive are dropped), duplicates collapse (a mark belongs to this comment at most
+	# once). Legacy archives without the key normalize to empty.
+	# 挂靠标注 id：仅**真字符串** id 存活（手改存档里的数字 / 垃圾被丢弃），重复折叠
+	#（一笔标注至多挂靠本意见一次）；不带该键的旧档归一化为空。
+	var gpMarkIds: Array = []
+	for gpRawId in gpD.get("mark_ids", []) as Array:
+		if not (gpRawId is String):
+			continue
+		var gpMid: String = gpRawId as String
+		if gpMid != "" and not gpMarkIds.has(gpMid):
+			gpMarkIds.append(gpMid)
 	return {
 		"id": gpId,
 		"sheet_id": str(gpD.get("sheet_id", "")),
@@ -152,6 +175,8 @@ static func gpNormalize(gpRaw: Variant) -> Dictionary:
 		"state": gpState,
 		"replies": gpReplies,
 		"anchor": gpAnchor,
+		"mark_ids": gpMarkIds,
+		"no": maxi(int(gpD.get("no", 0)), 0),
 	}
 
 
@@ -278,3 +303,39 @@ static func gpOpenCount(gpComments: Array, gpSheetId: String) -> int:
 		if str(gpC.get("state", GP_STATE_OPEN)) != GP_STATE_CLOSED:
 			gpN += 1
 	return gpN
+
+
+# ---- the per-sheet balloon numbering / 图内气泡编号 ----
+# The SAME discipline as GPSheetNumbering: a comment's balloon number is assigned per sheet
+# as (current max) + 1, never recycled — but unlike sheets, comments are APPEND-ONLY (there
+# is deliberately no delete function), so max+1 of the survivors can never collide with a
+# spent number. Existing numbers are kept untouched; 0 / absent = backfill in list order.
+# 与 GPSheetNumbering 同一纪律：图内气泡编号取（现存最大值）+ 1，**不回收** —— 但与图纸
+# 不同，意见是**只增**台账（刻意不设删除函数），幸存者的 max+1 永不与已用号相撞。已有
+# 编号原样保留；0 / 缺席按表序回填。
+static func gpEnsureNumbers(gpComments: Array) -> Array:
+	var gpOut: Array = []
+	var gpMaxOf: Dictionary = {}
+	for gpRaw in gpComments:
+		var gpC: Dictionary = gpRaw as Dictionary
+		if gpC.is_empty():
+			continue
+		var gpSid: String = str(gpC.get("sheet_id", ""))
+		gpMaxOf[gpSid] = maxi(int(gpMaxOf.get(gpSid, 0)), int(gpC.get("no", 0)))
+	for gpRaw2 in gpComments:
+		var gpC2: Dictionary = (gpRaw2 as Dictionary).duplicate(true)
+		if int(gpC2.get("no", 0)) <= 0:
+			var gpSid2: String = str(gpC2.get("sheet_id", ""))
+			var gpNext: int = int(gpMaxOf.get(gpSid2, 0)) + 1
+			gpC2["no"] = gpNext
+			gpMaxOf[gpSid2] = gpNext
+		gpOut.append(gpC2)
+	return gpOut
+
+
+# The balloon label: "R-01" style; 0 (unassigned) renders empty. / 气泡标签："R-01" 形态；
+# 0（未编号）渲染为空。
+static func gpNoLabel(gpNo: int) -> String:
+	if gpNo <= 0:
+		return ""
+	return "R-%02d" % gpNo

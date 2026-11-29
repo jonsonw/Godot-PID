@@ -181,6 +181,18 @@ func _ready() -> void:
 		gpDelBtn.text = I18n.gpTr("review.marks_del")
 		gpDelBtn.pressed.connect(gpDeleteSelected)
 		gpV.add_child(gpDelBtn)
+		# The BINDING buttons (2026-11-29 ruling): raise a comment FROM the multi
+		# selection; a text mark converts to a comment with its text prefilled.
+		# **挂靠**按钮（2026-11-29 拍板）：从**多选**选区生成意见；文字标注一键转意见
+		#（文字预填）。
+		var gpMakeBtn: Button = Button.new()
+		gpMakeBtn.text = I18n.gpTr("review.marks_make_comment")
+		gpMakeBtn.pressed.connect(gpMakeComment)
+		gpV.add_child(gpMakeBtn)
+		var gpToCmtBtn: Button = Button.new()
+		gpToCmtBtn.text = I18n.gpTr("review.marks_to_comment")
+		gpToCmtBtn.pressed.connect(gpTextToComment)
+		gpV.add_child(gpToCmtBtn)
 		var gpExit: Button = Button.new()
 		gpExit.text = I18n.gpTr("review.marks_exit")
 		gpExit.pressed.connect(gpExitMarks)
@@ -280,6 +292,49 @@ func gpDeleteSelected() -> void:
 	if gpLayer.gpDeleteSelected():
 		_gpMarkDirty()
 		gpHost.gpSetState("status.marks_deleted", [])
+
+
+# Raise a comment FROM the multi selection: the new comment binds every selected mark
+# (1 comment : N marks). Empty / stale selection refuses honestly.
+# 从**多选**选区生成意见：新意见绑定全部选中标注（1 意见 : N 标注）。空 / 失效选区如实拒绝。
+func gpMakeComment() -> void:
+	if gpHost == null:
+		return
+	var gpLayer: GPMarkLayer = GPMarkLayer.gpAttach(gpHost.gpActiveCanvas())
+	if gpLayer == null:
+		return
+	var gpIds: Array = gpLayer.gpSelectionIds()
+	if gpIds.is_empty():
+		gpHost.gpSetState("review.err_no_sel", [])
+		return
+	GPCommentInbox.gpRaiseWindow(gpHost, gpIds, "")
+
+
+# A TEXT mark converts to a comment in one click: the comment text is prefilled with the
+# mark's text and the mark itself binds to the comment (the fast lane of the 2026-11-29
+# scheme C). Requires EXACTLY one selected text mark.
+# 文字标注一键**转为意见**：意见文字以标注文字预填，该标注自身挂靠到意见（2026-11-29
+# 方案 C 的快车道）。须**恰好**选中一条文字标注。
+func gpTextToComment() -> void:
+	if gpHost == null:
+		return
+	var gpLayer: GPMarkLayer = GPMarkLayer.gpAttach(gpHost.gpActiveCanvas())
+	if gpLayer == null:
+		return
+	var gpIds: Array = gpLayer.gpSelectionIds()
+	if gpIds.size() != 1:
+		gpHost.gpSetState("review.err_text_sel", [])
+		return
+	var gpMark: Dictionary = {}
+	for gpRaw in GPReviewCoordinator.gpCommentsMarkups():
+		var gpM: Dictionary = gpRaw as Dictionary
+		if str(gpM.get("id", "")) == str(gpIds[0]):
+			gpMark = gpM
+			break
+	if gpMark.is_empty() or str(gpMark.get("kind", "")) != GPReviewMark.GP_KIND_TEXT:
+		gpHost.gpSetState("review.err_text_sel", [])
+		return
+	GPCommentInbox.gpRaiseWindow(gpHost, gpIds, str(gpMark.get("text", "")))
 
 
 func _gpMarkDirty() -> void:

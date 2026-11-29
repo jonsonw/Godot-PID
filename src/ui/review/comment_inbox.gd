@@ -135,6 +135,7 @@ static func gpRaisePressed(gpHost: GPShellHost, gpEdit: LineEdit, gpWin: Window)
 		GPReviewCoordinator.gpCommentsMarkups(), gpSheet.gpId)
 	gpComments.append(GPReviewComment.gpNew(_gpNextCommentId(gpComments), gpSheet.gpId,
 		gpHost.gpCurrentUser, gpText, Time.get_datetime_string_from_system(), "", gpAnchor))
+	gpComments = GPReviewComment.gpEnsureNumbers(gpComments)
 	GPReviewCoordinator.gpSetComments(gpComments)
 	if gpHost.gpDocManager != null:
 		gpHost.gpDocManager.gpMarkDirty()
@@ -142,6 +143,100 @@ static func gpRaisePressed(gpHost: GPShellHost, gpEdit: LineEdit, gpWin: Window)
 	gpHost.gpSetState("status.review_raised", [])
 	gpWin.queue_free()
 	gpOpen(gpHost)
+
+
+# Raise FROM A MARK SELECTION (2026-11-29 binding ruling): a small ADR-48 window collects
+# the comment text, then the new comment binds the selected mark ids (1 comment : N marks;
+# a mark belongs to at most one comment — enforced at gpBindMarksToComment for later binds,
+# and here by construction: the ids come straight from one selection). The anchor is the
+# bbox center of the BOUND marks (fallback: the legacy last-stroke center). Reviewer
+# capability hard-gated (the SAME gate as every mark mutation).
+# 从**标注选区**提出意见（2026-11-29 挂靠拍板）：一个 ADR-48 小窗收集意见文字，随后新意见
+# 绑定选中的标注 id（1 意见 : N 标注；一笔标注至多属一条意见 —— 后续挂靠由
+# gpBindMarksToComment 执法，此处按构造保证：id 来自同一选区）。锚点取**挂靠标注**的
+# 包围盒中心（兜底：旧法最后一笔中点）。批注能力硬闸（与一切标注变更同闸）。
+static func gpRaiseWindow(gpHost: GPShellHost, gpMarkIds: Array, gpPreText: String) -> void:
+	if gpHost == null:
+		return
+	if not GPPermissions.gpCanAnnotate():
+		gpHost.gpSetState("review.err_role", [])
+		return
+	if gpMarkIds.is_empty():
+		gpHost.gpSetState("review.err_no_sel", [])
+		return
+	var gpWin: Window = Window.new()
+	gpWin.title = I18n.gpTr("review.raise_win_title")
+	gpWin.unresizable = false
+	gpWin.visible = false
+	gpWin.min_size = Vector2i(420, 130)
+	var gpV: VBoxContainer = VBoxContainer.new()
+	gpV.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gpWin.add_child(gpV)
+	var gpEdit: LineEdit = LineEdit.new()
+	gpEdit.placeholder_text = I18n.gpTr("review.raise_hint")
+	gpEdit.text = gpPreText
+	gpV.add_child(gpEdit)
+	var gpBtn: Button = Button.new()
+	gpBtn.text = I18n.gpTr("review.raise_btn")
+	gpBtn.pressed.connect(_gpRaiseFromMarks.bind(gpHost, gpWin, gpEdit, gpMarkIds))
+	gpV.add_child(gpBtn)
+	gpHost.add_child(gpWin)
+	gpWin.popup_centered()
+	gpEdit.grab_focus()
+	gpEdit.caret_column = gpEdit.text.length()
+
+
+static func _gpRaiseFromMarks(gpHost: GPShellHost, gpWin: Window, gpEdit: LineEdit,
+		gpMarkIds: Array) -> void:
+	var gpSheet: GPSheet = gpActiveOf(gpHost)
+	var gpText: String = gpEdit.text.strip_edges()
+	if gpSheet == null or gpText == "":
+		return
+	var gpComments: Array = (GPReviewCoordinator.gpCommentsAll() as Array).duplicate(true)
+	# Anchor at the bbox center of the bound marks (the comment POINTS AT its ink).
+	# 锚点取挂靠标注的包围盒中心（意见**指向**它的墨水）。
+	var gpAnchor: Array = _gpMarksAnchor(GPReviewCoordinator.gpCommentsMarkups(),
+		gpMarkIds, gpSheet.gpId)
+	gpComments.append(GPReviewComment.gpNew(_gpNextCommentId(gpComments), gpSheet.gpId,
+		gpHost.gpCurrentUser, gpText, Time.get_datetime_string_from_system(), "", gpAnchor,
+		gpMarkIds))
+	gpComments = GPReviewComment.gpEnsureNumbers(gpComments)
+	GPReviewCoordinator.gpSetComments(gpComments)
+	if gpHost.gpDocManager != null:
+		gpHost.gpDocManager.gpMarkDirty()
+	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review.raise", gpSheet.gpId, gpText)
+	gpHost.gpSetState("status.review_raised", [])
+	gpWin.queue_free()
+	# The design-view list refreshes IN PLACE (it normally waits for a sheet switch).
+	# 设计视图意见列表**就地**刷新（平常要等切换图纸才刷新）。
+	GPReviewToolbox.gpEnsurePanel(gpHost)
+
+
+# The world bbox center over the given marks of ONE sheet; [] when none survive.
+# 一张图纸内给定标注的世界包围盒中心；无一幸存时返回 []。
+static func _gpMarksAnchor(gpMarks: Array, gpMarkIds: Array, gpSheetId: String) -> Array:
+	var gpWanted: Dictionary = {}
+	for gpRawId in gpMarkIds:
+		gpWanted[str(gpRawId)] = true
+	var gpMinX: float = INF
+	var gpMinY: float = INF
+	var gpMaxX: float = -INF
+	var gpMaxY: float = -INF
+	for gpRaw in gpMarks:
+		var gpM: Dictionary = gpRaw as Dictionary
+		if not gpWanted.has(str(gpM.get("id", ""))):
+			continue
+		if str(gpM.get("sheet_id", "")) != gpSheetId:
+			continue
+		for gpRawP in gpM.get("pts", []) as Array:
+			var gpP: Array = gpRawP as Array
+			gpMinX = minf(gpMinX, float(gpP[0]))
+			gpMinY = minf(gpMinY, float(gpP[1]))
+			gpMaxX = maxf(gpMaxX, float(gpP[0]))
+			gpMaxY = maxf(gpMaxY, float(gpP[1]))
+	if gpMinX == INF:
+		return []
+	return [[(gpMinX + gpMaxX) * 0.5, (gpMinY + gpMaxY) * 0.5]] as Array
 
 
 # Reply: append to the SELECTED comment; the model refuses illegal states as {}.
@@ -337,7 +432,8 @@ static func gpSelectedId(gpWin: Window) -> String:
 	return str(gpList.get_item_metadata(gpList.get_selected_items()[0]))
 
 
-# One list row: [state] author: text (n replies). / 一行：[状态] 作者：文本（n 条回复）。
+# One list row: [R-01][state] author: text (n replies). The balloon number prefixes when
+# assigned. / 一行：[R-01][状态] 作者：文本（n 条回复）。已编号时气泡号前置。
 static func gpRowText(gpC: Dictionary) -> String:
 	var gpStateKey: String = "review.state_open"
 	match str(gpC.get("state", "")):
@@ -351,8 +447,11 @@ static func gpRowText(gpC: Dictionary) -> String:
 			gpStateKey = "review.state_closed"
 		GPReviewComment.GP_STATE_REJECTED:
 			gpStateKey = "review.state_rejected"
-	return "[%s] %s: %s (%d)" % [I18n.gpTr(gpStateKey), str(gpC.get("author", "")),
-		str(gpC.get("text", "")), (gpC.get("replies", []) as Array).size()]
+	var gpRow: String = "[%s] %s: %s (%d)" % [I18n.gpTr(gpStateKey),
+		str(gpC.get("author", "")), str(gpC.get("text", "")),
+		(gpC.get("replies", []) as Array).size()]
+	var gpNo: String = GPReviewComment.gpNoLabel(int(gpC.get("no", 0)))
+	return ("%s %s" % [gpNo, gpRow]) if gpNo != "" else gpRow
 
 
 # A collision-free comment id (timestamp + count). / 无碰撞的意见 id（时间戳 + 计数）。

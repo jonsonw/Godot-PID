@@ -103,18 +103,28 @@ func gpRefresh() -> void:
 	# the layer toggle forces them visible (temporary look).
 	# **校审图层**规则（2026-11-26）：闭环图纸的意见默认隐藏；图层开关可临时强制显示。
 	var gpLayerOn: bool = GPReviewCoordinator.gpReviewLayerOn
+	var gpBind: Dictionary = GPReviewCoordinator.gpBindingMap()
 	for gpRaw in GPReviewCoordinator.gpCommentsAll():
 		var gpC: Dictionary = gpRaw as Dictionary
 		var gpSid: String = str(gpC.get("sheet_id", ""))
 		if not gpLayerOn and GPReviewCoordinator.gpSheetLoopClosed(gpSid):
 			continue
-		var gpSheetName: String = str(_gpSheetNames.get(str(gpC.get("sheet_id", "")),
-			str(gpC.get("sheet_id", ""))))
-		_gpList.add_item(I18n.gpTr("rpanel.row") % [
+		var gpSheetName: String = str(_gpSheetNames.get(gpSid, gpSid))
+		var gpRow: String = I18n.gpTr("rpanel.row") % [
 			gpSheetName, str(gpC.get("author", "")), _gpStateText(gpC),
-			str(gpC.get("text", ""))])
+			str(gpC.get("text", ""))]
+		# The balloon number prefixes; the bound-mark count suffixes (2026-11-29 binding).
+		# 气泡号前置；挂靠标注数后缀（2026-11-29 挂靠）。
+		var gpNo: String = GPReviewComment.gpNoLabel(int(gpC.get("no", 0)))
+		if gpNo != "":
+			gpRow = "%s %s" % [gpNo, gpRow]
+		var gpBound: int = (gpC.get("mark_ids", []) as Array).size()
+		if gpBound > 0:
+			gpRow += I18n.gpTr("rpanel.bound") % gpBound
+		_gpList.add_item(gpRow)
 		var gpMeta: Dictionary = {
-			"sheet_id": str(gpC.get("sheet_id", "")),
+			"id": str(gpC.get("id", "")),
+			"sheet_id": gpSid,
 			"anchor": gpC.get("anchor", []) as Array,
 		}
 		_gpList.set_item_metadata(_gpList.item_count - 1, gpMeta)
@@ -123,9 +133,18 @@ func gpRefresh() -> void:
 		var gpM: Dictionary = gpRaw as Dictionary
 		var gpSheetName2: String = str(_gpSheetNames.get(str(gpM.get("sheet_id", "")),
 			str(gpM.get("sheet_id", ""))))
-		_gpMarkList.add_item(I18n.gpTr("rpanel.mark_row") % [
+		var gpRow2: String = I18n.gpTr("rpanel.mark_row") % [
 			gpSheetName2, str(gpM.get("author", "")), _gpMarkKindText(gpM),
-			str(gpM.get("text", ""))])
+			str(gpM.get("text", ""))]
+		# A bound mark names its comment (the mark->comment answer at a glance).
+		# 已挂靠标注**报出**所属意见（一眼回答「这笔属于哪条意见」）。
+		var gpMid: String = str(gpM.get("id", ""))
+		if gpBind.has(gpMid):
+			var gpNo2: int = int((gpBind[gpMid] as Dictionary).get("no", 0))
+			var gpLabel: String = GPReviewComment.gpNoLabel(gpNo2)
+			if gpLabel != "":
+				gpRow2 += " [%s]" % gpLabel
+		_gpMarkList.add_item(gpRow2)
 		var gpMeta2: Dictionary = {
 			"sheet_id": str(gpM.get("sheet_id", "")),
 			"anchor": GPReviewMark.gpStrokeCenter(gpM),
@@ -176,11 +195,19 @@ func gpRejectPressed() -> void:
 func _gpSelectedCommentId() -> String:
 	if _gpList == null or _gpList.get_selected_items().is_empty():
 		return ""
-	return str(_gpList.get_item_metadata(_gpList.get_selected_items()[0]))
+	# The metadata IS a dict carrying the comment id (the old str() of the whole dict
+	# could never match — fixed 2026-11-29).
+	# 元数据**就是**携带意见 id 的字典（旧代码对整个字典 str() 永远匹配不上 —— 2026-11-29
+	# 修复）。
+	var gpMeta: Dictionary = _gpList.get_item_metadata(
+		_gpList.get_selected_items()[0]) as Dictionary
+	return str(gpMeta.get("id", ""))
 
 
-# THE locate (DRC-mechanism twin): switch sheet, then focus the anchored world position.
-# **定位**（DRC 机制孪生）：先切图纸，再聚焦锚点世界坐标。
+# THE locate (DRC-mechanism twin): switch sheet, focus the anchored world position, and
+# FLASH the comment's bound marks on the canvas (2026-11-29 binding ruling).
+# **定位**（DRC 机制孪生）：切图纸、聚焦锚点世界坐标，并让画布**闪烁**该意见的挂靠标注
+#（2026-11-29 挂靠拍板）。
 func gpOnRowSelected(gpIndex: int) -> void:
 	if gpHost == null or gpHost.gpCenter == null:
 		return
@@ -188,6 +215,7 @@ func gpOnRowSelected(gpIndex: int) -> void:
 	var gpSheetId: String = str(gpMeta.get("sheet_id", ""))
 	if gpSheetId == "" or not gpHost.gpCenter.gpActivateSheet(gpSheetId):
 		return
+	GPReviewCoordinator.gpHighlightComment(str(gpMeta.get("id", "")))
 	var gpAnchor: Array = gpMeta.get("anchor", []) as Array
 	if gpAnchor.size() == 2:
 		var gpCanvas: GPCanvas2D = gpHost.gpActiveCanvas()

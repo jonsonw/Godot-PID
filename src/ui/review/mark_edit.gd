@@ -213,22 +213,22 @@ static func gpZoomOf(gpCanvas: GPCanvas2D) -> float:
 
 
 static func gpDrawStroke(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpPts: Array,
-		gpKind: String) -> void:
+		gpKind: String, gpInk: Color = GP_PEN_COLOR) -> void:
 	if gpPts.size() < 2:
 		return
 	var gpW: float = GP_PEN_WIDTH * gpZoomOf(gpCanvas)
 	match gpKind:
 		GPReviewMark.GP_KIND_ARROW:
-			gpDrawArrowHead(gpCi, gpCanvas, gpPts[0] as Vector2, gpPts[1] as Vector2)
-			gpCi.draw_line(gpPts[0] as Vector2, gpPts[1] as Vector2, GP_PEN_COLOR, gpW, true)
+			gpDrawArrowHead(gpCi, gpCanvas, gpPts[0] as Vector2, gpPts[1] as Vector2, gpInk)
+			gpCi.draw_line(gpPts[0] as Vector2, gpPts[1] as Vector2, gpInk, gpW, true)
 		_:
 			for gpI in range(1, gpPts.size()):
 				gpCi.draw_line(gpPts[gpI - 1] as Vector2, gpPts[gpI] as Vector2,
-					GP_PEN_COLOR, gpW, true)
+					gpInk, gpW, true)
 
 
 static func gpDrawArrowHead(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpA: Vector2,
-		gpB: Vector2) -> void:
+		gpB: Vector2, gpInk: Color = GP_PEN_COLOR) -> void:
 	var gpDir: Vector2 = (gpB - gpA).normalized()
 	if gpDir == Vector2.ZERO:
 		return
@@ -238,11 +238,11 @@ static func gpDrawArrowHead(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpA: Vector2
 	var gpW: float = GP_HEAD_W * gpZoom
 	gpCi.draw_colored_polygon(PackedVector2Array([
 		gpB, gpB - gpDir * gpLen + gpSide * gpW, gpB - gpDir * gpLen - gpSide * gpW,
-	]), GP_PEN_COLOR)
+	]), gpInk)
 
 
 static func gpDrawText(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpAt: Vector2,
-		gpText: String) -> void:
+		gpText: String, gpInk: Color = GP_PEN_COLOR) -> void:
 	# The font size is chosen from the LIVE zoom (world-constant ink) — the very sizing
 	# scheme the symbol tags use; oversampling keeps the glyphs crisp at every zoom.
 	# ThemeDB.fallback_font — the SAME font gpTextRect measures with; hit and glyphs
@@ -252,4 +252,4 @@ static func gpDrawText(gpCi: CanvasItem, gpCanvas: GPCanvas2D, gpAt: Vector2,
 	var gpZoom: float = gpZoomOf(gpCanvas)
 	gpCi.draw_string(ThemeDB.fallback_font,
 		gpAt + Vector2(0.0, GP_TEXT_DROP * gpZoom), gpText,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, int(GP_TEXT_FONT * gpZoom), GP_PEN_COLOR)
+		HORIZONTAL_ALIGNMENT_LEFT, -1, int(GP_TEXT_FONT * gpZoom), gpInk)

@@ -6,33 +6,38 @@ extends Control
 # as a child of GPCanvas2D: it draws every mark of the active sheet (converted from world
 # coordinates per frame, so zoom / pan never desyncs) and, in EDIT MODE, consumes the mouse.
 # 2026-11-26 second ruling: marks are EDITABLE OBJECTS — click selects, drag moves, endpoint
-# handles reshape, double-click edits text IN PLACE (LineEdit overlay, no popup window),
-# every mutation goes through the dedicated mark stack (GPReviewCoordinator ops) and is
-# undoable. Rendering is open to EVERYONE; EDIT MODE is reviewer-only via
+# handles reshape, double-click edits text IN PLACE (no popup window), every mutation goes
+# through the dedicated mark stack (GPReviewCoordinator ops) and is undoable.
+# 2026-11-29 BINDING ruling: marks are selected in MULTI (shift / ctrl adds), the toolbox
+# raises a comment FROM the selection (the comment binds the marks), the renderer's
+# skip / gray / balloon decisions live in GPMarkRender, and a panel locate FLASHES the
+# bound marks. Rendering is open to EVERYONE; EDIT MODE is reviewer-only via
 # GP_CAP_REVIEW_ANNOTATE. Interaction model / 交互模型:
-#   press on empty space  = draw a new stroke (armed tool);
-#   press on a mark       = edit intent — click selects, drag moves the whole mark,
-#                           a handle drag reshapes (line / arrow / text);
-#   double-click on text  = in-place text edit (any tool); text tool clicks text directly.
+#   press on a mark (select mode) = select (shift/ctrl toggles); drag moves the primary;
+#   press on a handle             = reshape the primary mark (line / arrow / text);
+#   double-click on text          = in-place text edit (any tool); text tool clicks text;
+#   press on empty space          = draw a new stroke (armed tool) / deselect (select).
 # 画布**红笔标注** overlay（W15 补丁 / ADR-49 D3）。每张画布一个 Control，挂为 GPCanvas2D
 # 的子节点：逐帧绘制活动图纸的全部标注（世界坐标换算，缩放平移不脱靶），**编辑模式**下消费
 # 鼠标。2026-11-26 二次拍板：标注升级为**可编辑对象** —— 点选、拖移、端点手柄改形、双击
-# **就地**改字（LineEdit 覆盖层，不再弹窗）；一切变更走**专属标注命令栈**（协调器 op），
-# 可撤销。渲染对所有人开放；编辑模式仅校审者（GP_CAP_REVIEW_ANNOTATE 执法）。
+# **就地**改字；一切变更走**专属标注命令栈**（协调器 op），可撤销。2026-11-29 **挂靠**拍板：
+# 标注**多选**（shift / ctrl 加选），工具箱从选区**生成意见**（意见绑定标注）；渲染的
+# 跳过 / 变灰 / 气泡决策住 GPMarkRender；面板定位**闪烁**挂靠标注。渲染对所有人开放；
+# 编辑模式仅校审者（GP_CAP_REVIEW_ANNOTATE 执法）。
 #
 # Layering / 分层纪律: UI-ONLY consumer of GPReviewMark + GPReviewCoordinator; the pure
-# edit geometry lives in GPMarkEdit; no lambda captures (R7); anchors via
+# edit geometry lives in GPMarkEdit, the render decisions in GPMarkRender, the in-place
+# text editor in GPMarkTextEd; no lambda captures (R7); anchors via
 # set_anchors_and_offsets_preset (R8).
-# 本文件是 GPReviewMark 与 GPReviewCoordinator 的**纯 UI** 消费方；纯编辑几何住 GPMarkEdit；
-# 无 lambda 捕获（R7）；锚点走 set_anchors_and_offsets_preset（R8）。
+# 本文件是 GPReviewMark 与 GPReviewCoordinator 的**纯 UI** 消费方；纯编辑几何住 GPMarkEdit，
+# 渲染决策住 GPMarkRender，就地文字编辑器住 GPMarkTextEd；无 lambda 捕获（R7）；锚点走
+# set_anchors_and_offsets_preset（R8）。
 #
 # Coding rule: every variable declares its type explicitly.
 # 编码规范：所有变量均显式声明类型。
 
-# The one look of the red pen (ink constants live in GPMarkEdit — renderer and hit test
-# share them). Selection highlight is SCREEN-constant: a UI affordance, not ink.
-# 红笔统一外观（墨水常量住 GPMarkEdit —— 渲染与命中共用）。选中高亮**屏幕恒定**：
-# 可及性 UI，不是墨水。
+# The selection / flash rim (SCREEN-constant: a UI affordance, not ink).
+# 选中 / 闪烁描边色（**屏幕恒定**：可及性 UI，不是墨水）。
 const GP_SEL_COLOR: Color = Color(0.95, 0.75, 0.1, 0.95)
 
 # The host canvas (world<->screen conversion + gpSheet). / 宿主画布（世界↔屏幕换算 + gpSheet）。
@@ -43,19 +48,19 @@ var gpCanvas: GPCanvas2D = null
 var gpEditMode: bool = false
 
 # The armed tool kind. Tool SELECTION lives in the review toolbox. The value "select"
-# arms SELECTION ONLY (2026-11-26 ruling: a dedicated select button — clicks on marks
-# select them, empty clicks deselect, nothing is ever drawn).
+# arms SELECTION ONLY (2026-11-26 ruling: a dedicated select button).
 # 当前选中的笔型。笔型**选择**住在校审工具箱。值为 "select" 时**仅选择**（2026-11-26
-# 拍板：专用选择键 —— 点标注即选中，点空白取消选中，绝不落笔）。
+# 拍板：专用选择键）。
 var gpTool: String = "freehand"
 
 # The SELECT-ONLY mode (gpTool == "select"). / **仅选择**模式（gpTool == "select"）。
 func gpIsSelectMode() -> bool:
 	return gpTool == "select"
 
-# The selected mark id (validated against the sheet on every use).
-# 选中标注的 id（每次使用都对照图纸校验）。
-var gpSelectedId: String = ""
+# The MULTI selection (2026-11-29 ruling): validated mark ids; the LAST one is the
+# primary (drag / reshape / single-mark ops).
+# **多选**（2026-11-29 拍板）：经校验的标注 id；**最后一笔**为主选（拖移 / 改形 / 单笔操作）。
+var gpSelectedIds: Array[String] = []
 
 # Drag state: "" = idle, "draw" = new stroke, "point" = endpoint drag, "move" = whole move.
 # 拖拽状态："" = 空闲，"draw" = 新笔，"point" = 端点拖拽，"move" = 整体拖移。
@@ -67,11 +72,9 @@ var _gpWorkPts: Array = []
 var _gpMoveOrig: Array = []
 var _gpMoveFrom: Vector2 = Vector2.ZERO
 
-# The in-place text editor (a LineEdit overlay — NO popup window, 2026-11-26 ruling).
-# 就地文字编辑器（LineEdit 覆盖层 —— **不弹窗**，2026-11-26 拍板）。
-var _gpTextEd: LineEdit = null
-var _gpTextEdId: String = ""
-var _gpTextEdPt: Vector2 = Vector2.ZERO
+# The in-place text editor (GPMarkTextEd — NO popup window, 2026-11-26 ruling).
+# 就地文字编辑器（GPMarkTextEd —— **不弹窗**，2026-11-26 拍板）。
+var _gpTextEd: GPMarkTextEd = null
 
 
 # Attach (idempotently) a mark layer to a canvas. Returns the layer, or null with no canvas.
@@ -115,13 +118,10 @@ func _ready() -> void:
 
 
 func _process(_gpDelta: float) -> void:
-	# Focus self-heal: an open editor must KEEP keyboard focus — a stray focus loss would
-	# let typed letters fall through to the app shortcut layer (the reported b/backpack
-	# bug). Clicking away commits first (focus_exited), so this only heals true strays.
-	# 焦点自愈：打开的编辑器必须**保住键盘焦点** —— 焦点意外丢失会让输入漏进应用快捷键层
-	#（用户报告的 b/背包问题）。点开处会先经 focus_exited 提交，故此自愈只处理真正的漂移。
-	if _gpTextEd != null and _gpTextEd.visible and not _gpTextEd.has_focus():
-		_gpTextEd.grab_focus()
+	# Focus self-heal (GPMarkTextEd) + the per-frame flash refresh (the highlight decays).
+	# 焦点自愈（GPMarkTextEd）+ 逐帧闪烁刷新（高亮随时间衰减）。
+	if _gpTextEd != null:
+		_gpTextEd.gpHealFocus()
 	queue_redraw()
 
 
@@ -136,9 +136,10 @@ func gpSetEditMode(gpOn: bool) -> void:
 	else:
 		gpEditMode = false
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		gpSelectedId = ""
+		gpSelectedIds = []
 		_gpDropDrag()
-		_gpCloseTextEd()
+		if _gpTextEd != null:
+			_gpTextEd.gpClose()
 	queue_redraw()
 
 
@@ -149,15 +150,48 @@ func gpSheetId() -> String:
 	return gpCanvas.gpSheet.gpId
 
 
-# Delete the selected mark (undoable); true when something was deleted.
-# 删除选中的标注（可撤销）；有删除返回 true。
+# Delete ALL selected marks as ONE batch op (undoable); true when something was deleted.
+# 把**全部选中**标注作为一个批量 op 删除（可撤销）；有删除返回 true。
 func gpDeleteSelected() -> bool:
-	var gpSel: Dictionary = _gpSelectedMark()
-	if gpSel.is_empty():
+	var gpIds: Array = _gpValidatedIds()
+	if gpIds.is_empty():
 		return false
-	var gpOk: bool = GPReviewCoordinator.gpDeleteMark(gpSelectedId)
-	gpSelectedId = ""
-	return gpOk
+	var gpN: int = GPReviewCoordinator.gpDeleteMarksByIds(gpIds)
+	gpSelectedIds = []
+	return gpN > 0
+
+
+# The validated selection ids (empty drop; missing marks silently deselected).
+# 经校验的选中 id（空 id 丢弃；已删标注静默取消选中）。
+func _gpValidatedIds() -> Array:
+	var gpSid: String = gpSheetId()
+	var gpOut: Array = []
+	for gpRawId in gpSelectedIds:
+		var gpId: String = str(gpRawId)
+		if gpId == "":
+			continue
+		var gpM: Dictionary = _gpMarkById(gpId)
+		if gpM.is_empty() or str(gpM.get("sheet_id", "")) != gpSid:
+			continue
+		gpOut.append(gpId)
+	return gpOut
+
+
+# The PRIMARY selected mark, validated (empty when none / dropped).
+# **主选**标注，带校验（无 / 已失效时为空）。
+func _gpSelectedMark() -> Dictionary:
+	var gpIds: Array = _gpValidatedIds()
+	if gpIds.is_empty():
+		return {}
+	return _gpMarkById(str(gpIds[gpIds.size() - 1]))
+
+
+# The validated selection ids, PUBLIC on purpose: the toolbox's comment-raising flow reads
+# them (a cross-class private touch would trip the architecture guard).
+# 经校验的选中 id，**刻意公开**：工具箱的「生成意见」流程要读它（跨类私有会被架构守卫
+# 拦下）。
+func gpSelectionIds() -> Array:
+	return _gpValidatedIds()
 
 
 func _gui_input(gpEvent: InputEvent) -> void:
@@ -168,7 +202,7 @@ func _gui_input(gpEvent: InputEvent) -> void:
 		if gpMb.button_index != MOUSE_BUTTON_LEFT:
 			return
 		if gpMb.pressed:
-			_gpOnPress(gpMb.position, gpMb.double_click)
+			_gpOnPress(gpMb)
 		else:
 			_gpOnRelease(gpMb.position)
 		accept_event()
@@ -178,21 +212,18 @@ func _gui_input(gpEvent: InputEvent) -> void:
 
 
 # While the in-place text editor is open, EVERY key is ours — most importantly letters like
-# "b" must never fall through to the app shortcut layer (the reported bug: typing b popped
-# the symbol backpack). / 就地文字编辑器打开期间，**一切按键归编辑器** —— 最要紧的是「b」
-# 这类字母绝不能漏到应用快捷键层（用户报告：输入 b 弹出图元背包）。
+# "b" must never fall through to the app shortcut layer (the reported b/backpack bug).
+# 就地文字编辑器打开期间，**一切按键归编辑器** —— 最要紧的是「b」这类字母绝不能漏到应用
+# 快捷键层（用户报告：输入 b 弹出图元背包）。
 func _unhandled_key_input(gpEvent: InputEvent) -> void:
-	if _gpTextEd != null and _gpTextEd.visible and gpEvent is InputEventKey:
-		var gpKey: InputEventKey = gpEvent as InputEventKey
-		if gpKey.pressed and gpKey.keycode == KEY_ESCAPE:
-			_gpCloseTextEd()
+	if _gpTextEd != null and _gpTextEd.gpSwallowKey(gpEvent):
 		get_viewport().set_input_as_handled()
 
 
-func _gpOnPress(gpLocal: Vector2, gpDouble: bool) -> void:
-	var gpWorld: Vector2 = _gpWorld(gpLocal)
+func _gpOnPress(gpMb: InputEventMouseButton) -> void:
+	var gpWorld: Vector2 = _gpWorld(gpMb.position)
 	var gpHitId: String = GPMarkEdit.gpHitMark(
-		GPReviewCoordinator.gpCommentsMarkups(), gpSheetId(), gpCanvas, gpLocal)
+		GPReviewCoordinator.gpCommentsMarkups(), gpSheetId(), gpCanvas, gpMb.position)
 	# The text tool edits text marks directly and creates on empty space.
 	# 文字工具：点中文字标就地编辑，点空白就地新建。
 	if gpTool == GPReviewMark.GP_KIND_TEXT:
@@ -206,28 +237,36 @@ func _gpOnPress(gpLocal: Vector2, gpDouble: bool) -> void:
 	# Any tool: double-click on a text mark = in-place edit.
 	# 任意工具：双击文字标 = 就地编辑。
 	var gpHit: Dictionary = _gpMarkById(gpHitId)
-	if gpDouble and not gpHit.is_empty() \
+	if gpMb.double_click and not gpHit.is_empty() \
 			and str(gpHit.get("kind", "")) == GPReviewMark.GP_KIND_TEXT:
 		_gpOpenTextEd(gpHit)
 		return
-	# Endpoint handles of the selected mark take precedence (reshape) — SELECT MODE ONLY,
-	# same rule as body selection. / 已选中笔迹的端点手柄优先（改形）—— **仅选择模式**，
+	# Endpoint handles of the PRIMARY mark take precedence (reshape) — SELECT MODE ONLY,
+	# same rule as body selection. / **主选**笔迹的端点手柄优先（改形）—— **仅选择模式**，
 	# 与点选同一规则。
 	var gpSel: Dictionary = _gpSelectedMark()
 	if gpIsSelectMode() and not gpSel.is_empty():
-		var gpHi: int = GPMarkEdit.gpHandleAt(GPMarkEdit.gpHandles(gpSel, gpCanvas), gpLocal)
+		var gpHi: int = GPMarkEdit.gpHandleAt(GPMarkEdit.gpHandles(gpSel, gpCanvas),
+			gpMb.position)
 		if gpHi >= 0:
 			_gpDragKind = "point"
 			_gpDragHandle = gpHi
 			_gpMoveOrig = GPMarkEdit.gpWorldPts(gpSel)
 			_gpWorkPts = _gpMoveOrig.duplicate()
 			return
-	# Body hit: select + whole-move drag — SELECTION ONLY, in select mode (2026-11-26
-	# ruling: the draw tools draw, the select button selects; no mode mixing).
-	# 点中笔迹：选中并整体拖移 —— **仅选择模式**（2026-11-26 拍板：绘图工具只画，选择键
-	# 只选；两种模式不混）。
+	# Body hit: select (shift/ctrl toggles into the MULTI set, 2026-11-29 ruling) +
+	# whole-move drag of the primary — SELECTION ONLY, in select mode.
+	# 点中笔迹：选中（shift / ctrl 并入**多选**集，2026-11-29 拍板）+ 主选整体拖移 ——
+	# **仅选择模式**。
 	if not gpHit.is_empty() and gpIsSelectMode():
-		gpSelectedId = str(gpHit.get("id", ""))
+		var gpHitStr: String = str(gpHit.get("id", ""))
+		if gpMb.shift_pressed or gpMb.ctrl_pressed or gpMb.meta_pressed:
+			if gpSelectedIds.has(gpHitStr):
+				gpSelectedIds.erase(gpHitStr)
+			else:
+				gpSelectedIds.append(gpHitStr)
+		elif not (gpSelectedIds.size() == 1 and gpSelectedIds[0] == gpHitStr):
+			gpSelectedIds = [gpHitStr] as Array[String]
 		_gpDragKind = "move"
 		_gpMoveFrom = gpWorld
 		_gpMoveOrig = GPMarkEdit.gpWorldPts(gpHit)
@@ -236,7 +275,7 @@ func _gpOnPress(gpLocal: Vector2, gpDouble: bool) -> void:
 	# Empty space (or body hit OUTSIDE select mode): select mode deselects; a draw tool
 	# starts a new stroke. / 空白处（或选择模式之外的笔迹）：选择模式取消选中；绘图工具
 	# 开始新一笔。
-	gpSelectedId = ""
+	gpSelectedIds = []
 	if gpIsSelectMode():
 		return
 	_gpDragKind = "draw"
@@ -303,85 +342,12 @@ func _gpCommit(gpPts: Array) -> void:
 	GPReviewCoordinator.gpAddMarkup(gpNorm)
 
 
-# ---- in-place text editor / 就地文字编辑器 ----
+# ---- in-place text editor (delegates to GPMarkTextEd) / 就地文字编辑器（代理） ----
 
-# Open the overlay editor: gpMark non-empty = edit that mark; empty = create at gpNewWorld.
-# 打开覆盖编辑器：gpMark 非空 = 编辑该标注；空 = 在 gpNewWorld 新建。
 func _gpOpenTextEd(gpMark: Dictionary, gpNewWorld: Vector2 = Vector2.ZERO) -> void:
-	_gpCloseTextEd()
-	_gpDropDrag()
-	if gpMark.is_empty():
-		_gpTextEdId = ""
-		_gpTextEdPt = gpNewWorld
-		_gpEnsureTextEd().text = ""
-	else:
-		var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpMark)
-		if gpNorm.is_empty():
-			return
-		_gpTextEdId = str(gpNorm.get("id", ""))
-		var gpP: Array = (gpNorm.get("pts", []) as Array)[0] as Array
-		_gpTextEdPt = Vector2(float(gpP[0]), float(gpP[1]))
-		_gpEnsureTextEd().text = str(gpNorm.get("text", ""))
-	var gpScr: Vector2 = gpCanvas.gpScreenFromWorld(_gpTextEdPt)
-	_gpTextEd.position = gpScr + Vector2(0.0, -13.0)
-	_gpTextEd.size = Vector2(220.0, 26.0)
-	_gpTextEd.visible = true
-	_gpTextEd.grab_focus()
-	_gpTextEd.caret_column = _gpTextEd.text.length()
-
-
-func _gpEnsureTextEd() -> LineEdit:
 	if _gpTextEd == null:
-		_gpTextEd = LineEdit.new()
-		_gpTextEd.visible = false
-		_gpTextEd.text_submitted.connect(_gpCommitTextEd)
-		_gpTextEd.focus_exited.connect(_gpCommitTextEd)
-		add_child(_gpTextEd)
-	return _gpTextEd
-
-
-func _gpCommitTextEd(_gpT: String = "") -> void:
-	# focus_exited also fires after we hide the editor — the visibility guard keeps the
-	# double commit out. / 我们隐藏编辑器后 focus_exited 仍会触发 —— 可见性守卫挡住二次提交。
-	if _gpTextEd == null or not _gpTextEd.visible:
-		return
-	var gpText: String = _gpTextEd.text.strip_edges()
-	var gpEditingId: String = _gpTextEdId
-	var gpPt: Vector2 = _gpTextEdPt
-	_gpTextEd.visible = false
-	_gpTextEdId = ""
-	_gpTextEdPt = Vector2.ZERO
-	if gpText == "":
-		return
-	if gpEditingId != "":
-		# Edit: same id, new text (undoable). / 编辑：同 id 改字（可撤销）。
-		var gpBefore: Dictionary = _gpMarkById(gpEditingId)
-		if gpBefore.is_empty() or str(gpBefore.get("text", "")) == gpText:
-			return
-		var gpAfter: Dictionary = gpBefore.duplicate(true)
-		gpAfter["text"] = gpText
-		GPReviewCoordinator.gpUpdateMark(gpBefore, gpAfter)
-		return
-	# Create: one text mark at the anchor. / 新建：锚点处一条文字标注。
-	var gpMark: Dictionary = {
-		"sheet_id": gpSheetId(),
-		"author": GPPermissions.gpSessionUser,
-		"at": Time.get_datetime_string_from_system(),
-		"kind": GPReviewMark.GP_KIND_TEXT,
-		"pts": GPReviewMark.gpSerializePts([gpPt]),
-		"text": gpText,
-	}
-	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpMark)
-	if not gpNorm.is_empty():
-		GPReviewCoordinator.gpAddMarkup(gpNorm)
-
-
-# Closing COMMITS the pending text (never silently discards what was typed). The commit's
-# own visibility guard keeps the re-entry (focus_exited after hide) out.
-# 关闭即**提交**未决文字（绝不静默丢弃已输入内容）。提交自身的可见性守卫挡住重入
-#（隐藏后的 focus_exited）。
-func _gpCloseTextEd() -> void:
-	_gpCommitTextEd()
+		_gpTextEd = GPMarkTextEd.new(self)
+	_gpTextEd.gpOpen(gpMark, gpNewWorld)
 
 
 # ---- lookups / 查找 ----
@@ -400,53 +366,46 @@ func _gpMarkById(gpId: String) -> Dictionary:
 	return {}
 
 
-# The selected mark, validated (missing / other sheet = silently deselected).
-# 选中的标注，带校验（已删 / 已切图纸 = 静默取消选中）。
-func _gpSelectedMark() -> Dictionary:
-	if gpSelectedId == "":
-		return {}
-	var gpM: Dictionary = _gpMarkById(gpSelectedId)
-	if gpM.is_empty() or str(gpM.get("sheet_id", "")) != gpSheetId():
-		gpSelectedId = ""
-		return {}
-	return gpM
-
-
 # ---- drawing / 绘制 ----
 
 func _draw() -> void:
 	if gpCanvas == null or gpCanvas.gpSheet == null:
 		return
 	var gpSid: String = gpSheetId()
-	# The REVIEW LAYER rule (2026-11-26 ruling): a loop-closed sheet's ink hides by
-	# default; the layer toggle forces it visible for a temporary look. Edit mode ignores
-	# this — the reviewer must always see what they edit.
-	# **校审图层**规则（2026-11-26 拍板）：闭环图纸的墨水默认隐藏；图层开关可临时强制
-	# 显示。编辑模式不受此限 —— 校审者必须始终看得见自己正在编辑的东西。
-	if not gpEditMode and gpSid != "" \
-			and GPReviewCoordinator.gpSheetLoopClosed(gpSid) \
-			and not GPReviewCoordinator.gpReviewLayerOn:
-		return
-	var gpSel: Dictionary = _gpSelectedMark()
 	var gpMarks: Array = GPReviewMark.gpForSheet(
 		GPReviewCoordinator.gpCommentsMarkups(), gpSid)
+	var gpBind: Dictionary = GPReviewCoordinator.gpBindingMap()
+	var gpSheetClosed: bool = GPReviewCoordinator.gpSheetLoopClosed(gpSid)
+	var gpLayerOn: bool = GPReviewCoordinator.gpReviewLayerOn
 	for gpRaw in gpMarks:
 		var gpM: Dictionary = gpRaw as Dictionary
 		# A mark being dragged is drawn from its working copy, not the stored one.
 		# 拖拽中的标注以工作副本绘制，不画存量形态。
 		if (_gpDragKind == "point" or _gpDragKind == "move") \
-				and str(gpM.get("id", "")) == gpSelectedId:
+				and str(gpM.get("id", "")) == str(_gpSelectedMark().get("id", "")):
 			continue
-		_gpDrawOne(gpM)
+		# Skip / gray / balloon live in GPMarkRender (the binding law).
+		# 跳过 / 变灰 / 气泡住 GPMarkRender（挂靠法则）。
+		GPMarkRender.gpDrawMark(self, gpCanvas, gpM, gpBind, gpEditMode, gpLayerOn,
+			gpSheetClosed)
 	# The live draft / working shape. / 实时草稿 / 工作形态。
 	if _gpDragKind == "draw" and gpTool != GPReviewMark.GP_KIND_TEXT \
 			and not _gpWorkPts.is_empty():
 		_gpDrawWorkPts(gpTool)
 	elif (_gpDragKind == "point" or _gpDragKind == "move") and not _gpWorkPts.is_empty():
-		_gpDrawWorkPts(str(gpSel.get("kind", "")))
-	# Selection adornments. / 选中装饰。
-	if not gpSel.is_empty():
-		_gpDrawSelection(gpSel)
+		_gpDrawWorkPts(str(_gpSelectedMark().get("kind", "")))
+	# Selection adornments (MULTI, 2026-11-29). / 选中装饰（**多选**，2026-11-29）。
+	for gpRawId in _gpValidatedIds():
+		_gpDrawPrims(_gpMarkById(str(gpRawId)), GP_SEL_COLOR)
+	# The locate FLASH: the comment the panel clicked flashes its bound marks.
+	# 定位**闪烁**：面板点击的意见使其挂靠标注闪烁。
+	if GPReviewCoordinator.gpHighlightFresh():
+		var gpC: Dictionary = GPReviewCoordinator.gpCommentById(
+			GPReviewCoordinator.gpHighlightCommentId)
+		for gpRawId2 in gpC.get("mark_ids", []) as Array:
+			var gpM2: Dictionary = _gpMarkById(str(gpRawId2))
+			if not gpM2.is_empty() and str(gpM2.get("sheet_id", "")) == gpSid:
+				_gpDrawPrims(gpM2, GP_SEL_COLOR)
 
 
 func _gpDrawWorkPts(gpKind: String) -> void:
@@ -456,22 +415,10 @@ func _gpDrawWorkPts(gpKind: String) -> void:
 	GPMarkEdit.gpDrawStroke(self, gpCanvas, gpScr, gpKind)
 
 
-func _gpDrawSelection(gpSel: Dictionary) -> void:
-	for gpRaw in GPMarkEdit.gpSelPrims(gpSel, gpCanvas, GP_SEL_COLOR):
+# The rim prims of one mark (selection AND flash share the look).
+# 一条标注的描边图元（选中与闪烁共用同一外观）。
+func _gpDrawPrims(gpM: Dictionary, gpColor: Color) -> void:
+	for gpRaw in GPMarkEdit.gpSelPrims(gpM, gpCanvas, gpColor):
 		var gpPrim: Dictionary = gpRaw as Dictionary
 		draw_rect(gpPrim["rect"] as Rect2, gpPrim["color"] as Color,
 			bool(gpPrim["filled"]), 1.5)
-
-
-func _gpDrawOne(gpM: Dictionary) -> Dictionary:
-	# Normalize again so hand-edited archives can never crash the renderer.
-	# 再次归一化，使手改存档永远无法击穿渲染器。
-	var gpNorm: Dictionary = GPReviewMark.gpNormalize(gpM)
-	if gpNorm.is_empty():
-		return {}
-	var gpPts: Array = GPMarkEdit.gpScreenPts(gpNorm, gpCanvas)
-	GPMarkEdit.gpDrawStroke(self, gpCanvas, gpPts, str(gpNorm.get("kind", "")))
-	if str(gpNorm.get("kind", "")) == GPReviewMark.GP_KIND_TEXT:
-		GPMarkEdit.gpDrawText(self, gpCanvas, gpPts[0] as Vector2,
-			str(gpNorm.get("text", "")))
-	return gpNorm

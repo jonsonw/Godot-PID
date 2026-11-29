@@ -429,3 +429,143 @@ func gpTestLayerAndExportToggles() -> void:
 	GPReviewCoordinator.gpReset()
 	gpEq(GPReviewCoordinator.gpExportMarks().size(), 0,
 		"the project reset must drop the export checkable")
+
+
+# ---- comment<->mark binding (2026-11-29 scheme C) / 意见与标注的挂靠（2026-11-29 方案 C）----
+
+# mark_ids normalization: legacy absent -> empty, junk dropped, duplicates deduped.
+# mark_ids 归一化：旧档缺席 -> 空，垃圾丢弃，重复去重。
+func gpTestMarkIdsNormalization() -> void:
+	var gpC: Dictionary = GPReviewComment.gpNormalize(
+		{"id": "c1", "text": "ok", "mark_ids": ["mk-a", "", 42, "mk-a", "mk-b"]})
+	gpEq((gpC.get("mark_ids", []) as Array).size(), 2,
+		"only the distinct non-empty string ids must survive")
+	gpEq(str((gpC.get("mark_ids", []) as Array)[0]), "mk-a",
+		"the first id must keep its position")
+	var gpOld: Dictionary = GPReviewComment.gpNormalize({"id": "c2", "text": "old"})
+	gpEq((gpOld.get("mark_ids", []) as Array).size(), 0,
+		"a legacy comment must normalize to an empty binding list")
+
+
+# The per-sheet balloon numbering: backfill in order, existing kept, max+1 per sheet.
+# 图内气泡编号：按表序回填，已有保留，各图 max+1。
+func gpTestBalloonNumbers() -> void:
+	var gpList: Array = GPReviewComment.gpEnsureNumbers([
+		GPReviewComment.gpNormalize({"id": "c1", "sheet_id": "s1", "text": "a"}),
+		GPReviewComment.gpNormalize({"id": "c2", "sheet_id": "s2", "text": "b", "no": 3}),
+		GPReviewComment.gpNormalize({"id": "c3", "sheet_id": "s1", "text": "c"}),
+	])
+	gpEq(int((gpList[0] as Dictionary).get("no", 0)), 1,
+		"the first s1 comment must take number 1")
+	gpEq(int((gpList[1] as Dictionary).get("no", 0)), 3,
+		"an existing number must survive untouched")
+	gpEq(int((gpList[2] as Dictionary).get("no", 0)), 2,
+		"the second s1 comment must take max+1 (per sheet)")
+	# Idempotent re-pass. / 幂等重跑。
+	var gpAgain: Array = GPReviewComment.gpEnsureNumbers(gpList)
+	gpEq(int((gpAgain[0] as Dictionary).get("no", 0)), 1,
+		"a re-pass must keep the assigned numbers (never recycled)")
+	gpEq(GPReviewComment.gpNoLabel(1), "R-01", "the label must be the R-NN form")
+	gpEq(GPReviewComment.gpNoLabel(0), "", "an unassigned number must render empty")
+
+
+# The BINDING law at the coordinator: capability-gated, 1 comment : N marks, a mark
+# already bound elsewhere never re-binds, dangling ids harmless.
+# 协调器处的**挂靠法则**：能力闸、1 意见 : N 标注、已挂靠到他处的标注不再改挂、悬空 id
+# 无害。
+func gpTestMarkBinding() -> void:
+	GPReviewCoordinator.gpReset()
+	GPReviewCoordinator.gpSyncFromPayload({}, [])
+	GPPermissions.gpSetProjectMatrix({})
+	# The mark itself must land first (reviewer session — the add gate), THEN the bind
+	# gate is probed under a designer / reviewer session.
+	# 标注必须先落库（校审者会话 —— 追加闸），**随后**再在设计者 / 校审者会话下探挂靠闸。
+	GPPermissions.gpSetSession("reviewer-a", ["reviewer"] as Array[String])
+	var gpM: Dictionary = GPReviewCoordinator.gpAddMarkup(
+		GPReviewMark.gpNormalize({"sheet_id": "s1", "pts": [[0.0, 0.0], [10.0, 0.0]]}))
+	var gpMid: String = str(gpM.get("id", ""))
+	GPReviewCoordinator.gpSetComments(GPReviewComment.gpEnsureNumbers(
+		[GPReviewComment.gpNew("c1", "s1", "li", "fix", "t0")]))
+	GPPermissions.gpSetSession("designer-a", ["designer"] as Array[String])
+	gpCheck(not GPReviewCoordinator.gpBindMarksToComment("c1", [gpMid]),
+		"a designer must NOT bind marks (the mutation gate)")
+	GPPermissions.gpSetSession("reviewer-a", ["reviewer"] as Array[String])
+	gpCheck(GPReviewCoordinator.gpBindMarksToComment("c1", [gpMid]),
+		"the reviewer binds the mark")
+	gpCheck(not GPReviewCoordinator.gpBindMarksToComment("c1", [gpMid]),
+		"an already-bound id must NOT re-bind (binding twice would double the balloon)")
+	gpCheck(not GPReviewCoordinator.gpBindMarksToComment("ghost", [gpMid]),
+		"a missing comment must refuse")
+	gpCheck(not GPReviewCoordinator.gpBindMarksToComment("c1", []),
+		"an empty id list must refuse")
+	# The binding map: state + number ride together. / 挂靠映射：状态与编号同行。
+	var gpBind: Dictionary = GPReviewCoordinator.gpBindingMap()
+	gpCheck(gpBind.has(gpMid), "the bound mark must appear in the binding map")
+	gpEq(int((gpBind[gpMid] as Dictionary).get("no", 0)), 1,
+		"the bound mark must carry its comment's balloon number")
+	# closed hides, rejected reads back through the state lookup, unbound is "".
+	# closed 隐藏、rejected 经状态查询读回、未挂靠为 ""。
+	gpEq(GPReviewCoordinator.gpCommentStateForMark(gpMid), GPReviewComment.GP_STATE_OPEN,
+		"a fresh bound mark must report its comment's open state")
+	gpEq(GPReviewCoordinator.gpCommentStateForMark("no-such"), "",
+		"an unbound mark must report an empty state")
+	var gpClosedC: Dictionary = GPReviewComment.gpNormalize(
+		{"id": "c2", "sheet_id": "s1", "author": "li", "text": "x", "state": "closed"})
+	GPReviewCoordinator.gpSetComments([gpClosedC])
+	gpEq(GPReviewCoordinator.gpCommentStateForMark(gpMid), "",
+		"after the comment list is replaced the old binding must be gone (no ghost)")
+	GPPermissions.gpClearSession()
+	GPReviewCoordinator.gpReset()
+
+
+# The batch delete by ids: one op, undo restores, foreign ids untouched.
+# 按 id 的**批量**删除：一个 op，撤销恢复，外部 id 不动。
+func gpTestBatchDelete() -> void:
+	GPReviewCoordinator.gpReset()
+	GPReviewCoordinator.gpSyncFromPayload({}, [])
+	GPPermissions.gpSetProjectMatrix({})
+	GPPermissions.gpSetSession("reviewer-a", ["reviewer"] as Array[String])
+	var gpA: Dictionary = GPReviewCoordinator.gpAddMarkup(
+		GPReviewMark.gpNormalize({"sheet_id": "s1", "pts": [[0.0, 0.0], [1.0, 1.0]]}))
+	var gpB: Dictionary = GPReviewCoordinator.gpAddMarkup(
+		GPReviewMark.gpNormalize({"sheet_id": "s1", "pts": [[2.0, 0.0], [3.0, 1.0]]}))
+	var gpC: Dictionary = GPReviewCoordinator.gpAddMarkup(
+		GPReviewMark.gpNormalize({"sheet_id": "s2", "pts": [[4.0, 0.0], [5.0, 1.0]]}))
+	gpEq(GPReviewCoordinator.gpDeleteMarksByIds(
+		[str(gpA.get("id", "")), str(gpB.get("id", "")), "ghost"]), 2,
+		"the batch must delete exactly its two real victims (the ghost is ignored)")
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 1,
+		"only the foreign sheet's mark must survive")
+	gpCheck(GPReviewCoordinator.gpUndo(), "the batch delete must be undoable")
+	gpEq(GPReviewCoordinator.gpCommentsMarkups().size(), 3,
+		"the undo must restore BOTH victims")
+	GPPermissions.gpClearSession()
+	GPReviewCoordinator.gpReset()
+
+
+# The export enrichment: a bound mark rides with its "_balloon" R-label; unbound marks
+# ride bare. / 导出富化：已挂靠标注随 "_balloon" R 号牌；未挂靠标注裸行。
+func gpTestExportBalloon() -> void:
+	GPReviewCoordinator.gpReset()
+	GPReviewCoordinator.gpSyncFromPayload({}, [])
+	GPPermissions.gpSetProjectMatrix({})
+	GPPermissions.gpSetSession("reviewer-a", ["reviewer"] as Array[String])
+	var gpM: Dictionary = GPReviewCoordinator.gpAddMarkup(
+		GPReviewMark.gpNormalize({"sheet_id": "s1", "pts": [[0.0, 0.0], [1.0, 1.0]]}))
+	var gpM2: Dictionary = GPReviewCoordinator.gpAddMarkup(
+		GPReviewMark.gpNormalize({"sheet_id": "s1", "pts": [[2.0, 0.0], [3.0, 1.0]]}))
+	GPReviewCoordinator.gpSetComments(GPReviewComment.gpEnsureNumbers([
+		GPReviewComment.gpNew("c1", "s1", "li", "fix", "t0", "", [], [str(gpM.get("id", ""))]),
+	]))
+	GPReviewCoordinator.gpToggleExportMarks()
+	var gpOut: Array = GPReviewCoordinator.gpExportMarks()
+	gpEq(gpOut.size(), 2, "both marks must ride the export")
+	gpEq(str((gpOut[0] as Dictionary).get("_balloon", "")), "R-01",
+		"the bound mark must carry its balloon label")
+	gpEq(str((gpOut[1] as Dictionary).get("_balloon", "")), "",
+		"the unbound mark must ride bare")
+	# The stored marks must NOT be mutated by the enrichment. / 富化**不得**改动存量标注。
+	gpCheck(not (GPReviewCoordinator.gpCommentsMarkups()[0] as Dictionary).has("_balloon"),
+		"the enrichment must be a copy (the archive never sees _balloon)")
+	GPPermissions.gpClearSession()
+	GPReviewCoordinator.gpReset()

@@ -47,12 +47,15 @@ const GP_MARK_HEAD: float = 14.0
 const GP_MARK_TEXT_H: float = 16.0
 const GP_MARK_DROP: float = 14.0
 const GP_MARK_LAYER: String = "REVIEW"
+# The balloon tag's world radius (2026-11-29 binding ruling; mirrors the screen affordance).
+# 气泡号牌的**世界半径**（2026-11-29 挂靠拍板；镜像屏幕可及件）。
+const GP_MARK_BALLOON_R: float = 18.0
 
 
 # Build print entities for one sheet's red-pen marks. Pure (no canvas, no clock); the
-# arrowhead is drawn as two open strokes (the print model has no fill op).
-# 为一张图纸的红笔标注构建打印实体。纯函数（无画布、无时钟）；箭头头部以两段开放笔
-# 画出（打印模型无填充 op）。
+# arrowhead is two open strokes (no fill op); a "_balloon" label rides as a disc + text.
+# 为一张图纸的红笔标注构建打印实体。纯函数（无画布、无时钟）；箭头头部为两段开放笔
+#（打印模型无填充 op）；带 "_balloon" 标签的标注随圆盘 + 号牌出纸。
 static func gpMarkEntities(gpMarks: Array, gpSheetId: String) -> Array[Dictionary]:
 	var gpOut: Array[Dictionary] = []
 	for gpRaw in gpMarks:
@@ -65,26 +68,32 @@ static func gpMarkEntities(gpMarks: Array, gpSheetId: String) -> Array[Dictionar
 			if gpP != null and gpP.size() >= 2:
 				gpPts.append(Vector2(float(gpP[0]), float(gpP[1])))
 		match str(gpM.get("kind", "")):
-			"freehand", "line":
+			"freehand", "line", "arrow":
 				if gpPts.size() >= 2:
 					gpOut.append({"op": GPPrintModel.GP_OP_POLY, "pts": gpPts,
 						"closed": false, "w": GP_MARK_W, "layer": GP_MARK_LAYER})
-			"arrow":
-				if gpPts.size() >= 2:
-					gpOut.append({"op": GPPrintModel.GP_OP_POLY, "pts": gpPts,
-						"closed": false, "w": GP_MARK_W, "layer": GP_MARK_LAYER})
+				if gpPts.size() >= 2 and str(gpM.get("kind", "")) == "arrow":
 					var gpDir: Vector2 = (gpPts[1] - gpPts[0]).normalized()
 					if gpDir != Vector2.ZERO:
 						var gpSide: Vector2 = Vector2(-gpDir.y, gpDir.x)
 						var gpBase: Vector2 = gpPts[1] - gpDir * GP_MARK_HEAD
 						for gpSgn: float in [-1.0, 1.0]:
-							gpOut.append({"op": GPPrintModel.GP_OP_LINE,
-								"a": gpPts[1], "b": gpBase + gpSide * (GP_MARK_HEAD * 0.36) * gpSgn,
+							gpOut.append({"op": GPPrintModel.GP_OP_LINE, "a": gpPts[1],
+								"b": gpBase + gpSide * (GP_MARK_HEAD * 0.36) * gpSgn,
 								"w": GP_MARK_W, "layer": GP_MARK_LAYER})
 			"text":
 				if gpPts.size() >= 1 and not str(gpM.get("text", "")).is_empty():
 					GPPrintModel.gpPushText(gpOut, gpPts[0] + Vector2(0.0, GP_MARK_DROP),
 						str(gpM.get("text", "")), GP_MARK_TEXT_H, "l", GP_MARK_LAYER)
+		# A bound mark rides with its R-number disc at the bbox center.
+		# 已挂靠标注随 R 号圆盘出纸，位置取包围盒中心。
+		var gpBalloon: String = str(gpM.get("_balloon", ""))
+		var gpC: Array = GPReviewMark.gpStrokeCenter(gpM) if gpBalloon != "" else []
+		if not gpC.is_empty():
+			var gpAt: Vector2 = Vector2(float((gpC[0] as Array)[0]), float((gpC[0] as Array)[1]))
+			GPPrintModel.gpPushCircle(gpOut, gpAt, GP_MARK_BALLOON_R, GP_MARK_W, GP_MARK_LAYER)
+			GPPrintModel.gpPushText(gpOut, gpAt, gpBalloon, GP_MARK_TEXT_H, "c",
+				GP_MARK_LAYER, GPPrintModel.GP_VALIGN_MIDDLE)
 	return gpOut
 
 
