@@ -165,3 +165,90 @@ func gpTestRecordExport() -> void:
 		{} as Dictionary)
 	gpEq(gpFail.gpCode, "review.no_output_dir",
 		"a missing output dir must refuse with the honest code")
+
+
+# W16b (ADR-50 amendment) chain EDITING: add / remove / move / rename are pure list
+# surgery over an ALREADY order-generic model — 2..4+ levels all walk; reorder changes
+# the walk order; pending sheets guard removal. / W16b（ADR-50 补充）链**编辑**：增删移序
+# 改名是对**本就顺序无关**模型的纯列表手术 —— 2..4+ 级都能走通；移序改变流转顺序；
+# 在途图纸为删除提供防护。
+func gpTestChainEditing() -> void:
+	var gpC: Dictionary = GPReviewChain.gpDefaultChain()
+	# ADD appends one level with a fresh unique id; the source chain stays untouched
+	# (purity). / 增：追加一级带新唯一 id；源链不动（纯函数）。
+	gpEq((gpC.get("levels", []) as Array).size(), 3, "the default chain keeps three levels")
+	var gp4: Dictionary = GPReviewChain.gpAddLevel(gpC, "会审")
+	gpEq((gp4.get("levels", []) as Array).size(), 4, "add appends exactly one level")
+	gpEq((gpC.get("levels", []) as Array).size(), 3, "add must NOT mutate the source chain")
+	var gpNewId: String = str(((gp4.get("levels", []) as Array)[3] as Dictionary).get("id", ""))
+	gpCheck(gpNewId.begins_with("lvl") and gpNewId.length() > 3,
+		"the fresh level id must be a lvl<n> machine key")
+	gpEq(GPReviewChain.gpFreshLevelId(gpC), "lvl1",
+		"the first free id starts at lvl1")
+	# A 2-level chain walks end to end. / 两级链也能走通全程。
+	var gp2: Dictionary = {"enabled": true, "levels": [
+		{"id": "a", "name": "A", "reviewer": "li"},
+		{"id": "b", "name": "B", "reviewer": "wang"},
+	] as Array}
+	var gpSub: Dictionary = GPReviewWorkflow.gpSubmit(gp2, [] as Array, "s1",
+		"zhang", "zhang", true)
+	gpCheck(bool(gpSub.get("ok", false)), "a 2-level chain must accept the submit")
+	gpEq(str(gpSub.get("state", "")), "in:a", "the submit must land on the FIRST level")
+	var gpFlows: Array = gpSub.get("flows", []) as Array
+	var gpAdv1: Dictionary = GPReviewWorkflow.gpSignAndAdvance(gp2, gpFlows, "s1",
+		"li", "zhang", true)
+	gpEq(str(gpAdv1.get("state", "")), "in:b", "level A must advance to level B")
+	var gpAdv2: Dictionary = GPReviewWorkflow.gpSignAndAdvance(gp2,
+		gpAdv1.get("flows", []) as Array, "s1", "wang", "zhang", true)
+	gpEq(str(gpAdv2.get("state", "")), "approved",
+		"the LAST level must advance straight to approved")
+	# A 4-level chain: the next state follows the ARRAY order, not a fixed trio.
+	# 四级链：下一状态跟随**数组顺序**，而非固定三件套。
+	gpEq(GPReviewWorkflow.gpNextState(gp4, "approve"), "in:" + gpNewId,
+		"the 4th chain level must follow the array order")
+	# MOVE reorders the walk; ids are stable so in-flight states stay valid.
+	# 移序改变流转路径；id 稳定，在途状态不受影响。
+	var gpMoved: Dictionary = GPReviewChain.gpMoveLevel(gp4, "check", 1)
+	gpEq(str(((gpMoved.get("levels", []) as Array)[1] as Dictionary).get("id", "")), "check",
+		"move +1 must swap the level one slot down")
+	gpEq(GPReviewWorkflow.gpNextState(gpMoved, "audit"), "in:check",
+		"the walk order must follow the NEW array order")
+	var gpClamp: Dictionary = GPReviewChain.gpMoveLevel(gpMoved, "check", 99)
+	gpEq(str(((gpClamp.get("levels", []) as Array)[3] as Dictionary).get("id", "")), "check",
+		"an over-range move must clamp at the tail")
+	# RENAME changes only the display name; the id never moves.
+	# 改名只动显示名；id 永不变。
+	var gpRenamed: Dictionary = GPReviewChain.gpRenameLevel(gp4, "check", "初校")
+	gpEq(str(((gpRenamed.get("levels", []) as Array)[0] as Dictionary).get("id", "")), "check",
+		"rename must keep the machine id")
+	gpEq(str(((gpRenamed.get("levels", []) as Array)[0] as Dictionary).get("name", "")), "初校",
+		"rename must change the display name")
+	# REMOVE drops the level; PENDING sheets guard the caller's refusal.
+	# 删除移除该级；在途图纸为调用方拒绝提供依据。
+	var gpFlows2: Array = [{"sheet_id": "s1", "state": "in:audit"}] as Array
+	var gpPending: Array[String] = GPReviewWorkflow.gpSheetsPendingAt(gpFlows2, "audit")
+	gpEq(gpPending.size(), 1, "the pending lookup must find the in-flight sheet")
+	gpEq(gpPending[0], "s1", "the pending sheet id must match")
+	gpEq(GPReviewWorkflow.gpSheetsPendingAt(gpFlows2, "check").size(), 0,
+		"a level nobody waits at must report zero pending sheets")
+	var gpRemoved: Dictionary = GPReviewChain.gpRemoveLevel(gp4, gpNewId)
+	gpEq((gpRemoved.get("levels", []) as Array).size(), 3,
+		"remove must drop exactly one level")
+	gpEq(gpReviewChainLevelIndex(gpRemoved, gpNewId), -1,
+		"the removed id must vanish from the chain")
+	# The gate accepts an arbitrary-shaped chain (2 levels, enabled).
+	# 出图闸接受任意形态的链（两级、启用）。
+	var gpGateMiss: Array[Dictionary] = GPReviewChain.gpGate(gp2, [] as Array,
+		[] as Array, "s1", "zhang", true, true, [] as Array)
+	gpEq(gpGateMiss.size(), 2, "a 2-level chain must ask for exactly its own two levels")
+
+
+# Index helper for the removal assertion (keeps the test self-contained).
+# 删除断言用的下标助手（保持测试自包含）。
+func gpReviewChainLevelIndex(gpChain: Dictionary, gpLevelId: String) -> int:
+	var gpI: int = 0
+	for gpRaw in gpChain.get("levels", []) as Array:
+		if str((gpRaw as Dictionary).get("id", "")) == gpLevelId:
+			return gpI
+		gpI += 1
+	return -1

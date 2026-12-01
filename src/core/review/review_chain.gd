@@ -158,6 +158,84 @@ static func gpSelfBlockedLevels(gpChain: Dictionary, gpOwner: String) -> Array[S
 	return gpOut
 
 
+# ---- CHAIN EDITING (W16b / ADR-50 amendment): pure list surgery for the manager's
+# config dialog. The chain model was ALWAYS order-generic (any level count, any order);
+# these helpers merely expose it. Ids are stable machine keys: reorder / rename keeps
+# every in-flight state valid; REMOVE is the caller's responsibility to guard (see
+# GPReviewWorkflow.gpSheetsPendingAt).
+# ---- 链**编辑**（W16b / ADR-50 补充）：管理者配置弹窗的纯列表手术。链模型**本就**
+# 顺序无关（任意级数、任意顺序）；这里只是把它暴露出来。级别 id 是稳定机器键：移序 /
+# 改名不破坏任何在途状态；删除级别的在途防护由调用方负责（见 GPReviewWorkflow.gpSheetsPendingAt）。
+
+# The first free "lvl<n>" id. / 第一个空闲的 "lvl<n>" id。
+static func gpFreshLevelId(gpChain: Dictionary) -> String:
+	var gpUsed: Dictionary = {}
+	for gpRaw in gpChain.get("levels", []) as Array:
+		gpUsed[str((gpRaw as Dictionary).get("id", ""))] = true
+	var gpN: int = 1
+	while gpUsed.has("lvl%d" % gpN):
+		gpN += 1
+	return "lvl%d" % gpN
+
+
+# APPEND one level (fresh id, given display name). Pure: returns a new chain.
+# 追加一级（新 id、给定显示名）。纯函数：返回新链。
+static func gpAddLevel(gpChain: Dictionary, gpName: String) -> Dictionary:
+	var gpOut: Dictionary = gpChain.duplicate(true)
+	var gpLevels: Array = (gpOut.get("levels", []) as Array).duplicate(true)
+	var gpId: String = gpFreshLevelId(gpChain)
+	gpLevels.append({"id": gpId, "name": gpName, "reviewer": ""})
+	gpOut["levels"] = gpLevels
+	return gpOut
+
+
+# REMOVE one level by id (absent id = unchanged). Pure: returns a new chain.
+# 按 id 删除一级（id 缺席 = 原样）。纯函数：返回新链。
+static func gpRemoveLevel(gpChain: Dictionary, gpLevelId: String) -> Dictionary:
+	var gpOut: Dictionary = gpChain.duplicate(true)
+	var gpLevels: Array = []
+	for gpRaw in gpChain.get("levels", []) as Array:
+		var gpL: Dictionary = gpRaw as Dictionary
+		if str(gpL.get("id", "")) != gpLevelId:
+			gpLevels.append(gpL.duplicate(true))
+	gpOut["levels"] = gpLevels
+	return gpOut
+
+
+# MOVE one level by id one slot up (-1) or down (+1), clamped at the ends — the FLOW
+# ORDER the sheet walks through. Pure: returns a new chain.
+# 按 id 把某级上移（-1）或下移（+1）一格，端点截断 —— 这就是图纸的**流转顺序**。
+# 纯函数：返回新链。
+static func gpMoveLevel(gpChain: Dictionary, gpLevelId: String, gpDelta: int) -> Dictionary:
+	var gpOut: Dictionary = gpChain.duplicate(true)
+	var gpLevels: Array = (gpOut.get("levels", []) as Array).duplicate(true)
+	for gpI in range(gpLevels.size()):
+		var gpL: Dictionary = gpLevels[gpI] as Dictionary
+		if str(gpL.get("id", "")) == gpLevelId:
+			var gpJ: int = clampi(gpI + gpDelta, 0, gpLevels.size() - 1)
+			if gpJ != gpI:
+				var gpTmp: Dictionary = gpLevels[gpJ] as Dictionary
+				gpLevels[gpJ] = gpL
+				gpLevels[gpI] = gpTmp
+			break
+	gpOut["levels"] = gpLevels
+	return gpOut
+
+
+# RENAME one level's DISPLAY name (the id never changes). Pure: returns a new chain.
+# 改某级的**显示名**（id 永不变）。纯函数：返回新链。
+static func gpRenameLevel(gpChain: Dictionary, gpLevelId: String, gpName: String) -> Dictionary:
+	var gpOut: Dictionary = gpChain.duplicate(true)
+	var gpLevels: Array = (gpOut.get("levels", []) as Array).duplicate(true)
+	for gpRaw in gpLevels:
+		var gpL: Dictionary = gpRaw as Dictionary
+		if str(gpL.get("id", "")) == gpLevelId:
+			gpL["name"] = gpName
+			break
+	gpOut["levels"] = gpLevels
+	return gpOut
+
+
 # THE ISSUE GATE for one sheet. Returns the list of missing items (empty = pass); each item
 # is {"code", "detail", "params"} so the UI can render a per-item checklist (ADR-48 dialog).
 # W16 (ADR-50): gpFlows carries the workflow states — the flow check engages ONLY for a

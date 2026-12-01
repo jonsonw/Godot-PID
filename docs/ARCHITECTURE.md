@@ -3,8 +3,8 @@
 > English: a quick read for GitHub visitors. Authoritative full version: `G-PID_项目架构说明_20260908.html` (workspace `架构/交付/`).
 > 中文：供 GitHub 访客速读。权威完整版见工作区 `架构/交付/G-PID_项目架构说明_20260908.html`。
 >
-> **基线 2026-12-01（ADR-50 校审链流程化 + GPENC2 明文头）**：`src/**/*.gd` **343 文件 / 92,133 行**，Godot 4.7。
-> 门禁：导入 0 错 · GPGTest **146 套 / 11,876 断言 / 0 失败** · GUT 5/5 passing · 编译与冒烟 `SCRIPT ERROR` 基线 2（open_end / popup_helper）。
+> **基线 2026-12-01（ADR-50 校审链流程化 + GPENC2 明文头 + 链编辑 D7）**：`src/**/*.gd` **346 文件 / 92,375 行**，Godot 4.7。
+> 门禁：导入 0 错 · GPGTest **146 套 / 11,897 断言 / 0 失败** · GUT 5/5 passing · 编译与冒烟 `SCRIPT ERROR` 基线 2（open_end / popup_helper）。
 > **本文件是基线数字的唯一出处** —— 其它文档引用它，不复制（复制来的数字第二次修改就会变成谎）。
 > 与代码冲突之处，一律以代码为准。
 

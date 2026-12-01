@@ -116,6 +116,20 @@ static func gpHasFlow(gpFlows: Array, gpSheetId: String) -> bool:
 	return false
 
 
+# W16b: sheet ids currently pending AT one level (in:<levelId>) — the config dialog's
+# remove-guard data source: a level with in-flight sheets must not be deleted; the
+# manager returns or signs those sheets first.
+# W16b：当前停在**某一级**待审（in:<levelId>）的图纸 id —— 配置弹窗删除防护的数据源：
+# 有在途图纸的级别不可删；管理者须先退回或签出这些图纸。
+static func gpSheetsPendingAt(gpFlows: Array, gpLevelId: String) -> Array[String]:
+	var gpOut: Array[String] = []
+	for gpRaw in gpFlows:
+		var gpF: Dictionary = gpRaw as Dictionary
+		if gpNormalizeState(str(gpF.get("state", ""))) == GP_ST_IN + gpLevelId:
+			gpOut.append(str(gpF.get("sheet_id", "")))
+	return gpOut
+
+
 # The level id a pending state points at ("" when draft / approved).
 # 待审状态所指向的级别 id（draft / approved 时为空）。
 static func gpPendingLevelId(gpState: String) -> String:
