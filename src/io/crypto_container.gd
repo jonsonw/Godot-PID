@@ -12,9 +12,20 @@ extends RefCounted
 # 读写收敛到**两把刀**，使所有整档消费者（名单落盘、未来导出器）免费获得加密能力（I1 修复）。
 #
 # File layout / 文件布局:
-#   GPENC1\n | salt(16) | iv(16) | ciphertext | hmac(32)
-#   mac = HMAC-SHA256(macKey, magic + salt + iv + ciphertext)
+#   GPENC1 (legacy, read-only): GPENC1\n | salt(16) | iv(16) | ciphertext | hmac(32)
+#     mac = HMAC-SHA256(macKey, "GPENC1" + salt + iv + ciphertext)
+#   GPENC2 (W16, written): GPENC2\n | header_json\n | salt(16) | iv(16) | ciphertext | hmac(32)
+#     header_json = {"rev": "<revision hash>"} — PLAINTEXT, so the optimistic concurrency
+#     check works while LOCKED (no password, no decrypt); the header is INSIDE the MAC,
+#     so forging a revision breaks the verify loudly.
+#     header_json = {"rev": "..."} —— **明文**，锁定态也能做乐观并发校验（无密码、不解密）；
+#     明文头在 MAC **之内**，伪造修订会响亮地验签失败。
 #   keys = PBKDF2-SHA256(password, salt, 100000, 64) -> encKey(32) || macKey(32)
+#
+# Migration (2026-12-01 user ruling): GPENC1 archives are READ compatibly; the first
+# save of an unlocked session rewrites the file as GPENC2 automatically.
+# 迁移（2026-12-01 用户拍板）：GPENC1 旧档**兼容读**；解锁会话的第一次保存自动升级为
+# GPENC2。
 #
 # Session rules / 会话规则:
 # - The password lives ONLY in memory (statics), bound to ONE path, cleared by gpLock()
@@ -30,6 +41,7 @@ extends RefCounted
 # 编码规范：所有变量显式声明类型；函数全部静态。
 
 const GP_MAGIC: PackedByteArray = [0x47, 0x50, 0x45, 0x4E, 0x43, 0x31]  # "GPENC1"
+const GP_MAGIC2_STR: String = "GPENC2"
 const GP_SALT_LEN: int = 16
 const GP_IV_LEN: int = 16
 const GP_MAC_LEN: int = 32
@@ -68,15 +80,40 @@ static func gpIsUnlocked(gpPath: String) -> bool:
 	return gpSessionPassword != "" and gpSessionPath == gpPath
 
 
-# Whether a file carries the container magic (cheap 6-byte peek; missing file = false).
-# 文件是否带容器魔数（廉价的 6 字节窥视；文件缺失 = false）。
+# Whether a file carries a container magic (cheap 6-byte peek; missing file = false).
+# Both GPENC1 and GPENC2 count. / 文件是否带容器魔数（廉价的 6 字节窥视；文件缺失 = false）。
+# GPENC1 与 GPENC2 均算。
 static func gpIsEncrypted(gpPath: String) -> bool:
 	var gpF: FileAccess = FileAccess.open(gpPath, FileAccess.READ)
 	if gpF == null:
 		return false
 	var gpHead: PackedByteArray = gpF.get_buffer(6)
 	gpF.close()
-	return gpHead == PackedByteArray(GP_MAGIC)
+	return gpHead == PackedByteArray(GP_MAGIC) \
+		or gpHead == GP_MAGIC2_STR.to_utf8_buffer()
+
+
+# Peek the PLAINTEXT header revision of a GPENC2 container WITHOUT unlocking ("" for
+# GPENC1 / plaintext / absent). The whole optimistic-concurrency enabler (W16).
+# 免解锁窥视 GPENC2 容器**明文头**里的修订哈希（GPENC1 / 明文 / 缺席返回 ""）。
+# 乐观并发校验的整个使能点（W16）。
+static func gpHeaderRevision(gpPath: String) -> String:
+	var gpF: FileAccess = FileAccess.open(gpPath, FileAccess.READ)
+	if gpF == null:
+		return ""
+	var gpHead: PackedByteArray = gpF.get_buffer(512)
+	gpF.close()
+	if gpHead.slice(0, 6) != GP_MAGIC2_STR.to_utf8_buffer():
+		return ""
+	var gpNl1: int = gpHead.find(0x0A, 6)
+	var gpNl2: int = (gpHead.find(0x0A, gpNl1 + 1) if gpNl1 >= 0 else -1)
+	if gpNl1 < 0 or gpNl2 < 0:
+		return ""
+	var gpParsed: Variant = JSON.parse_string(
+		gpHead.slice(gpNl1 + 1, gpNl2).get_string_from_utf8())
+	if not (gpParsed is Dictionary):
+		return ""
+	return str((gpParsed as Dictionary).get("rev", ""))
 
 
 # Unlock: verify by decrypting (MAC check); on success bind the password to the path.
@@ -138,10 +175,26 @@ static func gpChangePassword(gpPath: String, gpNewPassword: String) -> GPIOResul
 	return gpWrite
 
 
+# Export a PLAINTEXT JSON backup of an archive (W16 B5). Requires the session to hold
+# the password for an encrypted archive; a plaintext archive needs no unlock. The
+# CONFIRMATION dialog (the plaintext risk) is the caller's duty.
+# 导出存档的**明文** JSON 备份（W16 B5）。加密档要求会话持其密码；明文档无需解锁。
+# （明文风险的）确认弹窗由调用方负责。
+static func gpBackupPlaintext(gpPath: String, gpDestPath: String) -> GPIOResult:
+	if gpIsEncrypted(gpPath) and not gpIsUnlocked(gpPath):
+		return GPIOResult.gpFailure(GP_ERR_LOCKED, "status.crypto_locked", gpPath)
+	var gpRead: GPIOResult = gpReadFullDict(gpPath)
+	if not gpRead.gpIsOk():
+		return gpRead
+	return GPAtomicFile.gpWriteJsonAtomic(gpDestPath, gpRead.gpPayload as Dictionary)
+
+
 # ---- internals / 内部 ----
 
-# Serialize -> pad -> CBC encrypt -> MAC -> atomic bytes.
-# 序列化 → 填充 → CBC 加密 → MAC → 原子写出。
+# Serialize -> pad -> CBC encrypt -> MAC -> atomic bytes. ALWAYS GPENC2 now (the W16
+# plaintext-header shape); an unlocked GPENC1 archive upgrades on its first save.
+# 序列化 → 填充 → CBC 加密 → MAC → 原子写出。现在**恒写 GPENC2**（W16 明文头形态）；
+# 已解锁的 GPENC1 旧档在第一次保存时自动升级。
 static func _gpEncryptDict(gpPath: String, gpDict: Dictionary, gpPassword: String) -> GPIOResult:
 	var gpJson: String = JSON.stringify(gpDict, "\t")
 	var gpPlain: PackedByteArray = gpJson.to_utf8_buffer()
@@ -159,12 +212,22 @@ static func _gpEncryptDict(gpPath: String, gpDict: Dictionary, gpPassword: Strin
 	# Godot 4 API：密文由 update() 返回；finish() 只收尾（void）。
 	var gpCipher: PackedByteArray = gpCtx.update(gpPadded)
 	gpCtx.finish()
-	var gpMacData: PackedByteArray = PackedByteArray(GP_MAGIC)
+	# The GPENC2 plaintext header: the revision hash ONLY (2026-12-01 user ruling —
+	# the revisions LIST keeps riding the encrypted payload). Inside the MAC, so a
+	# forged revision fails the verify loudly.
+	# GPENC2 明文头：**只有**修订哈希（2026-12-01 用户拍板 —— 修订清单仍随加密载荷）。
+	# 头在 MAC 之内，伪造修订会响亮地验签失败。
+	var gpHeader: PackedByteArray = JSON.stringify(
+		{"rev": str(gpDict.get("revision", ""))}).to_utf8_buffer()
+	var gpMacData: PackedByteArray = GP_MAGIC2_STR.to_utf8_buffer()
+	gpMacData.append_array(gpHeader)
 	gpMacData.append_array(gpSalt)
 	gpMacData.append_array(gpIv)
 	gpMacData.append_array(gpCipher)
 	var gpMac: PackedByteArray = gpHmacSha256(gpMacKey, gpMacData)
-	var gpOut: PackedByteArray = PackedByteArray(GP_MAGIC)
+	var gpOut: PackedByteArray = GP_MAGIC2_STR.to_utf8_buffer()
+	gpOut.append(0x0A)
+	gpOut.append_array(gpHeader)
 	gpOut.append(0x0A)
 	gpOut.append_array(gpSalt)
 	gpOut.append_array(gpIv)
@@ -180,26 +243,71 @@ static func _gpEncryptDict(gpPath: String, gpDict: Dictionary, gpPassword: Strin
 	return GPIOResult.gpSuccess("io.crypto_encrypted", gpPath)
 
 
-# Verify MAC FIRST, then decrypt, then parse. Any failure refuses honestly.
-# 先验 MAC，再解密，再解析。任何失败都如实拒绝。
+# Verify MAC FIRST, then decrypt, then parse. Dispatches on the magic: GPENC1 (legacy)
+# keeps its exact old layout, GPENC2 carries the plaintext header line. Any failure
+# refuses honestly.
+# 先验 MAC，再解密，再解析。按魔数分流：GPENC1（旧格式）保持原布局，GPENC2 携带明文
+# 头行。任何失败都如实拒绝。
 static func _gpDecryptBytes(gpPath: String, gpPassword: String) -> GPIOResult:
 	var gpBytes: PackedByteArray = GPFileGateway.gpReadBytes(gpPath)
 	var gpMinLen: int = 6 + 1 + GP_SALT_LEN + GP_IV_LEN + GP_MAC_LEN
-	if gpBytes.size() <= gpMinLen or gpBytes.slice(0, 6) != PackedByteArray(GP_MAGIC):
+	if gpBytes.size() <= gpMinLen:
 		return GPIOResult.gpFailure(GP_ERR_CORRUPT, "status.crypto_corrupt", gpPath)
-	var gpSalt: PackedByteArray = gpBytes.slice(7, 7 + GP_SALT_LEN)
-	var gpIv: PackedByteArray = gpBytes.slice(7 + GP_SALT_LEN,
-		7 + GP_SALT_LEN + GP_IV_LEN)
+	var gpMagic1: PackedByteArray = PackedByteArray(GP_MAGIC)
+	var gpMagic2: PackedByteArray = GP_MAGIC2_STR.to_utf8_buffer()
+	var gpSalt: PackedByteArray
+	var gpIv: PackedByteArray
+	var gpCipher: PackedByteArray
+	var gpMac: PackedByteArray
+	var gpMacData: PackedByteArray
+	if gpBytes.slice(0, 6) == gpMagic2:
+		# GPENC2: GPENC2\n | header\n | salt | iv | cipher | mac
+		# GPENC2：GPENC2\n | 头\n | salt | iv | 密文 | mac
+		var gpNl1: int = gpBytes.find(0x0A, 6)
+		var gpNl2: int = gpBytes.find(0x0A, gpNl1 + 1) if gpNl1 >= 0 else -1
+		if gpNl1 < 0 or gpNl2 < 0:
+			return GPIOResult.gpFailure(GP_ERR_CORRUPT, "status.crypto_corrupt", gpPath)
+		var gpHeader: PackedByteArray = gpBytes.slice(gpNl1 + 1, gpNl2)
+		gpSalt = gpBytes.slice(gpNl2 + 1, gpNl2 + 1 + GP_SALT_LEN)
+		gpIv = gpBytes.slice(gpNl2 + 1 + GP_SALT_LEN,
+			gpNl2 + 1 + GP_SALT_LEN + GP_IV_LEN)
+		var gpBody2: int = gpNl2 + 1 + GP_SALT_LEN + GP_IV_LEN
+		var gpTail2: int = gpBytes.size() - GP_MAC_LEN
+		if gpTail2 <= gpBody2:
+			return GPIOResult.gpFailure(GP_ERR_CORRUPT, "status.crypto_corrupt", gpPath)
+		gpCipher = gpBytes.slice(gpBody2, gpTail2)
+		gpMac = gpBytes.slice(gpTail2, gpBytes.size())
+		gpMacData = GP_MAGIC2_STR.to_utf8_buffer()
+		gpMacData.append_array(gpHeader)
+		gpMacData.append_array(gpSalt)
+		gpMacData.append_array(gpIv)
+		gpMacData.append_array(gpCipher)
+		return _gpFinishDecrypt(gpPath, gpPassword, gpSalt, gpIv, gpCipher, gpMac,
+			gpMacData)
+	if gpBytes.slice(0, 6) != gpMagic1:
+		return GPIOResult.gpFailure(GP_ERR_CORRUPT, "status.crypto_corrupt", gpPath)
+	# GPENC1 (legacy): GPENC1\n | salt | iv | cipher | mac
+	# GPENC1（旧格式）：GPENC1\n | salt | iv | 密文 | mac
+	gpSalt = gpBytes.slice(7, 7 + GP_SALT_LEN)
+	gpIv = gpBytes.slice(7 + GP_SALT_LEN, 7 + GP_SALT_LEN + GP_IV_LEN)
 	var gpBody: int = 7 + GP_SALT_LEN + GP_IV_LEN
 	var gpTail: int = gpBytes.size() - GP_MAC_LEN
-	var gpCipher: PackedByteArray = gpBytes.slice(gpBody, gpTail)
-	var gpMac: PackedByteArray = gpBytes.slice(gpTail, gpBytes.size())
-	var gpIters: int = gpIterationsOverride if gpIterationsOverride > 0 else GP_ITERATIONS
-	var gpKeys: PackedByteArray = gpPbkdf2(gpPassword, gpSalt, gpIters, GP_KEY_LEN)
-	var gpMacData: PackedByteArray = PackedByteArray(GP_MAGIC)
+	gpCipher = gpBytes.slice(gpBody, gpTail)
+	gpMac = gpBytes.slice(gpTail, gpBytes.size())
+	gpMacData = gpMagic1.duplicate()
 	gpMacData.append_array(gpSalt)
 	gpMacData.append_array(gpIv)
 	gpMacData.append_array(gpCipher)
+	return _gpFinishDecrypt(gpPath, gpPassword, gpSalt, gpIv, gpCipher, gpMac, gpMacData)
+
+
+# The shared decrypt tail: PBKDF2 -> MAC verify -> AES -> JSON parse.
+# 解密的共用尾段：PBKDF2 → 验 MAC → AES → JSON 解析。
+static func _gpFinishDecrypt(gpPath: String, gpPassword: String, gpSalt: PackedByteArray,
+		gpIv: PackedByteArray, gpCipher: PackedByteArray, gpMac: PackedByteArray,
+		gpMacData: PackedByteArray) -> GPIOResult:
+	var gpIters: int = gpIterationsOverride if gpIterationsOverride > 0 else GP_ITERATIONS
+	var gpKeys: PackedByteArray = gpPbkdf2(gpPassword, gpSalt, gpIters, GP_KEY_LEN)
 	if gpHmacSha256(gpKeys.slice(32, 64), gpMacData) != gpMac:
 		return GPIOResult.gpFailure(GP_ERR_PASSWORD, "status.crypto_wrong_password", gpPath)
 	var gpCtx: AESContext = AESContext.new()

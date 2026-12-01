@@ -294,6 +294,10 @@ func gpOnMenu(gpAction: String) -> void:
 			# W15 B5: set / change / unlock the archive password (manager-only inside).
 			# W15 B5：设置 / 更改 / 解锁存档密码（内部仅管理者）。
 			GPEncryptDialog.gpOpen(gpHost)
+		"encrypt_backup":
+			# W16 B5: the plaintext backup (confirm + picker inside, manager-only).
+			# W16 B5：明文备份（内部含确认与路径选择，仅管理者）。
+			GPEncryptDialog.gpBackupOpen(gpHost)
 		"review_inbox":
 			# W15 B4: the comment inbox (role-aware actions inside).
 			# W15 B4：意见收件箱（动作按角色执法）。

@@ -31,7 +31,8 @@ static func gpEvaluateSheet(gpHost: GPShellHost, gpSheet: GPSheet) -> Array[Dict
 	var gpMissing: Array[Dictionary] = GPReviewChain.gpGate(
 		GPReviewCoordinator.gpChain(), GPReviewCoordinator.gpSignoffs(),
 		GPReviewCoordinator.gpCommentsAll(), gpSheet.gpId, gpSheet.gpOwner,
-		not bool(gpDrc.get("blocked", true)), GPReviewCoordinator.gpHasRoster)
+		not bool(gpDrc.get("blocked", true)), GPReviewCoordinator.gpHasRoster,
+		GPWorkflowCoordinator.gpFlows())
 	# Attach the sheet title so a project-wide dialog can name the offender.
 	# 附上图纸标题，使全工程弹窗能点名问题图纸。
 	for gpM in gpMissing:
@@ -110,16 +111,20 @@ static func gpOpenDialog(gpHost: GPShellHost, gpMissing: Array[Dictionary],
 	else:
 		for gpM in gpMissing:
 			gpList.add_item(gpItemText(gpM))
-	# Signoff rows: every chain level, its assignee, its state, and a sign button for the
-	# SESSION user's own levels. / 签出行：每个链级别、指派人、状态，以及会话用户自己
-	# 级别的签出按钮。
+	# Signoff rows: every chain level, its assignee, its state, and a sign button ONLY
+	# for the level the workflow currently pends at (W16 ADR-50: signing is the flow's
+	# sign-and-advance; off-flow signing refuses in the core anyway).
+	# 签出行：每个链级别、指派人、状态，签出按钮**只**出现在流程当前待审级
+	#（W16 ADR-50：签出即流程的「签出推进」；越级签出在 core 里也会被拒）。
 	var gpChain: Dictionary = GPReviewCoordinator.gpChain()
 	if GPReviewChain.gpIsEnabled(gpChain) and not gpProjectScope:
+		var gpPendingLvl: String = GPWorkflowCoordinator.gpPendingLevelId(
+			gpActiveOf(gpHost).gpId)
 		for gpRaw in gpChain.get("levels", []) as Array:
 			var gpL: Dictionary = gpRaw as Dictionary
+			var gpLvlId: String = str(gpL.get("id", ""))
 			var gpResult: String = GPReviewChain.gpSignedResult(
-				GPReviewCoordinator.gpSignoffs(), gpActiveOf(gpHost).gpId,
-				str(gpL.get("id", "")))
+				GPReviewCoordinator.gpSignoffs(), gpActiveOf(gpHost).gpId, gpLvlId)
 			var gpStateKey: String = "review.sign_none"
 			if gpResult == GPReviewChain.GP_RESULT_CONFIRMED:
 				gpStateKey = "review.sign_confirmed"
@@ -128,32 +133,26 @@ static func gpOpenDialog(gpHost: GPShellHost, gpMissing: Array[Dictionary],
 			gpList.add_item(I18n.gpTr("review.sign_row") % [str(gpL.get("name", "")),
 				(str(gpL.get("reviewer", "")) if not str(gpL.get("reviewer", "")).is_empty()
 				else "-"), I18n.gpTr(gpStateKey)])
-			if gpResult == "" and str(gpL.get("reviewer", "")) == gpHost.gpCurrentUser \
+			if gpLvlId == gpPendingLvl and str(gpL.get("reviewer", "")) == gpHost.gpCurrentUser \
 					and not str(gpL.get("reviewer", "")).is_empty():
 				var gpSign: Button = Button.new()
 				gpSign.text = I18n.gpTr("review.sign_btn") % str(gpL.get("name", ""))
-				gpSign.pressed.connect(gpSignPressed.bind(gpHost, str(gpL.get("id", "")),
-					gpWin))
+				gpSign.pressed.connect(gpSignPressed.bind(gpHost, gpLvlId, gpWin))
 				gpV.add_child(gpSign)
 	gpHost.add_child(gpWin)
 	gpWin.popup_centered()
 
 
-# One signoff press: derive the result honestly (comments existed -> comments_closed) and
-# record it. / 一次签出：诚实推导结果（曾有意见 → comments_closed）并记录。
+# One signoff press: sign-off AND flow advance in ONE action (W16 ADR-50 — the gate
+# dialog and the flow box share GPWorkflowCoordinator's single entry point).
+# 一次签出：签出与流程推进在**同一个动作**里（W16 ADR-50 —— 出图闸弹窗与流程框共用
+# GPWorkflowCoordinator 的唯一入口）。
 static func gpSignPressed(gpHost: GPShellHost, gpLevelId: String, gpWin: Window) -> void:
 	var gpSheet: GPSheet = gpActiveOf(gpHost)
 	if gpSheet == null:
 		return
-	var gpResult: String = GPReviewChain.GP_RESULT_CONFIRMED
-	if (GPReviewCoordinator.gpCommentsAll() as Array).size() > 0:
-		gpResult = GPReviewChain.GP_RESULT_COMMENTS_CLOSED
-	GPReviewCoordinator.gpAddSignoff(GPReviewChain.gpSignRecord(gpSheet.gpId, gpLevelId,
-		gpHost.gpCurrentUser, Time.get_datetime_string_from_system(), gpResult))
-	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review.signoff", gpSheet.gpId, gpLevelId)
-	if gpHost.gpDocManager != null:
-		gpHost.gpDocManager.gpMarkDirty()
-	gpHost.gpSetState("status.review_signed", [gpLevelId])
+	if not GPWorkflowCoordinator.gpSign(gpHost, gpSheet.gpId, gpSheet.gpName):
+		return
 	gpWin.queue_free()
 
 
@@ -175,7 +174,24 @@ static func gpItemText(gpM: Dictionary) -> String:
 		GPReviewChain.GP_GATE_SELF:
 			return I18n.gpTr("review.gate_self") % str(gpParams[0]) if gpParams.size() > 0 \
 				else I18n.gpTr("review.gate_self") % "-"
+		GPReviewChain.GP_GATE_FLOW:
+			return I18n.gpTr("review.gate_flow") % _gpFlowStateText(str(gpParams[0])) \
+				if gpParams.size() > 0 else I18n.gpTr("review.gate_flow") % "-"
 	return gpCode
+
+
+# A raw workflow state -> one human phrase. / 原始流程状态 → 一句人话。
+static func _gpFlowStateText(gpState: String) -> String:
+	match gpState:
+		GPReviewWorkflow.GP_ST_DRAFT:
+			return I18n.gpTr("flow.state_draft")
+		GPReviewWorkflow.GP_ST_APPROVED:
+			return I18n.gpTr("flow.state_approved")
+	var gpLevelId: String = GPReviewWorkflow.gpPendingLevelId(gpState)
+	if gpLevelId != "":
+		return I18n.gpTr("flow.state_in") % [GPReviewWorkflow.gpLevelName(
+			GPReviewCoordinator.gpChain(), gpLevelId)]
+	return gpState
 
 
 # ---- host accessors / 宿主访问器 ----

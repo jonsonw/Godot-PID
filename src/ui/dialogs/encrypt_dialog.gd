@@ -141,3 +141,74 @@ static func gpFinish(gpHost: GPShellHost, gpRes: GPIOResult, gpWin: Window) -> v
 		return
 	gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpCode])
 	gpWin.queue_free()
+
+
+# ---- W16 B5: the PLAINTEXT BACKUP flow / W16 B5：明文备份流程 ----
+
+# Open the backup flow: an honest CONFIRM first (the exported file is plaintext — the
+# encryption protects nothing after this), then a save-file picker.
+# 打开备份流程：先**如实确认**（导出文件是明文 —— 此后加密不再保护它），再选保存路径。
+static func gpBackupOpen(gpHost: GPShellHost) -> void:
+	if not GPPermissions.gpCanEncrypt():
+		gpHost.gpSetState("review.err_manager_only", [])
+		return
+	var gpPath: String = gpHost.gpIdentity.gpCurrentArchivePath()
+	if gpPath == "":
+		gpHost.gpSetState("io.crypto_no_archive", [])
+		return
+	var gpWin: Window = Window.new()
+	gpWin.title = I18n.gpTr("crypto.backup_title")
+	# X-close law (2026-11-29): Godot never auto-closes on the native X — wire it.
+	# X 键铁律（2026-11-29）：Godot 原生 X 从不自动关窗 —— 必须接线。
+	gpWin.close_requested.connect(gpWin.queue_free)
+	gpWin.unresizable = false
+	gpWin.visible = false
+	gpWin.min_size = Vector2i(520, 260)
+	var gpRoot: Control = Control.new()
+	gpRoot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gpRoot.custom_minimum_size = Vector2(500, 220)
+	gpWin.add_child(gpRoot)
+	var gpV: VBoxContainer = VBoxContainer.new()
+	gpV.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gpRoot.add_child(gpV)
+	var gpWarn: Label = Label.new()
+	gpWarn.text = I18n.gpTr("crypto.backup_warn")
+	gpWarn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gpWarn.custom_minimum_size = Vector2(0, 80)
+	gpV.add_child(gpWarn)
+	var gpBtnRow: HBoxContainer = HBoxContainer.new()
+	gpV.add_child(gpBtnRow)
+	var gpOk: Button = Button.new()
+	gpOk.text = I18n.gpTr("crypto.backup_btn")
+	gpOk.pressed.connect(gpBackupPick.bind(gpHost, gpPath, gpWin))
+	gpBtnRow.add_child(gpOk)
+	var gpCancel: Button = Button.new()
+	gpCancel.text = I18n.gpTr("sl.cancel")
+	gpCancel.pressed.connect(gpWin.queue_free)
+	gpBtnRow.add_child(gpCancel)
+	gpHost.add_child(gpWin)
+	gpWin.popup_centered()
+
+
+# The confirmed user picks the destination. / 用户确认后选择落盘路径。
+static func gpBackupPick(gpHost: GPShellHost, gpPath: String, gpWin: Window) -> void:
+	gpWin.queue_free()
+	var gpDlg: FileDialog = FileDialog.new()
+	gpDlg.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	gpDlg.access = FileDialog.ACCESS_FILESYSTEM
+	gpDlg.current_file = "%s_backup.json" % gpPath.get_file().get_basename()
+	gpDlg.add_filter("*.json ; G-PID plaintext backup")
+	gpDlg.file_selected.connect(_gpBackupRun.bind(gpHost, gpPath))
+	gpDlg.file_selected.connect(gpDlg.queue_free)
+	gpDlg.canceled.connect(gpDlg.queue_free)
+	gpHost.add_child(gpDlg)
+	gpDlg.popup_centered(Vector2i(720, 480))
+
+
+static func _gpBackupRun(gpDestPath: String, gpHost: GPShellHost, gpPath: String) -> void:
+	var gpRes: GPIOResult = GPCryptoContainer.gpBackupPlaintext(gpPath, gpDestPath)
+	if not gpRes.gpIsOk():
+		gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpCode])
+		return
+	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "crypto.backup", gpDestPath, "")
+	gpHost.gpSetState("status.crypto_backup_exported", [gpDestPath])

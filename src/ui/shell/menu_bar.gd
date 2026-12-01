@@ -108,6 +108,9 @@ const GP_MENUS: Dictionary = {
 		# W15 B5: archive encryption (set / change / unlock — one entry, three modes).
 		# W15 B5：存档加密（设置 / 更改 / 解锁 —— 一个入口，三种模式）。
 		["menu.encrypt_archive", "encrypt_archive"],
+		# W16 B5: the PLAINTEXT backup (confirm + save picker inside, manager-only).
+		# W16 B5：**明文**备份（内部含确认与保存路径选择，仅管理者）。
+		["menu.encrypt_backup", "encrypt_backup"],
 	],
 	# W15 B4 (ADR-49): the review surface — inbox, issue gate (also the signoff surface),
 	# chain config (manager-only) and the Excel record export.

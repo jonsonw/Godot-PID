@@ -218,3 +218,129 @@ func gpTestFullStrengthPbkdf2() -> void:
 	var gpK4: PackedByteArray = GPCryptoContainer.gpPbkdf2("secret1", gpSalt, 1000, 64)
 	gpCheck(gpK3 == gpK4 and gpK3 != gpK1, "iteration count must change the key")
 	_gpReset()
+
+
+# ---- W16 B4 / B5: GPENC2 and the backup / W16 B4 / B5：GPENC2 与明文备份 ----
+
+# GPENC2: the written container is the new magic, the header revision peeks while
+# LOCKED, and the full read still refuses. / GPENC2：写出的容器是新魔数，**锁定态**即可
+# 窥视明文头修订，全量读取依旧拒绝。
+func gpTestGpenc2HeaderRevision() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpTmpPath("gpenc2.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpPath,
+		{"kind": "g-pid", "revision": "abc123", "sheets": [] as Array} as Dictionary)
+	GPCryptoContainer.gpEncryptFile(gpPath, "secret1")
+	gpCheck(GPCryptoContainer.gpIsEncrypted(gpPath),
+		"the GPENC2 container must peek as encrypted")
+	GPCryptoContainer.gpLock()
+	gpEq(GPCryptoContainer.gpHeaderRevision(gpPath), "abc123",
+		"a LOCKED GPENC2 container must admit the plaintext-header revision peek")
+	gpEq(GPCryptoContainer.gpReadFullDict(gpPath).gpCode, GPCryptoContainer.GP_ERR_LOCKED,
+		"the locked GPENC2 full read must STILL refuse (no payload leak)")
+	_gpReset()
+
+
+# A FORGED header revision fails the MAC loudly (the header sits INSIDE the MAC).
+# 伪造的明文头修订**响亮**失败（明文头在 MAC 之内）。
+func gpTestGpenc2ForgedRevision() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpTmpPath("forge.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpPath,
+		{"kind": "g-pid", "revision": "orig99", "sheets": [] as Array} as Dictionary)
+	GPCryptoContainer.gpEncryptFile(gpPath, "secret1")
+	var gpBytes: PackedByteArray = GPFileGateway.gpReadBytes(gpPath)
+	var gpNl1: int = gpBytes.find(0x0A, 6)
+	# Flip one byte inside the header JSON (the "rev" value region).
+	# 翻转头 JSON 内（"rev" 值区）的一个字节。
+	gpBytes[gpNl1 + 8] = gpBytes[gpNl1 + 8] ^ 0x01
+	GPAtomicFile.gpWriteBytesAtomic(gpPath, gpBytes)
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret1").gpCode
+		== GPCryptoContainer.GP_ERR_PASSWORD,
+		"a forged header revision must fail the MAC (never decrypt half-way)")
+	_gpReset()
+
+
+# GPENC1 legacy read (hand-crafted old-shape container) + the save-time upgrade.
+# GPENC1 旧格式兼容读（手工构造旧形态容器）+ 保存时自动升级。
+func gpTestGpenc1LegacyReadAndUpgrade() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpTmpPath("legacy1.pid.json")
+	# Hand-craft a GPENC1 container exactly per the old layout.
+	# 按旧布局**手工构造**一个 GPENC1 容器。
+	var gpCrypto: Crypto = Crypto.new()
+	var gpSalt: PackedByteArray = gpCrypto.generate_random_bytes(16)
+	var gpIv: PackedByteArray = gpCrypto.generate_random_bytes(16)
+	var gpKeys: PackedByteArray = GPCryptoContainer.gpPbkdf2("secret1", gpSalt, 1000, 64)
+	var gpPlain: PackedByteArray = JSON.stringify(
+		{"kind": "g-pid", "sheets": [] as Array}).to_utf8_buffer()
+	var gpCtx: AESContext = AESContext.new()
+	gpCtx.start(AESContext.MODE_CBC_ENCRYPT, gpKeys.slice(0, 32), gpIv)
+	var gpCipher: PackedByteArray = gpCtx.update(GPCryptoContainer.gpPkcs7Pad(gpPlain))
+	gpCtx.finish()
+	var gpMacData: PackedByteArray = PackedByteArray(GPCryptoContainer.GP_MAGIC)
+	gpMacData.append_array(gpSalt)
+	gpMacData.append_array(gpIv)
+	gpMacData.append_array(gpCipher)
+	var gpOut: PackedByteArray = PackedByteArray(GPCryptoContainer.GP_MAGIC)
+	gpOut.append(0x0A)
+	gpOut.append_array(gpSalt)
+	gpOut.append_array(gpIv)
+	gpOut.append_array(gpCipher)
+	gpOut.append_array(GPCryptoContainer.gpHmacSha256(gpKeys.slice(32, 64), gpMacData))
+	GPAtomicFile.gpWriteBytesAtomic(gpPath, gpOut)
+	GPCryptoContainer.gpLock()
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret1").gpIsOk(),
+		"a hand-crafted GPENC1 container must unlock (legacy read)")
+	gpEq(str((GPCryptoContainer.gpReadFullDict(gpPath).gpPayload as Dictionary)
+		.get("kind", "")), "g-pid", "the legacy container must round-trip its payload")
+	# THE UPGRADE (2026-12-01 ruling): the first save of the unlocked session rewrites
+	# the file as GPENC2.
+	# **升级**（2026-12-01 拍板）：解锁会话的第一次保存把文件重写为 GPENC2。
+	gpCheck(GPCryptoContainer.gpWriteFullDict(gpPath,
+		{"kind": "g-pid", "revision": "up1", "sheets": [] as Array} as Dictionary).gpIsOk(),
+		"the save on a legacy archive must succeed")
+	gpCheck(GPFileGateway.gpReadBytes(gpPath).slice(0, 6)
+		== "GPENC2".to_utf8_buffer(), "the saved file must now be GPENC2 (upgraded)")
+	gpEq(GPCryptoContainer.gpHeaderRevision(gpPath), "up1",
+		"the upgraded container must carry the header revision")
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret1").gpIsOk(),
+		"the upgraded container must keep the same password")
+	_gpReset()
+
+
+# The plaintext BACKUP (W16 B5): locked refuses, unlocked writes valid JSON, a plaintext
+# archive needs no unlock. / **明文**备份（W16 B5）：锁定拒绝；解锁写出有效 JSON；
+# 明文档无需解锁。
+func gpTestBackupPlaintext() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpEncPath: String = _gpTmpPath("backup.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpEncPath,
+		{"kind": "g-pid", "revision": "r1"} as Dictionary)
+	GPCryptoContainer.gpEncryptFile(gpEncPath, "secret1")
+	GPCryptoContainer.gpLock()
+	var gpDest: String = _gpTmpPath("backup_out.json")
+	# user:// PERSISTS across runs — a leftover backup from a previous run would fake
+	# a "file behind" failure. Sweep the destination FIRST.
+	# user:// **跨运行持久** —— 上一次运行遗留的备份会伪造「留下文件」失败。先清场。
+	DirAccess.remove_absolute(gpDest)
+	gpEq(GPCryptoContainer.gpBackupPlaintext(gpEncPath, gpDest).gpCode,
+		GPCryptoContainer.GP_ERR_LOCKED,
+		"the backup of a LOCKED archive must refuse")
+	gpCheck(not FileAccess.file_exists(gpDest),
+		"the refused backup must leave NO file behind")
+	gpCheck(GPCryptoContainer.gpUnlock(gpEncPath, "secret1").gpIsOk(), "unlock for backup")
+	gpCheck(GPCryptoContainer.gpBackupPlaintext(gpEncPath, gpDest).gpIsOk(),
+		"the backup of an UNLOCKED archive must succeed")
+	gpEq(str((GPAtomicFile.gpReadJsonDict(gpDest).gpPayload as Dictionary).get("kind", "")),
+		"g-pid", "the backup must be readable plaintext JSON")
+	# A plaintext archive needs no unlock. / 明文档无需解锁。
+	var gpPlainPath: String = _gpTmpPath("backup_plain.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpPlainPath, {"kind": "g-pid"} as Dictionary)
+	gpCheck(GPCryptoContainer.gpBackupPlaintext(gpPlainPath, gpDest).gpIsOk(),
+		"the backup of a PLAINTEXT archive must succeed without any unlock")
+	_gpReset()

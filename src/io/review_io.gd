@@ -4,10 +4,12 @@ extends RefCounted
 #
 # Persistence and Excel export for the review payload (W15 B3 / ADR-49 D3/D4). The review
 # section rides the container payload (so encryption covers it, ADR-41 D6) under ONE key:
-#   "review": {"chain": {...}, "comments": [...], "markups": [...], "signoffs": [...]}
+#   "review": {"chain": {...}, "comments": [...], "markups": [...], "signoffs": [...],
+#              "notifications": [...], "flows": [...], "flow_log": [...]}
 # 校审载荷的持久化与 Excel 导出（W15 B3 / ADR-49 D3/D4）。校审数据随容器 payload 走
 #（故加密一并覆盖，ADR-41 D6），只占**一个**键：
-#   "review": {"chain": {...}, "comments": [...], "markups": [...], "signoffs": [...]}
+#   "review": {"chain": {...}, "comments": [...], "markups": [...], "signoffs": [...],
+#              "notifications": [...], "flows": [...], "flow_log": [...]}
 #
 # Byte stability / 字节稳定 (ADR-7): the key is written ONLY when there is content (any
 # comment / markup / signoff, or a chain that is switched ON). An empty review ERASES the
@@ -36,6 +38,10 @@ static func gpEmptyReview() -> Dictionary:
 		"markups": [] as Array,
 		"signoffs": [] as Array,
 		"notifications": [] as Array,
+		# W16 (ADR-50): the per-sheet workflow states + the append-only flow log.
+		# W16（ADR-50）：逐图纸流程状态 + 只增流程日志。
+		"flows": [] as Array,
+		"flow_log": [] as Array,
 	}
 
 
@@ -89,6 +95,8 @@ static func gpReadReview(gpRoot: Dictionary) -> Dictionary:
 		if not gpN.is_empty():
 			gpNotifs.append(gpN)
 	gpOut["notifications"] = gpNotifs
+	gpOut["flows"] = GPReviewWorkflow.gpNormalizeFlows(gpD.get("flows", []) as Array)
+	gpOut["flow_log"] = GPReviewWorkflow.gpNormalizeLog(gpD.get("flow_log", []) as Array)
 	return gpOut
 
 
@@ -101,6 +109,12 @@ static func gpHasContent(gpReview: Dictionary) -> bool:
 	if not (gpReview.get("signoffs", []) as Array).is_empty():
 		return true
 	if not (gpReview.get("notifications", []) as Array).is_empty():
+		return true
+	# W16 (ADR-50): any workflow record counts as content too.
+	# W16（ADR-50）：任何流程记录同样算内容。
+	if not (gpReview.get("flows", []) as Array).is_empty():
+		return true
+	if not (gpReview.get("flow_log", []) as Array).is_empty():
 		return true
 	return GPReviewChain.gpIsEnabled(gpReview.get("chain", {}) as Dictionary)
 

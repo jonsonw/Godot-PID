@@ -44,6 +44,13 @@ var _gpSheetNames: Dictionary = {}
 
 
 func _ready() -> void:
+	# W16 (ADR-50): the per-sheet workflow strip rides at the TOP of this panel — the
+	# designer's one "submit to next step" button and the reviewer's decision row.
+	# W16（ADR-50）：逐图纸流程条挂在本面板**顶部** —— 设计者的唯一「提交下一级」按钮
+	# 与校审者的决定行。
+	var gpFlow: GPFlowBox = GPFlowBox.new()
+	gpFlow.gpHost = gpHost
+	add_child(gpFlow)
 	var gpHead: Label = Label.new()
 	gpHead.text = I18n.gpTr("rpanel.title")
 	add_child(gpHead)

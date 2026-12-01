@@ -19,16 +19,17 @@ func gpTestDecisionOrder() -> void:
 	# Order 1: no roster AND chain disabled -> PASS untouched.
 	# 判定序 1：无名单且链未启用 → 原样放行。
 	gpEq(GPReviewChain.gpGate(gpChain, gpNoSign, gpNoComments, "s1", "zhang", false,
-		false).size(), 0, "no roster + disabled chain must pass EVEN WITH DRC failing")
+		false, [] as Array).size(), 0,
+		"no roster + disabled chain must pass EVEN WITH DRC failing")
 	# Order 2: chain disabled (T-7), roster present -> DRC only.
 	# 判定序 2：链未启用（T-7），有名单 → 只查 DRC。
 	var gpDrcOnly: Array[Dictionary] = GPReviewChain.gpGate(gpChain, gpNoSign, gpNoComments,
-		"s1", "zhang", false, true)
+		"s1", "zhang", false, true, [] as Array)
 	gpEq(gpDrcOnly.size(), 1, "disabled chain + roster must check ONLY drc")
 	gpEq(str(gpDrcOnly[0].get("code", "")), GPReviewChain.GP_GATE_DRC,
 		"the drc-only miss must carry the drc code")
 	gpEq(GPReviewChain.gpGate(gpChain, gpNoSign, gpNoComments, "s1", "zhang", true,
-		true).size(), 0, "disabled chain + clean drc must pass")
+		true, [] as Array).size(), 0, "disabled chain + clean drc must pass")
 
 
 # The full chain: every missing item reported with its own code; self-review levels are
@@ -41,7 +42,7 @@ func gpTestFullChainGate() -> void:
 	var gpNoSign: Array = [] as Array
 	var gpNoComments: Array = [] as Array
 	var gpMissing: Array[Dictionary] = GPReviewChain.gpGate(gpChain, gpNoSign, gpNoComments,
-		"s1", "zhang", false, true)
+		"s1", "zhang", false, true, [] as Array)
 	var gpCodes: Array[String] = []
 	for gpM in gpMissing:
 		gpCodes.append(str(gpM.get("code", "")))
@@ -61,7 +62,7 @@ func gpTestFullChainGate() -> void:
 			GPReviewChain.GP_RESULT_COMMENTS_CLOSED),
 	] as Array
 	var gpMissing2: Array[Dictionary] = GPReviewChain.gpGate(gpChain, gpSigns, gpNoComments,
-		"s1", "zhang", true, true)
+		"s1", "zhang", true, true, [] as Array)
 	gpEq(gpMissing2.size(), 1, "only the self-blocked level may remain")
 	gpEq(str(gpMissing2[0].get("code", "")), GPReviewChain.GP_GATE_SELF,
 		"the remaining item must be the self-review avoidance")

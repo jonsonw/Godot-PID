@@ -1,0 +1,279 @@
+extends "res://tests/gp_test.gd"
+# Headless regression tests for the per-sheet review WORKFLOW state machine (W16,
+# ADR-50): the three actions (submit / sign-and-advance / return), the permission
+# refusals (owner / reviewer / T-4 self-review), the RETURN-AND-RE-WALK semantics
+# (2026-12-01 ruling: the next submission re-walks ALL levels), the append-only flow
+# log, the gate integration (flow_pending ONLY for sheets that entered the workflow),
+# and the io round-trip.
+# 逐图纸校审**流程**状态机的 headless 回归测试（W16，ADR-50）：三个动作（提交 / 签出推进 /
+# 退回）、权限拒绝（归属者 / 校审者 / T-4 自审回避）、退回重走语义（2026-12-01 拍板：下次
+# 提交从头重走全部级别）、只增流程日志、出图闸整合（flow_pending **只**对进过流程的图纸
+# 生效），以及 io 往返。
+#
+# Coding rule: every variable declares its type explicitly.
+# 编码规范：所有变量均显式声明类型。
+
+
+# The enabled three-level chain with assigned reviewers (wang / qian / zhao).
+# 启用的三级链，逐级指派校审者（wang / qian / zhao）。
+func _gpChain() -> Dictionary:
+	var gpChain: Dictionary = GPReviewChain.gpDefaultChain()
+	gpChain["enabled"] = true
+	var gpLevels: Array = gpChain.get("levels", []) as Array
+	(gpLevels[0] as Dictionary)["reviewer"] = "wang"
+	(gpLevels[1] as Dictionary)["reviewer"] = "qian"
+	(gpLevels[2] as Dictionary)["reviewer"] = "zhao"
+	return gpChain
+
+
+# SUBMIT: the chain gate, the owner gate, the first level, the log, the notification.
+# 提交：链闸、归属者闸、第一级、日志与通知。
+func gpTestSubmit() -> void:
+	var gpChain: Dictionary = _gpChain()
+	# The chain OFF refuses. / 链未启用拒绝。
+	var gpRes: Dictionary = GPReviewWorkflow.gpSubmit(
+		GPReviewChain.gpDefaultChain(), [] as Array, "s1", "zhang", "zhang", true)
+	gpCheck(not bool(gpRes.get("ok", true))
+		and str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_CHAIN,
+		"submit on a disabled chain must refuse with flow.err_chain_disabled")
+	# A foreign submitter refuses. / 非归属者拒绝。
+	gpRes = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s1", "li", "zhang", true)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_NOT_OWNER,
+		"submit by a non-owner must refuse (owned sheet)")
+	# The owner submits: draft -> in:check, one log entry, the reviewer notified.
+	# 归属者提交：draft -> in:check，一条日志，通知该级校审者。
+	gpRes = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s1", "zhang", "zhang", true)
+	gpCheck(bool(gpRes.get("ok", false)), "the owner's submit must succeed")
+	gpEq(str(gpRes.get("state", "")), "in:check", "the submitted state is the FIRST level")
+	gpEq((gpRes.get("flows", []) as Array).size(), 1, "one flow record is upserted")
+	gpEq(str(((gpRes.get("flows", []) as Array)[0] as Dictionary).get("state", "")),
+		"in:check", "the flow record carries the pending level")
+	gpEq((gpRes.get("log", []) as Array).size(), 1, "one append-only log entry")
+	gpEq(str(((gpRes.get("log", []) as Array)[0] as Dictionary).get("action", "")),
+		GPReviewWorkflow.GP_ACT_SUBMIT, "the log entry is a submit")
+	gpEq(str(gpRes.get("notify_to", "")), "wang", "the first level's reviewer is notified")
+	# Submitting AGAIN while pending refuses. / 待审中再次提交拒绝。
+	gpRes = GPReviewWorkflow.gpSubmit(gpChain, gpRes.get("flows", []) as Array,
+		"s1", "zhang", "zhang", true)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_STATE,
+		"a second submit while pending must refuse (flow.err_wrong_state)")
+	# An UNOWNED sheet admits any designer, refuses a non-designer (T-6).
+	# 无主图接纳任何设计者，拒绝非设计者（T-6）。
+	gpRes = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s2", "li", "", false)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_NOT_OWNER,
+		"submit on an unowned sheet without the designer role must refuse")
+	gpRes = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s2", "li", "", true)
+	gpCheck(bool(gpRes.get("ok", false)),
+		"submit on an unowned sheet WITH the designer role must succeed")
+
+
+# SIGN AND ADVANCE: the T-4 self-review avoidance, the assignment demand, the full
+# three-level walk, the approval notification. / 签出推进：T-4 自审回避、指派要求、
+# 三级全走、审定完成通知。
+func gpTestSignAndAdvance() -> void:
+	var gpChain: Dictionary = _gpChain()
+	var gpFlows: Array = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s1",
+		"zhang", "zhang", true).get("flows", []) as Array
+	# T-4: the owner can never sign their own sheet — even when assigned.
+	# T-4：归属者永不签自己的图 —— 即便被指派。
+	var gpSelfChain: Dictionary = _gpChain()
+	var gpSelfLevels: Array = gpSelfChain.get("levels", []) as Array
+	(gpSelfLevels[0] as Dictionary)["reviewer"] = "zhang"
+	var gpRes: Dictionary = GPReviewWorkflow.gpSignAndAdvance(gpSelfChain,
+		gpFlows, "s1", "zhang", "zhang", true)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_SELF,
+		"the owner signing their own sheet must refuse with flow.err_self_review")
+	# A foreign signer refuses. / 非指派校审者拒绝。
+	gpRes = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1", "li", "zhang", true)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_NOT_REVIEWER,
+		"a non-assigned signer must refuse")
+	# The assigned reviewer advances; each step lands on the next level.
+	# 被指派者推进；每步落到下一级。
+	gpRes = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1", "wang", "zhang", true)
+	gpCheck(bool(gpRes.get("ok", false)), "the assigned reviewer's sign must succeed")
+	gpEq(str(gpRes.get("state", "")), "in:audit", "check passes -> audit")
+	gpEq(str(gpRes.get("notify_to", "")), "qian", "the next level's reviewer is notified")
+	gpFlows = gpRes.get("flows", []) as Array
+	gpRes = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1", "qian", "zhang", true)
+	gpEq(str(gpRes.get("state", "")), "in:approve", "audit passes -> approve")
+	gpFlows = gpRes.get("flows", []) as Array
+	gpRes = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1", "zhao", "zhang", true)
+	gpEq(str(gpRes.get("state", "")), GPReviewWorkflow.GP_ST_APPROVED,
+		"approve passes -> approved")
+	gpEq(str(gpRes.get("notify_to", "")), "zhang", "the OWNER is notified at approval")
+	gpEq(str(gpRes.get("notify_key", "")), "flow.notify_approved",
+		"the approval notification key is machine-stable")
+	gpFlows = gpRes.get("flows", []) as Array
+	# Signing past approved refuses. / 审定完成后再签拒绝。
+	gpRes = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1", "wang", "zhang", true)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_STATE,
+		"signing an APPROVED sheet must refuse (flow.err_wrong_state)")
+
+
+# RETURN AND RE-WALK (2026-12-01 ruling): the returner's gate, the draft landing, the
+# owner notification, and the FULL re-walk from 校对 on resubmission.
+# 退回重走（2026-12-01 拍板）：退回者闸、落回 draft、归属者通知，以及重新提交后**从校对
+# 重走全部级别**。
+func gpTestReturnAndRewalk() -> void:
+	var gpChain: Dictionary = _gpChain()
+	var gpFlows: Array = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s1",
+		"zhang", "zhang", true).get("flows", []) as Array
+	# The owner can never return their own sheet. / 归属者不能退回自己的图。
+	var gpRes: Dictionary = GPReviewWorkflow.gpReturn(gpChain, gpFlows, "s1",
+		"zhang", "zhang", true, false)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_SELF,
+		"the owner returning their own sheet must refuse (self-review)")
+	# A non-reviewer refuses. / 非校审者拒绝。
+	gpRes = GPReviewWorkflow.gpReturn(gpChain, gpFlows, "s1", "li", "zhang", false, false)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_NOT_REVIEWER,
+		"a plain designer must NOT return")
+	# The current level reviewer returns -> DRAFT, the owner notified.
+	# 当前级校审者退回 -> draft，通知归属者。
+	gpRes = GPReviewWorkflow.gpReturn(gpChain, gpFlows, "s1", "wang", "zhang", true, false)
+	gpCheck(bool(gpRes.get("ok", false)), "the current level reviewer's return must succeed")
+	gpEq(str(gpRes.get("state", "")), GPReviewWorkflow.GP_ST_DRAFT,
+		"the returned sheet lands back in draft")
+	gpEq(str(gpRes.get("notify_to", "")), "zhang", "the owner is notified of the return")
+	gpEq(str(gpRes.get("notify_key", "")), "flow.notify_returned",
+		"the return notification key is machine-stable")
+	gpFlows = gpRes.get("flows", []) as Array
+	# The RE-WALK: the resubmission enters the FIRST level again — even though audit/
+	# approve would have been next in a resume model.
+	# **重走**：重新提交进入**第一级** —— 即便续走模型下本该是审核 / 审定。
+	gpRes = GPReviewWorkflow.gpSubmit(gpChain, gpFlows, "s1", "zhang", "zhang", true)
+	gpEq(str(gpRes.get("state", "")), "in:check",
+		"the resubmission after a return re-walks from the FIRST level")
+	# The manager may act on ANY level: submit -> sign to audit -> the manager returns.
+	# 管理者可代任何级行使：提交 → 签到审核级 → 管理者退回。
+	gpFlows = gpRes.get("flows", []) as Array
+	gpFlows = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1", "wang", "zhang",
+		true).get("flows", []) as Array
+	gpEq(GPReviewWorkflow.gpStateFor(gpFlows, "s1"), "in:audit", "precondition: in audit")
+	gpRes = GPReviewWorkflow.gpReturn(gpChain, gpFlows, "s1", "boss", "zhang", false, true)
+	gpCheck(bool(gpRes.get("ok", false)), "the MANAGER may return from any level")
+	gpEq(str(gpRes.get("state", "")), GPReviewWorkflow.GP_ST_DRAFT,
+		"the manager's return also lands in draft")
+
+
+# Unassigned levels: any non-owner REVIEWER may sign or return.
+# 未指派级别：任何非归属者**校审者**皆可签出或退回。
+func gpTestUnassignedLevels() -> void:
+	var gpChain: Dictionary = _gpChain()
+	var gpLevels: Array = gpChain.get("levels", []) as Array
+	(gpLevels[1] as Dictionary)["reviewer"] = ""
+	var gpFlows: Array = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s1",
+		"zhang", "zhang", true).get("flows", []) as Array
+	gpFlows = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1", "wang", "zhang",
+		true).get("flows", []) as Array
+	gpEq(GPReviewWorkflow.gpStateFor(gpFlows, "s1"), "in:audit",
+		"precondition: pending at the UNASSIGNED audit level")
+	# A non-reviewer refuses; a reviewer passes. / 非校审者拒绝；校审者放行。
+	var gpRes: Dictionary = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1",
+		"li", "zhang", false)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_NOT_REVIEWER,
+		"an unassigned level must refuse a non-reviewer")
+	gpRes = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1", "qian2", "zhang", true)
+	gpCheck(bool(gpRes.get("ok", false)),
+		"an unassigned level must admit any non-owner reviewer")
+
+
+# Normalization: junk drops, first-wins per sheet, the log filters unknown actions.
+# 归一化：残缺剔除、每图纸先到先得、日志过滤未知动作。
+func gpTestNormalization() -> void:
+	var gpRaw: Array = [
+		{"sheet_id": "s1", "state": "bogus", "updated_by": "a", "at": "t1"},
+		{"sheet_id": "s1", "state": "approved", "updated_by": "b", "at": "t2"},
+		{"sheet_id": "", "state": "draft"},
+		{},
+		{"sheet_id": "s2", "state": "in:audit", "updated_by": "c", "at": "t3"},
+	] as Array
+	var gpFlows: Array = GPReviewWorkflow.gpNormalizeFlows(gpRaw)
+	gpEq(gpFlows.size(), 2, "junk entries drop, one record per sheet (first wins)")
+	gpEq(str((gpFlows[0] as Dictionary).get("state", "")), GPReviewWorkflow.GP_ST_DRAFT,
+		"a bogus state normalizes to draft")
+	gpEq(str((gpFlows[1] as Dictionary).get("state", "")), "in:audit",
+		"an in:<level> state survives")
+	var gpRawLog: Array = [
+		{"sheet_id": "s1", "at": "t", "actor": "w", "action": "submit", "level": "check"},
+		{"sheet_id": "s1", "at": "t", "actor": "w", "action": "junk", "level": "check"},
+		{"at": "t", "action": "sign"},
+	] as Array
+	var gpLog: Array = GPReviewWorkflow.gpNormalizeLog(gpRawLog)
+	gpEq(gpLog.size(), 1, "the log keeps only well-formed known-action entries")
+
+
+# THE GATE INTEGRATION: flow_pending engages ONLY for sheets that entered the workflow;
+# a pre-W16 sheet (signoffs, no flow record) keeps the W15 semantics.
+# **出图闸整合**：flow_pending **只**对进过流程的图纸生效；前 W16 图纸（有签出无流程记录）
+# 保持 W15 语义。
+func gpTestGateFlowIntegration() -> void:
+	var gpChain: Dictionary = _gpChain()
+	var gpNoSign: Array = [] as Array
+	var gpNoComments: Array = [] as Array
+	# A sheet with NO flow record: no flow_pending even though the default state is
+	# draft — the W15 behavior is preserved (progressive compatibility).
+	# 无流程记录的图纸：即便默认状态是 draft 也**没有** flow_pending —— 保持 W15 行为
+	#（渐进兼容）。
+	var gpMissing: Array[Dictionary] = GPReviewChain.gpGate(gpChain, gpNoSign,
+		gpNoComments, "s1", "zhang", true, true, [] as Array)
+	var gpCodes: Array[String] = []
+	for gpM in gpMissing:
+		gpCodes.append(str(gpM.get("code", "")))
+	gpCheck(not gpCodes.has(GPReviewChain.GP_GATE_FLOW),
+		"no flow record means NO flow_pending (the W15 sheet keeps its semantics)")
+	gpEq(gpCodes.count(GPReviewChain.GP_GATE_LEVEL), 3,
+		"the W15 sheet still reports the three unsigned levels")
+	# A sheet IN the workflow (draft via a return): flow_pending engages.
+	# **进过流程**的图纸（退回后的 draft）：flow_pending 生效。
+	var gpFlows: Array = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s1",
+		"zhang", "zhang", true).get("flows", []) as Array
+	gpFlows = GPReviewWorkflow.gpReturn(gpChain, gpFlows, "s1", "wang", "zhang",
+		true, false).get("flows", []) as Array
+	gpMissing = GPReviewChain.gpGate(gpChain, gpNoSign, gpNoComments, "s1", "zhang",
+		true, true, gpFlows)
+	gpCodes.clear()
+	for gpM in gpMissing:
+		gpCodes.append(str(gpM.get("code", "")))
+	gpCheck(gpCodes.has(GPReviewChain.GP_GATE_FLOW),
+		"a returned (draft) sheet must report flow_pending")
+	# The APPROVED end: no flow item; per-level checks stay as the backstop.
+	# 审定完成：无流程项；逐级检查保留兜底。
+	gpFlows = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s1", "zhang", "zhang",
+		true).get("flows", []) as Array
+	for gpPair in [["wang", "check"], ["qian", "audit"], ["zhao", "approve"]] as Array:
+		gpFlows = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1",
+			str((gpPair as Array)[0]), "zhang", true).get("flows", []) as Array
+	gpMissing = GPReviewChain.gpGate(gpChain, gpNoSign, gpNoComments, "s1", "zhang",
+		true, true, gpFlows)
+	gpCodes.clear()
+	for gpM in gpMissing:
+		gpCodes.append(str(gpM.get("code", "")))
+	gpCheck(not gpCodes.has(GPReviewChain.GP_GATE_FLOW),
+		"an approved sheet reports NO flow_pending")
+	gpEq(gpCodes.count(GPReviewChain.GP_GATE_LEVEL), 3,
+		"the per-level backstop stays honest (signed flow but unsigned records)")
+
+
+# The io round-trip: flows / flow_log normalize on read; any flow record counts as
+# content (the review key must ride). / io 往返：flows / flow_log 读侧归一化；任何流程
+# 记录都算内容（review 键必须随行）。
+func gpTestIoRoundTrip() -> void:
+	var gpRoot: Dictionary = {"review": {
+		"flows": [
+			{"sheet_id": "s1", "state": "in:check", "updated_by": "z", "at": "t"},
+			{"sheet_id": "s1", "state": "junk"},
+		] as Array,
+		"flow_log": [
+			{"sheet_id": "s1", "at": "t", "actor": "z", "action": "submit",
+				"level": "check"},
+		] as Array,
+	} as Dictionary}
+	var gpR: Dictionary = GPReviewIo.gpReadReview(gpRoot)
+	gpEq((gpR.get("flows", []) as Array).size(), 1,
+		"the flow list normalizes (one record, first wins)")
+	gpEq((gpR.get("flow_log", []) as Array).size(), 1, "the flow log normalizes")
+	gpCheck(GPReviewIo.gpHasContent(gpR),
+		"a review with ONLY flow records must count as content")
+	var gpEmpty: Dictionary = GPReviewIo.gpReadReview({})
+	gpCheck(not GPReviewIo.gpHasContent(gpEmpty),
+		"a review without anything must stay contentless (byte stability)")

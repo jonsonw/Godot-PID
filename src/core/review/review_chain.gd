@@ -38,6 +38,9 @@ const GP_GATE_DRC: String = "issue.drc_fail"
 const GP_GATE_LEVEL: String = "issue.level_pending"
 const GP_GATE_COMMENTS: String = "issue.comments_open"
 const GP_GATE_SELF: String = "issue.self_review"
+# W16 (ADR-50): the sheet entered the workflow but has not reached "approved".
+# W16（ADR-50）：图纸已进流程但尚未走到「审定完成」。
+const GP_GATE_FLOW: String = "issue.flow_pending"
 
 
 # The default chain: disabled, three standard levels. Level ids are stable machine keys;
@@ -157,11 +160,16 @@ static func gpSelfBlockedLevels(gpChain: Dictionary, gpOwner: String) -> Array[S
 
 # THE ISSUE GATE for one sheet. Returns the list of missing items (empty = pass); each item
 # is {"code", "detail", "params"} so the UI can render a per-item checklist (ADR-48 dialog).
+# W16 (ADR-50): gpFlows carries the workflow states — the flow check engages ONLY for a
+# sheet that has ENTERED the workflow (a flow record exists), so a pre-W16 sheet with
+# signoffs keeps the W15 semantics (progressive compatibility, no archive migration).
 # 单张图纸的**出图闸**。返回缺项列表（空 = 放行）；每项 {"code", "detail", "params"}，
-# 供 UI 渲染逐项核对清单（ADR-48 弹窗）。
+# 供 UI 渲染逐项核对清单（ADR-48 弹窗）。W16（ADR-50）：gpFlows 携带流程状态 —— 流程
+# 检查**只对已进流程**的图纸生效（存在流程记录），前 W16 的有签出图纸保持 W15 语义
+#（渐进兼容，零档案迁移）。
 static func gpGate(gpChain: Dictionary, gpSignoffs: Array, gpComments: Array,
 		gpSheetId: String, gpOwner: String, gpDrcPass: bool,
-		gpHasRoster: bool) -> Array[Dictionary]:
+		gpHasRoster: bool, gpFlows: Array) -> Array[Dictionary]:
 	var gpEnabled: bool = gpIsEnabled(gpChain)
 	# Order 1: no roster AND no chain — the open-source default passes untouched.
 	# 判定序 1：无名单且链未启用 —— 开源默认体验原样放行。
@@ -178,6 +186,13 @@ static func gpGate(gpChain: Dictionary, gpSignoffs: Array, gpComments: Array,
 	var gpMissing: Array[Dictionary] = []
 	if not gpDrcPass:
 		gpMissing.append({"code": GP_GATE_DRC, "detail": "", "params": [] as Array})
+	# W16: the workflow check — only for sheets that entered the workflow (ADR-50).
+	# W16：流程检查 —— 仅对进过流程的图纸生效（ADR-50）。
+	if GPReviewWorkflow.gpHasFlow(gpFlows, gpSheetId):
+		var gpFlowState: String = GPReviewWorkflow.gpStateFor(gpFlows, gpSheetId)
+		if gpFlowState != GPReviewWorkflow.GP_ST_APPROVED:
+			gpMissing.append({"code": GP_GATE_FLOW, "detail": gpFlowState,
+				"params": [gpFlowState] as Array})
 	var gpBlocked: Dictionary = {}
 	for gpLvlId in gpSelfBlockedLevels(gpChain, gpOwner):
 		gpBlocked[gpLvlId] = true

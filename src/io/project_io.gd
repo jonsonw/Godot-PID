@@ -368,6 +368,22 @@ static func gpReadSheetsWithLinks(gpPath: String) -> GPIOResult:
 # 使局域网共享盘上编辑同一存档的两个工作站**在任何一方写入前**就发现冲突。
 # Payload on success: {"revision": String, "revisions": Array}（缺键 → 空串 / 空数组）。
 static func gpReadHeader(gpPath: String) -> GPIOResult:
+	# W16 (GPENC2): a LOCKED GPENC2 container still admits its plaintext-header
+	# revision — the optimistic concurrency check works without the password. An empty
+	# header revision (legacy GPENC1 / plaintext falls through) keeps the full read.
+	# W16（GPENC2）：锁定的 GPENC2 容器仍可读**明文头**里的修订哈希 —— 无密码也能做
+	# 乐观并发校验。明文头修订为空（旧 GPENC1 / 明文文件）走原全量读取。
+	if GPCryptoContainer.gpIsEncrypted(gpPath) \
+			and not GPCryptoContainer.gpIsUnlocked(gpPath):
+		var gpHdrRev: String = GPCryptoContainer.gpHeaderRevision(gpPath)
+		if gpHdrRev != "":
+			return GPIOResult.gpSuccessWith(
+				{
+					"revision": gpHdrRev,
+					"revisions": [] as Array,
+					"members": [] as Array,
+				},
+				"io.loaded", gpPath)
 	# W15 B5: encryption-aware — an unlocked container decrypts, a locked one refuses
 	# honestly and the callers degrade to their no-roster paths.
 	# W15 B5：加密感知 —— 已解锁容器透明解密，锁定容器如实拒绝，调用方降级为无名单路径。

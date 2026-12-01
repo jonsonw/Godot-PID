@@ -118,7 +118,9 @@ const GP_METHOD_PREFIX: String = "gpTest"
 # 大小轮转 / 软失败开关 / 命令栈汇接集成，ADR-49 W15 T3）。
 # 145 = 144 + gp_test_review_marks.gd（W15 补丁 画布红笔标注：四笔型几何执法 / 旧档
 # freehand 兼容 / 图纸过滤与清除 / io 往返 / 协调器管线 / 批注能力映射，ADR-49 D3）。
-const GP_EXPECTED_SUITES: int = 145
+# 146 = 145 + gp_test_review_workflow.gd（W16 / ADR-50 校审流程状态机：三动作权限闸 /
+# T-4 自审回避 / 退回重走 / 未指派级 / 归一化 / 出图闸 flow_pending 迁移语义 / io 往返）。
+const GP_EXPECTED_SUITES: int = 146
 
 # Engine errors the legacy suites are *expected* to emit. GUT fails any test that leaves an
 # error unhandled, so these are marked handled explicitly (see _gpHandleExpectedErrors).
