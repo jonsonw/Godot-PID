@@ -1171,6 +1171,7 @@ const GP_STRINGS: Dictionary = {
 	"crypto.mode_unlock":     { "zh": "当前存档已加密但未解锁 —— 输入密码解锁（打开加密存档的前置步骤）", "en": "The archive is encrypted but locked - enter the password to unlock (required before opening)" },
 	"crypto.pw_new":          { "zh": "新密码（≥6 位）", "en": "New password (min 6)" },
 	"crypto.pw_current":      { "zh": "存档密码", "en": "Archive password" },
+	"crypto.pw_confirm":      { "zh": "确认新密码", "en": "Confirm new password" },
 	"crypto.btn_set":         { "zh": "加密存档", "en": "Encrypt" },
 	"crypto.btn_unlock":      { "zh": "解锁", "en": "Unlock" },
 	"crypto.btn_change":      { "zh": "更改密码", "en": "Change Password" },

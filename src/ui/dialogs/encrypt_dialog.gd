@@ -39,10 +39,10 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 	gpWin.close_requested.connect(gpWin.queue_free)
 	gpWin.unresizable = false
 	gpWin.visible = false
-	gpWin.min_size = Vector2i(560, 340)
+	gpWin.min_size = Vector2i(560, 400)
 	var gpRoot: Control = Control.new()
 	gpRoot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	gpRoot.custom_minimum_size = Vector2(540, 300)
+	gpRoot.custom_minimum_size = Vector2(540, 360)
 	gpWin.add_child(gpRoot)
 	var gpV: VBoxContainer = VBoxContainer.new()
 	gpV.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -63,35 +63,54 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 	var gpRow: HBoxContainer = HBoxContainer.new()
 	gpV.add_child(gpRow)
 	var gpLbl: Label = Label.new()
-	gpLbl.text = I18n.gpTr("crypto.pw_new") if not gpEncrypted or gpUnlocked \
-		else I18n.gpTr("crypto.pw_current")
+	# Row 1: the CURRENT password in change mode, the NEW one otherwise.
+	# 第 1 行：改密模式输**当前**密码，其余模式输**新**密码。
+	gpLbl.text = I18n.gpTr("crypto.pw_current") if gpEncrypted and gpUnlocked \
+		else I18n.gpTr("crypto.pw_new")
 	gpRow.add_child(gpLbl)
 	var gpPw: LineEdit = LineEdit.new()
 	gpPw.secret = true
 	gpPw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gpRow.add_child(gpPw)
-	# Change mode also asks for the NEW password twice.
-	# 改密模式还需输入新密码两遍。
+	# W16 fix: the NEW password always lands TWICE. The confirm box used to exist
+	# only in change mode, so the SET path compared against an ORPHAN field (never
+	# in the tree, always empty) and every set attempt "mismatched".
+	# W16 修复：**新**密码永远输两遍。确认框此前只在改密模式存在，设置路径与一个
+	# **孤儿控件**（从未上屏、永远为空）比对，任何设置都会「不一致」。
 	var gpRow2: HBoxContainer = HBoxContainer.new()
+	gpV.add_child(gpRow2)
+	var gpLbl2: Label = Label.new()
+	gpLbl2.text = I18n.gpTr("crypto.pw_new") if gpEncrypted and gpUnlocked \
+		else I18n.gpTr("crypto.pw_confirm")
+	gpRow2.add_child(gpLbl2)
+	var gpMid: LineEdit = LineEdit.new()
+	gpMid.secret = true
+	gpMid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gpRow2.add_child(gpMid)
+	# CHANGE asks the NEW password one more time (row 3: confirm); SET's two rows
+	# (new + confirm) are already complete.
+	# 改密模式的新密码再输一遍（第 3 行：确认）；设置模式两行（新 + 确认）已完备。
+	var gpRow3: HBoxContainer = HBoxContainer.new()
 	var gpConfirm: LineEdit = LineEdit.new()
 	if gpEncrypted and gpUnlocked:
-		gpV.add_child(gpRow2)
-		var gpLbl2: Label = Label.new()
-		gpLbl2.text = I18n.gpTr("crypto.pw_new")
-		gpRow2.add_child(gpLbl2)
+		gpV.add_child(gpRow3)
+		var gpLbl3: Label = Label.new()
+		gpLbl3.text = I18n.gpTr("crypto.pw_confirm")
+		gpRow3.add_child(gpLbl3)
 		gpConfirm.secret = true
 		gpConfirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		gpRow2.add_child(gpConfirm)
+		gpRow3.add_child(gpConfirm)
 	var gpBtn: Button = Button.new()
 	if gpEncrypted and gpUnlocked:
 		gpBtn.text = I18n.gpTr("crypto.btn_change")
-		gpBtn.pressed.connect(gpChangePressed.bind(gpHost, gpPath, gpPw, gpConfirm, gpWin))
+		gpBtn.pressed.connect(gpChangePressed.bind(gpHost, gpPath, gpPw, gpMid,
+			gpConfirm, gpWin))
 	elif gpEncrypted:
 		gpBtn.text = I18n.gpTr("crypto.btn_unlock")
 		gpBtn.pressed.connect(gpUnlockPressed.bind(gpHost, gpPath, gpPw, gpWin))
 	else:
 		gpBtn.text = I18n.gpTr("crypto.btn_set")
-		gpBtn.pressed.connect(gpSetPressed.bind(gpHost, gpPath, gpPw, gpConfirm, gpWin))
+		gpBtn.pressed.connect(gpSetPressed.bind(gpHost, gpPath, gpPw, gpMid, gpWin))
 	gpV.add_child(gpBtn)
 	var gpClose: Button = Button.new()
 	gpClose.text = I18n.gpTr("sl.close")
@@ -101,15 +120,15 @@ static func gpOpen(gpHost: GPShellHost) -> void:
 	gpWin.popup_centered()
 
 
-# SET: encrypt the plaintext archive; password min 6 chars (the shipped rule).
-# 设置：加密明文存档；密码最少 6 位（与出厂规则一致）。
+# SET: encrypt the plaintext archive; the NEW password lands twice, min 6 chars.
+# 设置：加密明文存档；**新**密码输两遍，最少 6 位。
 static func gpSetPressed(gpHost: GPShellHost, gpPath: String, gpPw: LineEdit,
 		gpConfirm: LineEdit, gpWin: Window) -> void:
 	var gpP: String = gpPw.text
 	if gpP.length() < 6:
 		gpHost.gpSetState("identity.pw_too_short", [])
 		return
-	if gpConfirm != null and gpConfirm.text != gpP:
+	if gpConfirm.text != gpP:
 		gpHost.gpSetState("identity.pw_mismatch", [])
 		return
 	var gpRes: GPIOResult = GPCryptoContainer.gpEncryptFile(gpPath, gpP)
@@ -123,15 +142,26 @@ static func gpUnlockPressed(gpHost: GPShellHost, gpPath: String, gpPw: LineEdit,
 	gpFinish(gpHost, gpRes, gpWin)
 
 
-# CHANGE: re-encrypt with the new password (the session must already be unlocked).
-# 更改：用新密码重加密（会话须已解锁）。
-static func gpChangePressed(gpHost: GPShellHost, gpPath: String, gpPw: LineEdit,
-		gpConfirm: LineEdit, gpWin: Window) -> void:
-	var gpNew: String = gpConfirm.text
-	if gpNew.length() < 6:
+# CHANGE: prove the CURRENT password FIRST (the session being unlocked is not
+# enough — the person at the keyboard must know the secret), then re-encrypt with
+# the NEW one, typed twice. A successful verify rebinds the session to the same
+# password, which is a harmless no-op.
+# 更改：**先**证明当前密码（会话已解锁并不足够 —— 键盘前的人必须知道这个秘密），
+# 再用新密码重加密（输两遍）。验证成功会把会话重绑到同一密码，是无害空操作。
+static func gpChangePressed(gpHost: GPShellHost, gpPath: String, gpCur: LineEdit,
+		gpNew: LineEdit, gpConfirm: LineEdit, gpWin: Window) -> void:
+	var gpChk: GPIOResult = GPCryptoContainer.gpUnlock(gpPath, gpCur.text)
+	if not gpChk.gpIsOk():
+		gpHost.gpSetState(gpChk.gpMessageKey, [gpChk.gpCode])
+		return
+	var gpN: String = gpNew.text
+	if gpN.length() < 6:
 		gpHost.gpSetState("identity.pw_too_short", [])
 		return
-	var gpRes: GPIOResult = GPCryptoContainer.gpChangePassword(gpPath, gpNew)
+	if gpConfirm.text != gpN:
+		gpHost.gpSetState("identity.pw_mismatch", [])
+		return
+	var gpRes: GPIOResult = GPCryptoContainer.gpChangePassword(gpPath, gpN)
 	gpFinish(gpHost, gpRes, gpWin)
 
 
