@@ -101,6 +101,16 @@ func gpEnterManager() -> void:
 # 管理器「打开」：在此统一记一次最近列表（带参启动的打开也走同一缝口），随后换屏。
 func gpOpenFromManager(gpArchivePath: String) -> void:
 	GPProjectLibrary.gpRecentTouch(gpArchivePath)
+	# W16 fix: a LOCKED encrypted archive must take the container password BEFORE the
+	# editor swap — the load chain is container-aware but never prompts (the editor
+	# opened EMPTY), and the in-editor unlock entry was a dead end (it needs a LOADED
+	# archive). / W16 修复：**锁定**的加密档必须在换屏**之前**索取容器密码 —— 读档链
+	# 已容器感知但从不引导（编辑器只会开成空壳），而编辑器内的解锁入口又依赖
+	#「已载入存档」，两头死路。
+	if GPCryptoContainer.gpIsEncrypted(gpArchivePath) \
+			and not GPCryptoContainer.gpIsUnlocked(gpArchivePath):
+		GPUnlockDialog.gpOpen(self, gpArchivePath, gpEnterEditor.bind(gpArchivePath))
+		return
 	gpEnterEditor(gpArchivePath)
 
 

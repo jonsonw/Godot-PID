@@ -403,6 +403,18 @@ func gpTestEncryptedArchivePeekAndRename() -> void:
 	GPCryptoContainer.gpLock()
 	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret123").gpOk,
 		"the renamed archive must still unlock with the same password")
+	# The OPEN path: the load blade reads the container when unlocked and refuses a
+	# LOCKED archive with the honest locked code (the unlock prompt at open feeds it).
+	# 开档路径：已解锁时读档刀读容器；**锁定**以如实的锁定码拒绝
+	#（开档流程的解锁弹窗正是为喂通这条链）。
+	var gpLoad: GPIOResult = GPProjectIO.gpReadSheetsWithLinks(gpPath)
+	gpCheck(gpLoad.gpIsOk(), "the load blade must read an unlocked encrypted archive")
+	gpEq((gpLoad.gpPayload as Dictionary).get("sheets", [] as Array).size(), 0,
+		"the freshly created container carries zero sheets")
+	GPCryptoContainer.gpLock()
+	gpCheck(GPProjectIO.gpReadSheetsWithLinks(gpPath).gpFailedWith(
+		GPCryptoContainer.GP_ERR_LOCKED),
+		"the load blade must refuse a LOCKED archive with the honest locked code")
 	GPCryptoContainer.gpLock()
 	DirAccess.remove_absolute(gpPath)
 	gpCleanupTmpDir()

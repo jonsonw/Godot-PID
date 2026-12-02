@@ -91,6 +91,8 @@ const GP_STRINGS: Dictionary = {
 	"pc.unknown_version":   { "zh": "未知版本 v%d",          "en": "Unknown version v%d" },
 	"pc.unrecognized":      { "zh": "旧格式 / 无法识别",     "en": "Legacy / unrecognized" },
 	"pc.card_locked":       { "zh": "已加密 · 锁定",        "en": "Encrypted · locked" },
+	"pc.unlock_title":      { "zh": "解锁加密存档",         "en": "Unlock Encrypted Archive" },
+	"pc.unlock_hint":       { "zh": "「%s」已加密 —— 输入存档密码进入（忘记密码不可恢复）", "en": "\"%s\" is encrypted - enter the archive password to open (a forgotten password is unrecoverable)" },
 	# ---- project manager main screen (W13 user feedback 2026-11-09: Godot-style PM) ----
 	# ---- 项目管理器主屏（W13 实机反馈 2026-11-09：Godot 式管理器）----
 	"pc.create":            { "zh": "创建",                  "en": "Create" },

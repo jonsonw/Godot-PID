@@ -99,6 +99,15 @@ func gpSetup(gpPath: String, gpPrefill: String) -> void:
 #（启用 → 凭据 → 哈希）。
 func _gpOnSubmit() -> void:
 	var gpUser: String = gpUserEdit.text.strip_edges()
+	# W16: a LOCKED archive's plaintext header carries NO member roster — the honest
+	# answer is "unlock first", never "not a member" (the open-flow unlock prompt feeds
+	# this path an unlocked session, so this is the safety net, not the main gate).
+	# W16：**锁定**档的明文头里**没有**名单 —— 如实的回答是「先解锁」，绝不是
+	#「非成员」（开档流程的解锁弹窗会先喂来已解锁会话，此闸是安全网而非主门）。
+	if GPCryptoContainer.gpIsEncrypted(gpArchivePath) \
+			and not GPCryptoContainer.gpIsUnlocked(gpArchivePath):
+		_gpSay("status.crypto_locked")
+		return
 	var gpHeader: GPIOResult = GPProjectIO.gpReadHeader(gpArchivePath)
 	if not gpHeader.gpIsOk():
 		_gpSay("identity.roster_apply_fail")
