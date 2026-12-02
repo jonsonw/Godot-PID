@@ -353,3 +353,56 @@ func gpCleanupTmpDir() -> void:
 	DirAccess.remove_absolute(GP_TMP_DIR + "/good.pid.json")
 	DirAccess.remove_absolute(GP_TMP_DIR + "/corrupt.pid.json")
 	DirAccess.remove_absolute(GP_TMP_DIR)
+
+
+# W16 fix: an ENCRYPTED archive must not masquerade as legacy/unrecognized. A LOCKED
+# one peeks honestly (locked=true, no metadata) and refuses a rename with io.crypto_locked;
+# an UNLOCKED one peeks its real meta and renames in place while STAYING encrypted.
+# W16 修复：加密档不得伪装成「旧格式/无法识别」。**锁定**的如实摘取（locked=true、
+# 无元数据）并以 io.crypto_locked 拒绝改名；**已解锁**的摘取真实元数据、原地改名且
+# **保持加密**。
+func gpTestEncryptedArchivePeekAndRename() -> void:
+	gpPrepareTmpDir()
+	# Session hygiene: cross-run user:// state must never leak into this pin.
+	# 会话卫生：跨运行的 user:// 状态绝不许漏进本钉。
+	GPCryptoContainer.gpLock()
+	var gpPath: String = GP_TMP_DIR + "/secret.pid.json"
+	gpCheck(GPProjectLibrary.gpCreateArchiveV4(gpPath, "EncryptedProj").gpOk,
+		"fixture create must succeed")
+	gpCheck(GPCryptoContainer.gpEncryptFile(gpPath, "secret123").gpOk,
+		"fixture encrypt must succeed")
+	# LOCKED: honest degradation, NOT "旧格式".
+	# 锁定：如实降级，**不是**「旧格式」。
+	GPCryptoContainer.gpLock()
+	var gpMeta: Dictionary = GPProjectLibrary.gpPeekMeta(gpPath)
+	gpCheck(bool(gpMeta.get("locked", false)),
+		"a LOCKED archive must peek as locked=true")
+	gpEq(int(gpMeta.get("container_version", -1)), 0,
+		"a locked archive must expose no version (its meta is ciphertext)")
+	gpCheck(GPProjectLibrary.gpRenameArchiveV4(gpPath, "Nope").gpFailedWith(
+		GPCryptoContainer.GP_ERR_LOCKED),
+		"renaming a LOCKED archive must refuse with the honest locked code")
+	# UNLOCKED: the real meta peeks through the container blade.
+	# 已解锁：真实元数据经容器刀透明摘取。
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret123").gpOk, "unlock must succeed")
+	gpMeta = GPProjectLibrary.gpPeekMeta(gpPath)
+	gpEq(gpMeta.get("title", ""), "EncryptedProj",
+		"an unlocked encrypted archive must peek its real title")
+	gpEq(int(gpMeta.get("container_version", 0)), 4,
+		"an unlocked encrypted peek must read container_version=4")
+	# Rename in place: succeeds and STAYS encrypted.
+	# 原地改名：成功且**保持加密**。
+	gpCheck(GPProjectLibrary.gpRenameArchiveV4(gpPath, "改名后").gpOk,
+		"renaming an unlocked encrypted archive must succeed")
+	gpCheck(GPCryptoContainer.gpIsEncrypted(gpPath),
+		"the archive must STAY encrypted after the rename")
+	gpEq(GPProjectLibrary.gpPeekMeta(gpPath).get("title", ""), "改名后",
+		"the peek must reflect the new name")
+	# The renamed archive still unlocks with the SAME password.
+	# 改名后的档仍用**同一密码**解锁。
+	GPCryptoContainer.gpLock()
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret123").gpOk,
+		"the renamed archive must still unlock with the same password")
+	GPCryptoContainer.gpLock()
+	DirAccess.remove_absolute(gpPath)
+	gpCleanupTmpDir()

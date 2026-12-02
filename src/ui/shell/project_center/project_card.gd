@@ -71,6 +71,7 @@ static func gpAssembleData(gpEntry: Dictionary, gpMeta: Dictionary) -> Dictionar
 		"sheet_count": int(gpMeta.get("sheet_count", 0)),
 		"member_count": int(gpMeta.get("member_count", 0)),
 		"version": int(gpMeta.get("container_version", 0)),
+		"locked": bool(gpMeta.get("locked", false)),
 		"size_text": gpSizeText,
 		"time_text": gpTimeText,
 	}
@@ -151,7 +152,13 @@ func gpPopulate(gpCard: Dictionary) -> void:
 	gpPathLabel.text = gpPath
 	var gpVer: int = int(gpCard.get("version", 0))
 	var gpVerText: String = "v4"
-	if gpVer > 0 and gpVer != 4:
+	# W16 fix: a LOCKED encrypted archive is shown as exactly that — never as
+	# "旧格式 / 无法识别" (its metadata is ciphertext, so version 0 is EXPECTED).
+	# W16 修复：**锁定**的加密档就显示成它本来的样子 —— 绝不显示「旧格式 / 无法识别」
+	#（其元数据是密文，版本 0 是**预期**而非异常）。
+	if bool(gpCard.get("locked", false)):
+		gpVerText = I18n.gpTr("pc.card_locked")
+	elif gpVer > 0 and gpVer != 4:
 		gpVerText = I18n.gpTr("pc.unknown_version") % gpVer
 	elif gpVer <= 0:
 		gpVerText = I18n.gpTr("pc.unrecognized")

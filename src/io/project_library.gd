@@ -94,8 +94,18 @@ static func gpPeekMeta(gpFilePath: String) -> Dictionary:
 		"owner": "",
 		"sheet_count": 0,
 		"member_count": 0,
+		"locked": false,
 	}
-	var gpRes: GPIOResult = GPAtomicFile.gpReadJsonDict(gpFilePath)
+	# W16 fix: a LOCKED encrypted archive degrades HONESTLY (locked=true) instead of
+	# masquerading as a legacy/unrecognized file (version 0 -> "旧格式"). An UNLOCKED
+	# container peeks transparently through the same blade below.
+	# W16 修复：**锁定**的加密档如实降级（locked=true），不再伪装成「旧格式/无法识别」
+	#（版本 0 所致）。**已解锁**的容器经下方同一把刀透明摘取。
+	if GPCryptoContainer.gpIsEncrypted(gpFilePath) \
+			and not GPCryptoContainer.gpIsUnlocked(gpFilePath):
+		gpOut["locked"] = true
+		return gpOut
+	var gpRes: GPIOResult = GPCryptoContainer.gpReadFullDict(gpFilePath)
 	if not gpRes.gpOk or not (gpRes.gpPayload is Dictionary):
 		return gpOut
 	var gpDict: Dictionary = gpRes.gpPayload
@@ -229,9 +239,23 @@ static func gpRenameArchiveV4(gpArchivePath: String, gpNewName: String) -> GPIOR
 	var gpName: String = gpNewName.strip_edges()
 	if gpName.is_empty():
 		return GPIOResult.gpFailure(GP_ERR_RENAME_EMPTY, "pc.rename_empty", gpArchivePath)
-	var gpRes: GPIOResult = GPAtomicFile.gpReadJsonDict(gpArchivePath)
+	# W16 fix: read/write through the container blades — an UNLOCKED encrypted archive
+	# renames transparently and STAYS encrypted (gpWriteFullDict re-encrypts); a LOCKED
+	# one refuses with its honest io.crypto_locked message instead of a misleading
+	# generic read failure.
+	# W16 修复：读写都走容器刀 —— **已解锁**的加密档透明改名且**保持加密**
+	#（gpWriteFullDict 重加密回写）；**锁定**的以如实的 io.crypto_locked 拒绝，
+	# 不再误报为笼统的读取失败。
+	var gpRes: GPIOResult = GPCryptoContainer.gpReadFullDict(gpArchivePath)
 	if not gpRes.gpOk or not (gpRes.gpPayload is Dictionary):
-		return GPIOResult.gpFailure(GP_ERR_RENAME_READ, "pc.rename_failed", gpArchivePath)
+		# Forward the container's honest LOCKED code; every other read failure keeps
+		# the historical rename_read code (callers may branch on it).
+		# 如实转发容器的**锁定**码；其余读失败保持历史 rename_read 码（调用方可分支）。
+		return GPIOResult.gpFailure(
+			GPCryptoContainer.GP_ERR_LOCKED \
+				if str(gpRes.gpCode) == GPCryptoContainer.GP_ERR_LOCKED \
+				else GP_ERR_RENAME_READ,
+			str(gpRes.gpMessageKey), gpArchivePath)
 	var gpDict: Dictionary = gpRes.gpPayload
 	var gpMeta: Dictionary = {}
 	var gpMetaKey: String = "project_meta"
@@ -244,9 +268,9 @@ static func gpRenameArchiveV4(gpArchivePath: String, gpNewName: String) -> GPIOR
 		gpMeta = {}
 	gpMeta["name"] = gpName
 	gpDict[gpMetaKey] = gpMeta
-	var gpWrite: GPIOResult = GPAtomicFile.gpWriteJsonAtomic(gpArchivePath, gpDict)
+	var gpWrite: GPIOResult = GPCryptoContainer.gpWriteFullDict(gpArchivePath, gpDict)
 	if not gpWrite.gpOk:
-		return GPIOResult.gpFailure(GP_ERR_RENAME_WRITE, "pc.rename_failed", gpArchivePath)
+		return gpWrite
 	return GPIOResult.gpSuccess("pc.renamed", gpName)
 
 

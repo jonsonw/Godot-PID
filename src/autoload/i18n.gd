@@ -90,6 +90,7 @@ const GP_STRINGS: Dictionary = {
 		"en": "Owner %s   ·   Sheets %d   ·   Members %d   ·   %s" },
 	"pc.unknown_version":   { "zh": "未知版本 v%d",          "en": "Unknown version v%d" },
 	"pc.unrecognized":      { "zh": "旧格式 / 无法识别",     "en": "Legacy / unrecognized" },
+	"pc.card_locked":       { "zh": "已加密 · 锁定",        "en": "Encrypted · locked" },
 	# ---- project manager main screen (W13 user feedback 2026-11-09: Godot-style PM) ----
 	# ---- 项目管理器主屏（W13 实机反馈 2026-11-09：Godot 式管理器）----
 	"pc.create":            { "zh": "创建",                  "en": "Create" },
