@@ -277,3 +277,80 @@ func gpTestIoRoundTrip() -> void:
 	var gpEmpty: Dictionary = GPReviewIo.gpReadReview({})
 	gpCheck(not GPReviewIo.gpHasContent(gpEmpty),
 		"a review without anything must stay contentless (byte stability)")
+
+
+# W16c (ADR-50 D8) TITLE-BLOCK ROLE AUTO-FILL: 设计<-owner, 校对/审核/审定<-the assigned
+# chain levels; the gpAssignNumber write law (empty or STILL the previous auto value
+# follows; hand-typed stays); a disabled chain fills only the designer; a custom-id
+# chain lands by display name; gpFillAll counts only real changes.
+# W16c（ADR-50 D8）图签**角色自动填写**：设计<-归属人，校对/审核/审定<-对应指派级；
+# gpAssignNumber 写值法则（空格或仍是上一个自动值则跟随；手填保持）；链停用只填设计人；
+# 自定义 id 的链按显示名落位；gpFillAll 只计真实变化。
+func gpTestRoleAutoFill() -> void:
+	var gpChain: Dictionary = {"enabled": true, "levels": [
+		{"id": "check", "name": "校对", "reviewer": "li"},
+		{"id": "audit", "name": "审核", "reviewer": "wang"},
+		{"id": "approve", "name": "审定", "reviewer": "zhao"},
+	] as Array}
+	var gpEmpty: Dictionary = GPReviewChain.gpDefaultChain()
+	# FIRST fill: every empty role cell takes its source.
+	# 首填：所有空角色格各就各位。
+	var gpSheet: GPSheet = GPSheet.gpNew("s1", "P-101", 0, "zhang")
+	gpCheck(GPAutoRoles.gpFillSheet(gpSheet, gpChain, "zhang", gpEmpty),
+		"the first fill must change the sheet")
+	gpEq(gpSheet.gpTitleValue("designed"), "zhang", "DESIGNED takes the sheet owner")
+	gpEq(gpSheet.gpTitleValue("checked"), "li", "CHECKED takes the 校对 assignee")
+	gpEq(gpSheet.gpTitleValue("approved"), "wang", "APPROVED takes the 审核 assignee")
+	gpEq(gpSheet.gpTitleValue("final"), "zhao", "FINAL takes the 审定 assignee")
+	# REASSIGNMENT: a cell still showing the previous auto value follows the new one;
+	# a hand-typed value never moves.
+	# 改派：仍显示上一个自动值的格跟随新值；手打值永不动。
+	gpSheet.gpTitleBlock["approved"] = {"caption": "",
+		"value": {"zh": "老王", "en": "Lao W"}} as Dictionary
+	var gpChain2: Dictionary = {"enabled": true, "levels": [
+		{"id": "check", "name": "校对", "reviewer": "li2"},
+		{"id": "audit", "name": "审核", "reviewer": "wang2"},
+		{"id": "approve", "name": "审定", "reviewer": "zhao2"},
+	] as Array}
+	gpCheck(GPAutoRoles.gpFillSheet(gpSheet, gpChain2, "zhang", gpChain),
+		"the refill must change something")
+	gpEq(gpSheet.gpTitleValue("checked"), "li2",
+		"the previous auto value must follow the reassignment")
+	gpEq(gpSheet.gpTitleValue("approved"), "老王",
+		"a hand-typed value must NEVER be overwritten")
+	gpEq(gpSheet.gpTitleValue("final"), "zhao2",
+		"the previous auto value must follow the reassignment (2)")
+	# An already-correct cell is a no-op (the honest count must not charge it).
+	# 已正确的格是无操作（诚实计数不得计它）。
+	gpCheck(not GPAutoRoles.gpFillSheet(gpSheet, gpChain2, "zhang", gpChain2),
+		"an already-correct sheet must report NO change")
+	# A DISABLED chain fills ONLY the designer.
+	# 链停用只填设计人。
+	var gpSheet2: GPSheet = GPSheet.gpNew("s2", "P-102", 1, "zhang")
+	var gpOff: Dictionary = {"enabled": false, "levels": gpChain.get("levels",
+		[]) as Array}
+	gpCheck(GPAutoRoles.gpFillSheet(gpSheet2, gpOff, "", gpEmpty),
+		"the owner still fills with the chain off")
+	gpEq(gpSheet2.gpTitleValue("designed"), "zhang",
+		"DESIGNED fills even with the chain disabled")
+	gpEq(gpSheet2.gpTitleValue("checked"), "",
+		"a disabled chain must fill no reviewer cells")
+	# A custom-id chain lands by DISPLAY NAME.
+	# 自定义 id 的链按显示名落位。
+	var gpSheet3: GPSheet = GPSheet.gpNew("s3", "P-103", 2, "")
+	var gpCustom: Dictionary = {"enabled": true, "levels": [
+		{"id": "c1", "name": "校对", "reviewer": "liu"},
+		{"id": "c2", "name": "审核", "reviewer": "chen"},
+		{"id": "c3", "name": "审定", "reviewer": "yang"},
+	] as Array}
+	GPAutoRoles.gpFillSheet(gpSheet3, gpCustom, "", gpEmpty)
+	gpEq(gpSheet3.gpTitleValue("checked"), "liu",
+		"a custom chain must land by DISPLAY NAME")
+	gpEq(gpSheet3.gpTitleValue("final"), "yang",
+		"the 审定 cell must map by name too")
+	# gpFillAll counts only the sheets it actually changed.
+	# gpFillAll 只计真正发生变化的图纸。
+	var gpA: GPSheet = GPSheet.gpNew("a", "A", 0, "zhang")
+	var gpB: GPSheet = GPSheet.gpNew("b", "B", 1, "")
+	gpEq(GPAutoRoles.gpFillAll([gpA, gpB, gpSheet] as Array, gpChain, gpEmpty), 2,
+		"gpFillAll must count only the sheets it actually changed")

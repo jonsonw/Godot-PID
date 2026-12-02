@@ -248,13 +248,28 @@ static func gpSavePressed(gpHost: GPShellHost, gpWc: Dictionary, gpWin: Window) 
 			gpHost.gpSetState("review.chain_err_busy", [gpLevelName(
 				GPReviewCoordinator.gpChain(), gpGoneId), gpPending.size()])
 			return
+	# W16c: capture the PREVIOUS chain first — it defines what the role cells currently
+	# hold as their auto value (the gpAssignNumber law: previous auto follows, manual
+	# stays). The save then auto-fills every sheet's 设计/校对/审核/审定 from the new
+	# assignments + sheet ownership (ADR-50 D8).
+	# W16c：先捕获**旧链** —— 角色格当前显示的自动值由它定义（gpAssignNumber 法则：
+	# 上一个自动值跟随更新，手填保持）。保存随后用新指派 + 图纸归属自动填写每张图的
+	# 设计/校对/审核/审定（ADR-50 D8）。
+	var gpPrevChain: Dictionary = GPReviewCoordinator.gpChain()
 	GPReviewCoordinator.gpSetChain(GPReviewChain.gpNormalize(gpWc))
+	var gpFilled: int = -1
+	if gpHost.gpCenter != null:
+		gpFilled = GPAutoRoles.gpFillAll(gpHost.gpCenter.gpToSheets(),
+			GPReviewCoordinator.gpChain(), gpPrevChain)
 	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review.chain_set",
 		str((gpWc.get("levels", []) as Array).size()),
 		str(gpWc.get("enabled", false)))
 	if gpHost.gpDocManager != null:
 		gpHost.gpDocManager.gpMarkDirty()
-	gpHost.gpSetState("status.review_chain_set", [])
+	if gpFilled > 0:
+		gpHost.gpSetState("status.chain_autofill", [gpFilled])
+	else:
+		gpHost.gpSetState("status.review_chain_set", [])
 	gpWin.queue_free()
 
 

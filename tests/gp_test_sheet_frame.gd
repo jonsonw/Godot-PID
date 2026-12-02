@@ -13,9 +13,11 @@ extends "res://tests/gp_test.gd"
 # 4. The drawing-text language leaks into tag numbers, corrupting identifiers.
 #    图纸文字语言串进位号，污染标识。
 
-# Number of standard title-block fields (GPSheet.GP_TB_FIELDS).
-# 标准标题栏字段数（GPSheet.GP_TB_FIELDS）。
-const GP_FIELD_COUNT: int = 13
+# Number of standard title-block fields (GPSheet.GP_TB_FIELDS). W16c: 14 — the role row
+# gained its 4th cell (final / 审定, ADR-50 D8).
+# 标准标题栏字段数（GPSheet.GP_TB_FIELDS）。W16c：14 —— 角色行增到第 4 格
+#（final / 审定，ADR-50 D8）。
+const GP_FIELD_COUNT: int = 14
 
 
 # A brand-new sheet is A1 (the 2026-10-16 rebase), framed, bilingual, with the A1 filing margins

@@ -364,7 +364,14 @@ func _gpOnTransferConfirmed() -> void:
 	for gpSheet in gpHost.gpCenter.gpToSheets():
 		var gpS: GPSheet = gpSheet as GPSheet
 		if gpS != null and gpS.gpId == _gpTransferId:
+			var gpPrevOwner: String = gpS.gpOwner
 			gpS.gpOwner = gpNewOwner
+			# W16c: the 设计 cell follows the transfer (empty-or-previous-auto law,
+			# ADR-50 D8). The chain is unchanged, so the reviewer cells keep their law.
+			# W16c：「设计」格跟随转移（空格或上一个自动值法则，ADR-50 D8）。链未变，
+			# 校审格法则照旧。
+			GPAutoRoles.gpFillSheet(gpS, GPReviewCoordinator.gpChain(), gpPrevOwner,
+				GPReviewCoordinator.gpChain())
 			gpHost.gpSetState("status.sheet_owner_set",
 				[gpNewOwner if not gpNewOwner.is_empty() else I18n.gpTr("sm.transfer_public")])
 			if gpHost.gpDocManager != null:
