@@ -186,6 +186,17 @@ func gpOnProjectLoaded(gpFilePath: String) -> void:
 	gpEnabledUsers = []
 	_gpCurrentPath = gpFilePath
 	gpOnProjectLock(gpFilePath)
+	# W16k: the title-block roles follow the chain at EVERY load, not only at a chain
+	# save — a project configured in an earlier session (or on another machine) still
+	# lands the 设计/校对/审核/审定 names. Idempotent (prev chain = current chain: only
+	# EMPTY cells take the auto value; hand-typed signatures never move).
+	# W16k：图签角色在**每次载入**时跟随链，而不只在链保存时 —— 早前会话（或另一台机器
+	# 上）配置好的工程照样落「设计/校对/审核/审定」之名。幂等（前链＝当前链：只有**空格**
+	# 接自动值；手写签名永不动）。
+	var gpFilled: int = GPAutoRoles.gpFillAll(gpHost.gpCenter.gpToSheets(),
+		GPReviewCoordinator.gpChain(), GPReviewCoordinator.gpChain())
+	if gpFilled > 0 and gpHost.gpDocManager != null:
+		gpHost.gpDocManager.gpMarkDirty()
 	var gpHeader: GPIOResult = GPProjectIO.gpReadHeader(gpFilePath)
 	if not gpHeader.gpIsOk():
 		return

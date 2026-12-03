@@ -34,6 +34,10 @@ var _gpMarkList: ItemList = null
 var _gpAccBtn: Button = null
 var _gpRejBtn: Button = null
 var _gpDoneBtn: Button = null
+# The row CONTAINERS (W16k: visibility follows the active sheet's pending comments).
+# 行**容器**（W16k：可见性跟随活动图纸的待处理意见）。
+var _gpDesRow: HBoxContainer = null
+var _gpRevRow: HBoxContainer = null
 # The reviewer decision row buttons. / 校审者决定行按钮。
 var _gpCloseBtn: Button = null
 var _gpReopenBtn: Button = null
@@ -66,6 +70,12 @@ func _ready() -> void:
 	if GPPermissions.gpCanEditProps():
 		var gpDesRow: HBoxContainer = HBoxContainer.new()
 		add_child(gpDesRow)
+		_gpDesRow = gpDesRow
+		# W16k: the row appears only when the active sheet HAS pending comments — the
+		# no-comments design view shows just the workflow strip's submit button.
+		# W16k：本行只在活动图纸**有**待处理意见时出现 —— 无意见的设计视图只剩流程条的
+		# 提交按钮。
+		gpDesRow.visible = false
 		_gpAccBtn = Button.new()
 		_gpAccBtn.text = I18n.gpTr("review.accept_btn")
 		_gpAccBtn.pressed.connect(gpDesignerPressed.bind("accept"))
@@ -85,6 +95,9 @@ func _ready() -> void:
 	if GPPermissions.gpSessionRoles().has("reviewer"):
 		var gpRevRow: HBoxContainer = HBoxContainer.new()
 		add_child(gpRevRow)
+		_gpRevRow = gpRevRow
+		# Same context law as the designer row (W16k). / 与设计者行同一上下文法则（W16k）。
+		gpRevRow.visible = false
 		_gpCloseBtn = Button.new()
 		_gpCloseBtn.text = I18n.gpTr("review.close_btn")
 		_gpCloseBtn.pressed.connect(gpReviewerPressed.bind("close"))
@@ -199,6 +212,36 @@ func gpRefresh() -> void:
 			"anchor": GPReviewMark.gpStrokeCenter(gpM),
 		}
 		_gpMarkList.set_item_metadata(_gpMarkList.item_count - 1, gpMeta2)
+	# W16k: the decision rows exist only when the ACTIVE sheet has PENDING comments —
+	# the no-comments design view shows just the workflow strip's submit button (the
+	# user's ruling: one button before comments, the decision rows after).
+	# Design pending = open / replied / accepted (accept / reject / fix-done are legal
+	# there); reviewer pending = open / replied / done (close / reopen / withdraw).
+	# W16k：决定行只在活动图纸有**待处理**意见时存在 —— 无意见的设计视图只剩流程条的
+	# 提交按钮（用户拍板：意见前一个按钮，意见后决定行）。设计者待处理 = open / replied /
+	# accepted；校审者待处理 = open / replied / done。
+	var gpActive: GPSheet = gpHost.gpCenter.gpActiveSheet()
+	var gpActiveId: String = "" if gpActive == null else gpActive.gpId
+	var gpDesPending: bool = false
+	var gpRevPending: bool = false
+	if gpActiveId != "":
+		for gpRawC in GPReviewCoordinator.gpCommentsAll():
+			var gpC: Dictionary = gpRawC as Dictionary
+			if str(gpC.get("sheet_id", "")) != gpActiveId:
+				continue
+			var gpSt: String = str(gpC.get("state", ""))
+			if gpSt == GPReviewComment.GP_STATE_OPEN \
+					or gpSt == GPReviewComment.GP_STATE_REPLIED \
+					or gpSt == GPReviewComment.GP_STATE_ACCEPTED:
+				gpDesPending = true
+			if gpSt == GPReviewComment.GP_STATE_OPEN \
+					or gpSt == GPReviewComment.GP_STATE_REPLIED \
+					or gpSt == GPReviewComment.GP_STATE_DONE:
+				gpRevPending = true
+	if _gpDesRow != null:
+		_gpDesRow.visible = gpDesPending
+	if _gpRevRow != null:
+		_gpRevRow.visible = gpRevPending
 
 
 func _gpStateText(gpC: Dictionary) -> String:
