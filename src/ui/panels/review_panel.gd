@@ -130,6 +130,14 @@ func _ready() -> void:
 func gpRefresh() -> void:
 	if gpHost == null or gpHost.gpCenter == null:
 		return
+	# W16j: keep the SELECTION across rebuilds. Any activation of a sheet (including the
+	# panel's own row-click locate) emits gpActiveChanged, which lands HERE and used to
+	# wipe the selection the user had just made — every decision button then refused with
+	# err_select and looked dead. Remember the id, rebuild, re-select.
+	# W16j：重建**保持选中**。任何图纸激活（包括本面板自己的点行定位）都会发射
+	# gpActiveChanged，落在本函数把用户刚建立的选中清掉 —— 此后每个决定按钮都以
+	# err_select 拒绝，看起来像坏了。记住 id、重建、复选。
+	var gpKeepId: String = _gpSelectedCommentId()
 	_gpSheetNames = {}
 	for gpSheet in gpHost.gpCenter.gpToSheets():
 		var gpS: GPSheet = gpSheet as GPSheet
@@ -165,6 +173,10 @@ func gpRefresh() -> void:
 			"anchor": gpC.get("anchor", []) as Array,
 		}
 		_gpList.set_item_metadata(_gpList.item_count - 1, gpMeta)
+	# W16j: restore the selection the rebuild was about to wipe (select() does NOT emit
+	# item_selected — no locate loop).
+	# W16j：恢复即将被重建抹掉的选中（select() **不**发射 item_selected —— 无定位循环）。
+	_gpReselect(gpKeepId)
 	_gpMarkList.clear()
 	for gpRaw in GPReviewCoordinator.gpCommentsMarkups():
 		var gpM: Dictionary = gpRaw as Dictionary
@@ -297,6 +309,19 @@ func _gpSelectedCommentId() -> String:
 	var gpMeta: Dictionary = _gpList.get_item_metadata(
 		_gpList.get_selected_items()[0]) as Dictionary
 	return str(gpMeta.get("id", ""))
+
+
+# W16j: re-select the row carrying this comment id after a rebuild (no-op when the row
+# is gone — filtered out by the closed-loop rule or deleted).
+# W16j：重建后复选携带该意见 id 的行（行已消失——被闭环规则过滤或删除——则无操作）。
+func _gpReselect(gpCommentId: String) -> void:
+	if gpCommentId == "" or _gpList == null:
+		return
+	for gpI in range(_gpList.item_count):
+		var gpMeta: Dictionary = _gpList.get_item_metadata(gpI) as Dictionary
+		if gpMeta != null and str(gpMeta.get("id", "")) == gpCommentId:
+			_gpList.select(gpI)
+			return
 
 
 # THE locate (DRC-mechanism twin): switch sheet, focus the anchored world position, and
