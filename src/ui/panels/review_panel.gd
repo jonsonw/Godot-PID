@@ -121,7 +121,7 @@ func _ready() -> void:
 	# mutation here; the callable dies with this node, pruned at emit time.
 	# **实时**意见变更订阅（2026-11-29）：协调器推送一切变更；Callable 随本节点消亡，
 	# 发射时失效即剔除。
-	GPReviewCoordinator.gpListen(gpRefresh)
+	GPReviewListeners.gpListen(gpRefresh)
 	tree_exited.connect(_gpOnExited)
 
 
@@ -284,7 +284,7 @@ func gpWithdrawPressed() -> void:
 
 # The unsubscribe hook (R7: a named method, not a lambda). / 退订钩子（R7：命名方法而非 lambda）。
 func _gpOnExited() -> void:
-	GPReviewCoordinator.gpUnlisten(gpRefresh)
+	GPReviewListeners.gpUnlisten(gpRefresh)
 
 
 func _gpSelectedCommentId() -> String:

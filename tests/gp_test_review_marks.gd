@@ -699,10 +699,10 @@ func gpTestFreezeAndListen() -> void:
 	# method Callable — R7 (no lambda into a foreign static).
 	# **实时**订阅：设置即触发监听；退订即静默。成员方法 Callable —— R7（禁 lambda 存外来静态）。
 	_gpFireCount = 0
-	GPReviewCoordinator.gpListen(_gpFire)
+	GPReviewListeners.gpListen(_gpFire)
 	GPReviewCoordinator.gpSetComments([gpAcc])
 	gpEq(_gpFireCount, 1, "a comment set must fire the live listener")
-	GPReviewCoordinator.gpUnlisten(_gpFire)
+	GPReviewListeners.gpUnlisten(_gpFire)
 	GPReviewCoordinator.gpSetComments([gpAcc])
 	gpEq(_gpFireCount, 1, "an unsubscribed listener must stay silent")
 	GPPermissions.gpClearSession()

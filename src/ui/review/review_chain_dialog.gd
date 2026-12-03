@@ -270,6 +270,18 @@ static func gpSavePressed(gpHost: GPShellHost, gpWc: Dictionary, gpWin: Window) 
 		gpHost.gpSetState("status.chain_autofill", [gpFilled])
 	else:
 		gpHost.gpSetState("status.review_chain_set", [])
+	# W16i discoverability: when the chain is ENABLED, bring the right-dock review panel
+	# tab to front — the flow strip (the designer's "submit to next step" button) rides at
+	# its top, and a chain that stays invisible is a chain that was never enabled.
+	# W16i 可发现性：链**启用**时把右栏切到校审面板标签 —— 流程条（设计者的「提交下一级」
+	# 按钮）挂在其顶部；存而不显的链等于没启用。
+	if bool(gpWc.get("enabled", false)) and gpHost.gpTabs != null:
+		var gpTabI: int = 0
+		for gpChild in gpHost.gpTabs.get_children():
+			if gpChild is GPReviewPanel:
+				gpHost.gpTabs.current_tab = gpTabI
+				break
+			gpTabI += 1
 	gpWin.queue_free()
 
 

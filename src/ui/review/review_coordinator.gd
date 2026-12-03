@@ -95,28 +95,14 @@ static func gpSetChain(gpChain: Dictionary) -> Dictionary:
 	if gpReview.is_empty():
 		gpReview = GPReviewIo.gpEmptyReview()
 	gpReview["chain"] = gpChain
+	# W16i: refresh listeners NOW (the flow strip reads the chain — no next-sheet wait).
+	# W16i：当场刷新监听者（流程条读链 —— 不等下一次切图纸）。
+	GPReviewListeners.gpEmitAll()
 	return gpReview
 
 
-# Comment-change listeners (the design-view panel's real-time refresh; 2026-11-29 user
-# ruling: the inbox's actions must update the panel WITHOUT a sheet switch). Registered
-# via gpListen / gpUnlisten; a Callable on a freed node reports invalid and is pruned at
-# emit time. NOT cleared by gpReset (UI hooks, not session state).
-# 意见变更**监听**（设计视图面板的实时刷新；2026-11-29 用户拍板：收件箱动作须在不切图纸的
-# 情况下更新面板）。经 gpListen / gpUnlisten 注册；已释放节点的 Callable 发射时失效即剔除。
-# gpReset **不**清空（UI 钩子，非会话状态）。
-static var _gpListeners: Array[Callable] = []
-
-
-# Subscribe to comment changes (panel refresh). / 订阅意见变更（面板刷新）。
-static func gpListen(gpCb: Callable) -> void:
-	if not _gpListeners.has(gpCb):
-		_gpListeners.append(gpCb)
-
-
-# Unsubscribe. / 退订。
-static func gpUnlisten(gpCb: Callable) -> void:
-	_gpListeners.erase(gpCb)
+# Comment-change listeners live in GPReviewListeners (W16i extraction — budget cap).
+# 意见变更监听已迁至 GPReviewListeners（W16i 提取 —— 预算上限）。
 
 
 # Replace the comment list wholesale after a closed-loop mutation, keeping the reference
@@ -126,12 +112,7 @@ static func gpSetComments(gpComments: Array) -> Dictionary:
 	if gpReview.is_empty():
 		gpReview = GPReviewIo.gpEmptyReview()
 	gpReview["comments"] = gpComments
-	for gpI in range(_gpListeners.size() - 1, -1, -1):
-		var gpCb: Callable = _gpListeners[gpI]
-		if not gpCb.is_valid():
-			_gpListeners.remove_at(gpI)
-			continue
-		gpCb.call()
+	GPReviewListeners.gpEmitAll()
 	return gpReview
 
 

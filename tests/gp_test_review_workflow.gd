@@ -202,6 +202,37 @@ func gpTestNormalization() -> void:
 	gpEq(gpLog.size(), 1, "the log keeps only well-formed known-action entries")
 
 
+# W16i: a CHAIN SET must fire the live listeners the same instant — the design-view flow
+# strip reads the chain on refresh, so a save that stays silent leaves the designer's
+# submit button hidden until the next sheet switch.
+# W16i：链设置必须**当场**触发实时监听 —— 设计视图流程条刷新时读链，保存若静默则设计者的
+# 提交按钮要等到下一次切图纸才出现。
+var _gpChainFires: int = 0
+
+func _gpOnChainSet() -> void:
+	_gpChainFires += 1
+
+
+func gpTestChainSetFiresListeners() -> void:
+	GPReviewCoordinator.gpReset()
+	GPReviewListeners._gpListeners.clear()
+	_gpChainFires = 0
+	GPReviewListeners.gpListen(_gpOnChainSet)
+	GPReviewCoordinator.gpSetChain(_gpChain())
+	gpEq(_gpChainFires, 1, "a chain set must fire the live listener IMMEDIATELY")
+	GPReviewListeners.gpUnlisten(_gpOnChainSet)
+	GPReviewCoordinator.gpSetChain(_gpChain())
+	gpEq(_gpChainFires, 1, "an unsubscribed listener must stay silent")
+	# Double-fire guard: subscribing twice must not duplicate (the old gpListen law).
+	# 重复订阅防抖：订阅两次不得重复（gpListen 旧法则）。
+	GPReviewListeners.gpListen(_gpOnChainSet)
+	GPReviewListeners.gpListen(_gpOnChainSet)
+	GPReviewCoordinator.gpSetChain(_gpChain())
+	gpEq(_gpChainFires, 2, "a double subscribe must fire ONCE per emission")
+	GPReviewListeners._gpListeners.clear()
+	GPReviewCoordinator.gpReset()
+
+
 # THE GATE INTEGRATION: flow_pending engages ONLY for sheets that entered the workflow;
 # a pre-W16 sheet (signoffs, no flow record) keeps the W15 semantics.
 # **出图闸整合**：flow_pending **只**对进过流程的图纸生效；前 W16 图纸（有签出无流程记录）
