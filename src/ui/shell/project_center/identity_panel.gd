@@ -43,6 +43,13 @@ func gpSetup(gpPath: String) -> void:
 	title = I18n.gpTr("identity.panel_title")
 	visible = false
 	unresizable = false
+	# X-key law (ADR-48, user ruling 2026-11-29): the native X NEVER closes a Window by
+	# itself - every Window wires close_requested IMMEDIATELY after creation. X semantic
+	# = cancel/close: the working copy is discarded, same as the 关闭 button.
+	# X 键铁律（ADR-48，2026-11-29 用户拍板）：原生 X **从不**自动关窗 —— 每个 Window
+	# 创建后**立即**接线 close_requested。X 语义 = 取消/关闭：工作副本就地丢弃，
+	# 与「关闭」按钮同效。
+	close_requested.connect(queue_free)
 	var gpRoot: VBoxContainer = VBoxContainer.new()
 	gpRoot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(gpRoot)

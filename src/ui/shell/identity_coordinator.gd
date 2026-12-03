@@ -65,6 +65,12 @@ func gpSetSessionUser(gpUser: String) -> void:
 	# 成员角色喂给所有闸门；"local" / 未知即清除（无门遗留保持全放行）。
 	_gpSyncPermissionSession(gpUser)
 	gpHost.gpCurrentUser = gpUser
+	# W16g fix (user ruling 2026-12-03): the CHIPS show the DISPLAY NAME when the
+	# member carries one, the username otherwise; gpCurrentUser stays the USERNAME —
+	# audit, review flow and ownership all key on it.
+	# W16g 修复（2026-12-03 用户拍板）：铭牌显示**显示名**（成员带显示名时），
+	# 否则回退用户名；gpCurrentUser 保持**用户名** —— 审计、校审流程与归属都按它键控。
+	var gpDisplay: String = _gpDisplayName(gpUser)
 	# W15 B6: login is the FIRST entry of every session trail.
 	# W15 B6：登录是每个会话轨迹的第一条。
 	GPAuditWriter.gpRecord(gpUser, "login", "", "")
@@ -72,12 +78,24 @@ func gpSetSessionUser(gpUser: String) -> void:
 	if gpBar != null:
 		if not gpBar.gpChangePasswordRequested.is_connected(gpPromptProfile):
 			gpBar.gpChangePasswordRequested.connect(gpPromptProfile)
-		gpBar.gpSetUser(gpUser)
+		gpBar.gpSetUser(gpDisplay)
 	var gpQuick: GPPIDQuickToolbar = gpHost.gpQuickBar
 	if gpQuick != null:
 		if not gpQuick.gpUserMenuAction.is_connected(_gpOnUserMenu):
 			gpQuick.gpUserMenuAction.connect(_gpOnUserMenu)
-		gpQuick.gpSetUser(gpUser)
+		gpQuick.gpSetUser(gpDisplay)
+
+
+# The member's DISPLAY NAME for the chips ("" or missing -> the USERNAME fallback;
+# "local" has no roster entry and shows as-is). Pure over the live roster.
+# 铭牌用的**显示名**（空或缺失 → 回退**用户名**；"local" 无名单条目，原样显示）。
+# 对活名单的纯函数。
+func _gpDisplayName(gpUser: String) -> String:
+	if gpUser == "" or gpUser == "local":
+		return gpUser
+	var gpName: String = str(GPCMemberRoster.gpFind(gpMembers, gpUser)
+		.get("display_name", ""))
+	return gpName if gpName != "" else gpUser
 
 
 # Resolve the member's roles from the live roster and install the permission session
