@@ -98,12 +98,16 @@ static func gpPeekMeta(gpFilePath: String) -> Dictionary:
 	}
 	# W16 fix: a LOCKED encrypted archive degrades HONESTLY (locked=true) instead of
 	# masquerading as a legacy/unrecognized file (version 0 -> "旧格式"). An UNLOCKED
-	# container peeks transparently through the same blade below.
+	# container peeks transparently through the same blade below. W16g: the PLAINTEXT
+	# header also carries the project title, so a locked card shows the real name
+	# instead of the file stem ("" for old GPENC2 headers -> the caller's fallback).
 	# W16 修复：**锁定**的加密档如实降级（locked=true），不再伪装成「旧格式/无法识别」
-	#（版本 0 所致）。**已解锁**的容器经下方同一把刀透明摘取。
+	#（版本 0 所致）。**已解锁**的容器经下方同一把刀透明摘取。W16g：**明文头**同时
+	# 携带工程名，锁定卡片显示真名而非文件名主干（旧 GPENC2 头返回 "" → 调用方兜底）。
 	if GPCryptoContainer.gpIsEncrypted(gpFilePath) \
 			and not GPCryptoContainer.gpIsUnlocked(gpFilePath):
 		gpOut["locked"] = true
+		gpOut["title"] = GPCryptoContainer.gpHeaderTitle(gpFilePath)
 		return gpOut
 	var gpRes: GPIOResult = GPCryptoContainer.gpReadFullDict(gpFilePath)
 	if not gpRes.gpOk or not (gpRes.gpPayload is Dictionary):

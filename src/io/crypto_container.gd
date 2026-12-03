@@ -15,11 +15,15 @@ extends RefCounted
 #   GPENC1 (legacy, read-only): GPENC1\n | salt(16) | iv(16) | ciphertext | hmac(32)
 #     mac = HMAC-SHA256(macKey, "GPENC1" + salt + iv + ciphertext)
 #   GPENC2 (W16, written): GPENC2\n | header_json\n | salt(16) | iv(16) | ciphertext | hmac(32)
-#     header_json = {"rev": "<revision hash>"} — PLAINTEXT, so the optimistic concurrency
-#     check works while LOCKED (no password, no decrypt); the header is INSIDE the MAC,
-#     so forging a revision breaks the verify loudly.
-#     header_json = {"rev": "..."} —— **明文**，锁定态也能做乐观并发校验（无密码、不解密）；
-#     明文头在 MAC **之内**，伪造修订会响亮地验签失败。
+#     header_json = {"rev": "<revision hash>", "title": "<project name>"} — PLAINTEXT,
+#     so the optimistic concurrency check AND the manager-card title work while LOCKED
+#     (no password, no decrypt); the header is INSIDE the MAC, so forging either field
+#     breaks the verify loudly. (W16g, user ruling 2026-12-03: the title joins the
+#     header — a locked card shows the real name instead of the file stem.)
+#     header_json = {"rev": "...", "title": "<工程名>"} —— **明文**，锁定态既能做乐观
+#     并发校验、也能让项目卡片显示真实名称（无密码、不解密）；明文头在 MAC **之内**，
+#     伪造任一字段都会响亮地验签失败。（W16g，2026-12-03 用户拍板：工程名入明文头
+#     —— 锁定卡片显示真名而非文件名主干。）
 #   keys = PBKDF2-SHA256(password, salt, 100000, 64) -> encKey(32) || macKey(32)
 #
 # Migration (2026-12-01 user ruling): GPENC1 archives are READ compatibly; the first
@@ -93,27 +97,42 @@ static func gpIsEncrypted(gpPath: String) -> bool:
 		or gpHead == GP_MAGIC2_STR.to_utf8_buffer()
 
 
+# Peek the PLAINTEXT header of a GPENC2 container WITHOUT unlocking ({} for GPENC1 /
+# plaintext / absent). Shared by the revision peek and the title peek (W16g).
+# 免解锁窥视 GPENC2 容器**明文头**（GPENC1 / 明文 / 缺席返回 {}）。修订窥视与
+# 标题窥视（W16g）共用。
+static func _gpHeaderDict(gpPath: String) -> Dictionary:
+	var gpF: FileAccess = FileAccess.open(gpPath, FileAccess.READ)
+	if gpF == null:
+		return {}
+	var gpHead: PackedByteArray = gpF.get_buffer(512)
+	gpF.close()
+	if gpHead.slice(0, 6) != GP_MAGIC2_STR.to_utf8_buffer():
+		return {}
+	var gpNl1: int = gpHead.find(0x0A, 6)
+	var gpNl2: int = (gpHead.find(0x0A, gpNl1 + 1) if gpNl1 >= 0 else -1)
+	if gpNl1 < 0 or gpNl2 < 0:
+		return {}
+	var gpParsed: Variant = JSON.parse_string(
+		gpHead.slice(gpNl1 + 1, gpNl2).get_string_from_utf8())
+	return (gpParsed as Dictionary) if gpParsed is Dictionary else {}
+
+
 # Peek the PLAINTEXT header revision of a GPENC2 container WITHOUT unlocking ("" for
 # GPENC1 / plaintext / absent). The whole optimistic-concurrency enabler (W16).
 # 免解锁窥视 GPENC2 容器**明文头**里的修订哈希（GPENC1 / 明文 / 缺席返回 ""）。
 # 乐观并发校验的整个使能点（W16）。
 static func gpHeaderRevision(gpPath: String) -> String:
-	var gpF: FileAccess = FileAccess.open(gpPath, FileAccess.READ)
-	if gpF == null:
-		return ""
-	var gpHead: PackedByteArray = gpF.get_buffer(512)
-	gpF.close()
-	if gpHead.slice(0, 6) != GP_MAGIC2_STR.to_utf8_buffer():
-		return ""
-	var gpNl1: int = gpHead.find(0x0A, 6)
-	var gpNl2: int = (gpHead.find(0x0A, gpNl1 + 1) if gpNl1 >= 0 else -1)
-	if gpNl1 < 0 or gpNl2 < 0:
-		return ""
-	var gpParsed: Variant = JSON.parse_string(
-		gpHead.slice(gpNl1 + 1, gpNl2).get_string_from_utf8())
-	if not (gpParsed is Dictionary):
-		return ""
-	return str((gpParsed as Dictionary).get("rev", ""))
+	return str(_gpHeaderDict(gpPath).get("rev", ""))
+
+
+# Peek the PLAINTEXT header PROJECT TITLE of a GPENC2 container WITHOUT unlocking
+# ("" for GPENC1 / plaintext / absent / no title yet — old GPENC2 headers carry only
+# "rev"; the title lands on the next save or rename). The locked-card title enabler.
+# 免解锁窥视 GPENC2 容器**明文头**里的工程名（GPENC1 / 明文 / 缺席 / 尚无标题返回 ""
+# —— 旧 GPENC2 头只带 "rev"，标题在下次保存或改名时落头）。锁定卡片标题的使能点。
+static func gpHeaderTitle(gpPath: String) -> String:
+	return str(_gpHeaderDict(gpPath).get("title", ""))
 
 
 # Unlock: verify by decrypting (MAC check); on success bind the password to the path.
@@ -212,13 +231,27 @@ static func _gpEncryptDict(gpPath: String, gpDict: Dictionary, gpPassword: Strin
 	# Godot 4 API：密文由 update() 返回；finish() 只收尾（void）。
 	var gpCipher: PackedByteArray = gpCtx.update(gpPadded)
 	gpCtx.finish()
-	# The GPENC2 plaintext header: the revision hash ONLY (2026-12-01 user ruling —
-	# the revisions LIST keeps riding the encrypted payload). Inside the MAC, so a
-	# forged revision fails the verify loudly.
-	# GPENC2 明文头：**只有**修订哈希（2026-12-01 用户拍板 —— 修订清单仍随加密载荷）。
-	# 头在 MAC 之内，伪造修订会响亮地验签失败。
-	var gpHeader: PackedByteArray = JSON.stringify(
-		{"rev": str(gpDict.get("revision", ""))}).to_utf8_buffer()
+	# The GPENC2 plaintext header: the revision hash + the project title (W16g user
+	# ruling 2026-12-03 — the title joins so a LOCKED manager card shows the real
+	# name; the revisions LIST keeps riding the encrypted payload). The title is
+	# extracted from the dict ITSELF (project_meta.name -> meta.name -> meta.title),
+	# so the rename blade's meta write lands in the header with ZERO caller changes.
+	# Inside the MAC: forging either field fails the verify loudly.
+	# GPENC2 明文头：修订哈希 + 工程名（W16g 2026-12-03 用户拍板 —— 工程名入头使**锁定**
+	# 的项目卡片显示真名；修订清单仍随加密载荷）。标题从字典**自身**摘取
+	#（project_meta.name -> meta.name -> meta.title），改名刀写回 meta.name 后标题
+	# 自动落头，**调用方零改动**。头在 MAC 之内：伪造任一字段都响亮验签失败。
+	var gpHeaderDict: Dictionary = {"rev": str(gpDict.get("revision", ""))}
+	var gpMeta: Dictionary = {}
+	if gpDict.get("project_meta") is Dictionary:
+		gpMeta = gpDict.get("project_meta")
+	elif gpDict.get("meta") is Dictionary:
+		gpMeta = gpDict.get("meta")
+	var gpTitle: String = str(gpMeta.get("name", ""))
+	if gpTitle.is_empty():
+		gpTitle = str(gpMeta.get("title", ""))
+	gpHeaderDict["title"] = gpTitle
+	var gpHeader: PackedByteArray = JSON.stringify(gpHeaderDict).to_utf8_buffer()
 	var gpMacData: PackedByteArray = GP_MAGIC2_STR.to_utf8_buffer()
 	gpMacData.append_array(gpHeader)
 	gpMacData.append_array(gpSalt)

@@ -401,6 +401,14 @@ func gpTestEncryptedArchivePeekAndRename() -> void:
 	# The renamed archive still unlocks with the SAME password.
 	# 改名后的档仍用**同一密码**解锁。
 	GPCryptoContainer.gpLock()
+	# W16g: a LOCKED peek carries the RENAMED title from the plaintext header - the
+	# manager card shows the real name, never the file stem.
+	# W16g：**锁定**窥视经明文头携带**改名后**的标题 —— 项目卡片显示真名，绝不回退文件名。
+	var gpLockedMeta: Dictionary = GPProjectLibrary.gpPeekMeta(gpPath)
+	gpCheck(bool(gpLockedMeta.get("locked", false)),
+		"the renamed archive must peek locked again")
+	gpEq(gpLockedMeta.get("title", ""), "改名后",
+		"a LOCKED peek must carry the RENAMED title from the plaintext header")
 	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret123").gpOk,
 		"the renamed archive must still unlock with the same password")
 	# The OPEN path: the load blade reads the container when unlocked and refuses a

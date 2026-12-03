@@ -344,3 +344,49 @@ func gpTestBackupPlaintext() -> void:
 	gpCheck(GPCryptoContainer.gpBackupPlaintext(gpPlainPath, gpDest).gpIsOk(),
 		"the backup of a PLAINTEXT archive must succeed without any unlock")
 	_gpReset()
+
+
+# The header PROJECT TITLE (W16g, user ruling 2026-12-03): the plaintext header carries
+# the project name so a LOCKED manager card shows the real name; the title is extracted
+# from the dict itself (project_meta.name -> meta.name -> meta.title) and rides INSIDE
+# the MAC; an old GPENC2 header without a title peeks "".
+# 明文头**工程名**（W16g，2026-12-03 用户拍板）：明文头携带工程名，使**锁定**的项目
+# 卡片显示真名；标题从字典自身摘取（project_meta.name -> meta.name -> meta.title）且
+# 在 MAC **之内**；旧 GPENC2 头无标题时窥视 ""。
+func gpTestHeaderTitle() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpTmpPath("title.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpPath,
+		{"kind": "g-pid", "revision": "r1", "project_meta":
+			{"name": "W16 改名项目"} as Dictionary} as Dictionary)
+	GPCryptoContainer.gpEncryptFile(gpPath, "secret1")
+	# LOCKED: the title peeks through the plaintext header.
+	# **锁定**：标题经明文头窥视可得。
+	GPCryptoContainer.gpLock()
+	gpEq(GPCryptoContainer.gpHeaderTitle(gpPath), "W16 改名项目",
+		"a LOCKED container must peek its header title")
+	gpEq(GPCryptoContainer.gpHeaderRevision(gpPath), "r1",
+		"the revision peek must keep working beside the title")
+	# A rename rewrites meta.name -> the NEXT write lands the new title in the header.
+	# 改名写回 meta.name → 下一次写盘把新名落进明文头。
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret1").gpIsOk(), "unlock for rename")
+	var gpRead: GPIOResult = GPCryptoContainer.gpReadFullDict(gpPath)
+	var gpDict: Dictionary = gpRead.gpPayload as Dictionary
+	var gpMeta: Dictionary = gpDict.get("project_meta") as Dictionary
+	gpMeta["name"] = "改名后"
+	gpDict["project_meta"] = gpMeta
+	gpCheck(GPCryptoContainer.gpWriteFullDict(gpPath, gpDict).gpIsOk(),
+		"the meta write must succeed")
+	GPCryptoContainer.gpLock()
+	gpEq(GPCryptoContainer.gpHeaderTitle(gpPath), "改名后",
+		"the LOCKED peek must reflect the RENAMED title")
+	# A GPENC2 header WITHOUT a title (the W16 shape) peeks "" - the caller falls back.
+	# **无标题**的 GPENC2 头（W16 形态）窥视 "" —— 调用方兜底。
+	var gpOldPath: String = _gpTmpPath("old_title.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpOldPath, {"kind": "g-pid"} as Dictionary)
+	GPCryptoContainer.gpEncryptFile(gpOldPath, "secret1")
+	GPCryptoContainer.gpLock()
+	gpEq(GPCryptoContainer.gpHeaderTitle(gpOldPath), "",
+		"a titleless header must peek empty (filename fallback)")
+	_gpReset()
