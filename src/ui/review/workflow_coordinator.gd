@@ -56,6 +56,12 @@ static func _gpApply(gpRes: Dictionary) -> void:
 	var gpLog: Array = (GPReviewCoordinator.gpReview.get("flow_log", []) as Array).duplicate(true)
 	gpLog.append_array(gpRes.get("log", []) as Array)
 	GPReviewCoordinator.gpReview["flow_log"] = gpLog
+	# W16l: a flow change moves the reviewer's VISIBLE sheet set (the submit / sign /
+	# return of a sheet enters or leaves their queue) — fire the listeners the same
+	# instant, exactly like gpSetChain does.
+	# W16l：流程变更会移动校审者**可见**的图纸集合（图纸的提交 / 签出 / 退回使其进入或
+	# 离开队列）—— 与 gpSetChain 同律，当场发射监听。
+	GPReviewListeners.gpEmitAll()
 
 
 # Dispatch the notification the core proposal asked for (no-op when unassigned).

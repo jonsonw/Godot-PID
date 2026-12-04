@@ -130,6 +130,28 @@ static func gpSheetsPendingAt(gpFlows: Array, gpLevelId: String) -> Array[String
 	return gpOut
 
 
+# W16l: the sheet ids a REVIEWER should SEE (2026-12-04 user ruling: pending at MY
+# level — or at an UNASSIGNED level, which any reviewer may take; everything else is
+# noise). Empty when the chain is off. Draft / approved / other-level sheets never pass.
+# W16l：某校审者**应当看见**的图纸 id（2026-12-04 用户拍板：停在**我的级别**的待审图纸
+# —— 或未指派级别，任何校审者皆可审；其余皆是噪音）。链未启用时为空。草稿 / 已审定 /
+# 他级图纸一律不通过。
+static func gpVisibleForReviewer(gpFlows: Array, gpChain: Dictionary,
+		gpUser: String) -> Array[String]:
+	var gpOut: Array[String] = []
+	if not GPReviewChain.gpIsEnabled(gpChain):
+		return gpOut
+	for gpRaw in gpFlows:
+		var gpF: Dictionary = gpRaw as Dictionary
+		var gpLvl: String = gpPendingLevelId(gpNormalizeState(str(gpF.get("state", ""))))
+		if gpLvl.is_empty():
+			continue
+		var gpAssigned: String = gpLevelReviewer(gpChain, gpLvl)
+		if gpAssigned == gpUser or gpAssigned.is_empty():
+			gpOut.append(str(gpF.get("sheet_id", "")))
+	return gpOut
+
+
 # The level id a pending state points at ("" when draft / approved).
 # 待审状态所指向的级别 id（draft / approved 时为空）。
 static func gpPendingLevelId(gpState: String) -> String:

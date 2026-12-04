@@ -310,6 +310,65 @@ func gpTestIoRoundTrip() -> void:
 		"a review without anything must stay contentless (byte stability)")
 
 
+# W16l (2026-12-04 ruling) THE REVIEWER'S VISIBLE-SHEET LAW: pending at MY level — or
+# at an UNASSIGNED level; draft / approved / other-level / no-flow sheets never pass;
+# a disabled chain yields an empty set (the caller treats that as no-filter).
+# W16l（2026-12-04 拍板）校审者**可见图纸**法则：停在**我的级别** —— 或未指派级别；
+# 草稿 / 已审定 / 他级 / 无流程记录一律不通过；链停用返回空集（调用方视为不过滤）。
+func gpTestVisibleForReviewer() -> void:
+	var gpChain: Dictionary = _gpChain()
+	# s1 pending at check (wang's queue); s2 pending at audit (qian's); s3 draft (no
+	# record); s4 approved; s5 pending at the UNASSIGNED audit level.
+	# s1 停在校对（wang 的队列）；s2 停在审核（qian 的）；s3 草稿（无记录）；
+	# s4 已审定；s5 停在**未指派**的审核级。
+	var gpFlows: Array = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s1",
+		"zhang", "zhang", true).get("flows", []) as Array
+	gpFlows = GPReviewWorkflow.gpSubmit(gpChain, gpFlows, "s2", "li", "li",
+		true).get("flows", []) as Array
+	gpFlows = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s2", "wang", "li",
+		true).get("flows", []) as Array
+	gpFlows = GPReviewWorkflow.gpSubmit(gpChain, gpFlows, "s4", "zh", "zh",
+		true).get("flows", []) as Array
+	for gpPair in [["wang", "check"], ["qian", "audit"], ["zhao", "approve"]] as Array:
+		gpFlows = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s4",
+			str((gpPair as Array)[0]), "zh", true).get("flows", []) as Array
+	var gpUnassigned: Dictionary = _gpChain()
+	var gpLevels: Array = gpUnassigned.get("levels", []) as Array
+	(gpLevels[1] as Dictionary)["reviewer"] = ""
+	# s5 walks check (wang) to land at the UNASSIGNED audit level — kept in its OWN
+	# flows array so the unassigned case never pollutes the main queries.
+	# s5 走过校对级（wang），停在**未指派**的审核级 —— 单独一个流程数组，未指派用例
+	# 不污染主查询。
+	var gpFlows5: Array = GPReviewWorkflow.gpSubmit(gpUnassigned, [] as Array, "s5",
+		"sun", "sun", true).get("flows", []) as Array
+	gpFlows5 = GPReviewWorkflow.gpSignAndAdvance(gpUnassigned, gpFlows5, "s5", "wang",
+		"sun", true).get("flows", []) as Array
+	gpEq(GPReviewWorkflow.gpStateFor(gpFlows5, "s5"), "in:audit",
+		"precondition: s5 pending at the UNASSIGNED audit level")
+	# WANG sees ONLY s1. / WANG 只看到 s1。
+	var gpSeen: Array[String] = GPReviewWorkflow.gpVisibleForReviewer(gpFlows, gpChain,
+		"wang")
+	gpEq(gpSeen.size(), 1, "the assigned reviewer sees exactly one sheet")
+	gpEq(gpSeen[0], "s1", "the visible sheet is the one pending at THEIR level")
+	# QIAN sees ONLY s2 (audit). / QIAN 只看到 s2（审核）。
+	gpSeen = GPReviewWorkflow.gpVisibleForReviewer(gpFlows, gpChain, "qian")
+	gpEq(gpSeen.size(), 1, "a second reviewer sees only their own queue")
+	gpEq(gpSeen[0], "s2", "the second reviewer's queue is the audit level")
+	# The unassigned audit level admits ANY reviewer (qian2).
+	# 未指派的审核级接纳**任何**校审者（qian2）。
+	gpSeen = GPReviewWorkflow.gpVisibleForReviewer(gpFlows5, gpUnassigned, "qian2")
+	gpCheck(gpSeen.has("s5"),
+		"an UNASSIGNED level's pending sheet is visible to any reviewer")
+	gpSeen = GPReviewWorkflow.gpVisibleForReviewer(gpFlows, gpChain, "qian2")
+	gpCheck(gpSeen.is_empty(),
+		"a stranger reviewer with no assigned pending level sees NOTHING")
+	# The disabled chain yields an empty set (the caller's no-filter signal).
+	# 链停用返回空集（调用方的「不过滤」信号）。
+	gpSeen = GPReviewWorkflow.gpVisibleForReviewer(gpFlows,
+		GPReviewChain.gpDefaultChain(), "wang")
+	gpCheck(gpSeen.is_empty(), "a disabled chain must yield an empty visible set")
+
+
 # W16c (ADR-50 D8) TITLE-BLOCK ROLE AUTO-FILL: 设计<-owner, 校对/审核/审定<-the assigned
 # chain levels; the gpAssignNumber write law (empty or STILL the previous auto value
 # follows; hand-typed stays); a disabled chain fills only the designer; a custom-id

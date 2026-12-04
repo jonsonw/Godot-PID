@@ -1,0 +1,61 @@
+class_name GPReviewSheetFilter
+extends RefCounted
+# Copyright © 2026 Jonson Wang
+#
+# W16l: the REVIEWER'S NOISE FILTER (2026-12-04 user ruling). A pure-reviewer session
+# (toolbox + annotate, no sheet-edit, chain ON) sees ONLY the sheets pending at a level
+# assigned to them — or at an unassigned level, which any reviewer may take (the same
+# admission law as gpSignAndAdvance). Draft / approved / other-level tabs are HIDDEN on
+# the tab bar; the active tab, if it fell out of the queue, hands over to the first
+# visible one; an empty queue says so honestly. Designer / manager / local sessions —
+# and a chain-OFF world (the W15 semantics) — see every tab: the same call IS the reset
+# path (idempotent).
+# **校审者的噪音过滤**（2026-12-04 用户拍板）。纯校审会话（有工具箱 + 批注能力、无图纸
+# 编辑能力、链启用）只看到停在**指派给他级别**的图纸 —— 或未指派级别（任何校审者皆可审，
+# 与 gpSignAndAdvance 同一条接纳法则）。草稿 / 已审定 / 他级标签在标签栏**隐藏**；活动
+# 标签若掉出队列，让位给第一个可见标签；队列为空则如实告知。设计者 / 管理员 / local 会话
+# —— 以及链停用的世界（W15 语义）—— 看全部：同一调用即复位路径（幂等）。
+#
+# Wiring / 接线: called from GPReviewToolbox.gpApply (every session change) and from the
+# toolbox's GPReviewListeners hook (comment / chain / flow changes move the queue).
+# 调用点：GPReviewToolbox.gpApply（每次会话变化）与工具箱的 GPReviewListeners 钩子
+#（意见 / 链 / 流程变更会移动队列）。
+#
+# Coding rule: every variable declares its type explicitly; every function is static.
+# 编码规范：所有变量显式声明类型；函数全部静态。
+
+
+# THE switch (idempotent): hide the noise tabs, keep the active tab honest.
+# **唯一**开关（幂等）：隐藏噪音标签，活动标签保持诚实。
+static func gpApply(gpHost: GPShellHost) -> void:
+	if gpHost == null or gpHost.gpCenter == null:
+		return
+	var gpPure: bool = GPReviewToolbox.gpWantsToolbox() \
+		and GPPermissions.gpCanAnnotate() \
+		and GPReviewChain.gpIsEnabled(GPReviewCoordinator.gpChain())
+	var gpVisible: Dictionary = {}
+	if gpPure:
+		for gpRawId in GPReviewWorkflow.gpVisibleForReviewer(
+				GPWorkflowCoordinator.gpFlows(), GPReviewCoordinator.gpChain(),
+				GPPermissions.gpSessionUser):
+			gpVisible[str(gpRawId)] = true
+	var gpSheets: Array = gpHost.gpCenter.gpToSheets()
+	var gpBar: TabBar = gpHost.gpCenter.gpTabBar
+	var gpActiveHidden: bool = false
+	for gpI in gpSheets.size():
+		var gpS: GPSheet = gpSheets[gpI] as GPSheet
+		var gpHide: bool = gpPure and (gpS == null or not gpVisible.has(gpS.gpId))
+		gpBar.set_tab_hidden(gpI, gpHide)
+		if gpHide and gpBar.current_tab == gpI:
+			gpActiveHidden = true
+	if not gpActiveHidden:
+		return
+	var gpFirst: int = -1
+	for gpI in gpSheets.size():
+		if not gpBar.is_tab_hidden(gpI):
+			gpFirst = gpI
+			break
+	if gpFirst >= 0:
+		gpBar.current_tab = gpFirst
+	elif gpPure:
+		gpHost.gpSetState("flow.filter_none", [])

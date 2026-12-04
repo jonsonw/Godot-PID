@@ -41,6 +41,16 @@ var gpHost: GPShellHost = null
 var _gpSheetLabel: Label = null
 var _gpSummary: Label = null
 
+# The red-pen tools block. Built ONCE (not gated at build time); its VISIBILITY follows
+# the LIVE session on every refresh — a capability granted later (roster edit, session
+# switch, project matrix) shows the tools the same instant (W16l fix: a toolbox created
+# before the annotate grant used to stay tool-less forever, because gpApply reuses the
+# instance idempotently and never rebuilds).
+# 红笔工具块。只建**一次**（建时不作能力门控）；可见性在每次刷新时跟随**实时**会话 ——
+# 后到的能力（名单改派 / 切换会话 / 项目矩阵）同一瞬间亮出工具（W16l 修复：工具箱若在
+# 批注能力授予**之前**创建，因 gpApply 幂等复用、永不重建而永远缺工具）。
+var _gpToolsBlock: VBoxContainer = null
+
 # The designer line + the notify button. / 设计人行 + 通知按钮。
 var _gpOwnerLabel: Label = null
 var _gpNotifyBtn: Button = null
@@ -97,6 +107,11 @@ static func gpApply(gpHost: GPShellHost) -> void:
 			gpHost.gpBodySplit.move_child(gpToolbox, 0)
 		gpToolbox.visible = true
 		gpToolbox.gpRefresh()
+	# W16l: the reviewer's sheet filter follows EVERY session change (and resets to
+	# all-visible on non-reviewer sessions — the same call is the reset path).
+	# W16l：校审者的图纸过滤跟随**每一次**会话变化（非校审会话全部恢复显示 —— 同一调用
+	# 即复位路径）。
+	GPReviewSheetFilter.gpApply(gpHost)
 	# Red ink is ALWAYS visible: attach the mark layer to the active canvas (idempotent).
 	# 红笔永远可见：把标注层幂等挂到活动画布。
 	GPMarkLayer.gpAttach(gpHost.gpActiveCanvas())
@@ -144,59 +159,66 @@ func _ready() -> void:
 	_gpSummary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	gpV.add_child(_gpSummary)
 	# The red-pen TOOLS THEMSELVES (2026-11-26 ruling: one click, no second step).
-	# 红笔**工具本体**（2026-11-26 拍板：一键上膛，无第二步）。
-	if GPPermissions.gpCanAnnotate():
-		var gpToolsHead: Label = Label.new()
-		gpToolsHead.text = I18n.gpTr("toolbox.marks_head")
-		gpV.add_child(gpToolsHead)
-		var gpTools: Array = [
-			["select", "review.marks_tool_select"],
-			[GPReviewMark.GP_KIND_FREEHAND, "review.marks_tool_freehand"],
-			[GPReviewMark.GP_KIND_LINE, "review.marks_tool_line"],
-			[GPReviewMark.GP_KIND_ARROW, "review.marks_tool_arrow"],
-			[GPReviewMark.GP_KIND_TEXT, "review.marks_tool_text"],
-		] as Array
-		for gpRawT in gpTools:
-			var gpT: Array = gpRawT as Array
-			var gpBtn: Button = Button.new()
-			gpBtn.text = I18n.gpTr(str(gpT[1]))
-			gpBtn.pressed.connect(gpArmTool.bind(str(gpT[0])))
-			gpV.add_child(gpBtn)
-		var gpClear: Button = Button.new()
-		gpClear.text = I18n.gpTr("review.marks_clear")
-		gpClear.pressed.connect(gpClearSheet)
-		gpV.add_child(gpClear)
-		# The mark stack controls: undo / redo / delete-selected. All ride the dedicated
-		# review mark stack (NOT the main GPCommandStack).
-		# 标注栈控制键：撤销 / 重做 / 删除所选。全部走**专属**校审标注栈（非主 GPCommandStack）。
-		var gpUndoBtn: Button = Button.new()
-		gpUndoBtn.text = I18n.gpTr("review.marks_undo")
-		gpUndoBtn.pressed.connect(gpUndoMarks)
-		gpV.add_child(gpUndoBtn)
-		var gpRedoBtn: Button = Button.new()
-		gpRedoBtn.text = I18n.gpTr("review.marks_redo")
-		gpRedoBtn.pressed.connect(gpRedoMarks)
-		gpV.add_child(gpRedoBtn)
-		var gpDelBtn: Button = Button.new()
-		gpDelBtn.text = I18n.gpTr("review.marks_del")
-		gpDelBtn.pressed.connect(gpDeleteSelected)
-		gpV.add_child(gpDelBtn)
-		# The BINDING buttons (2026-11-29 ruling): raise a comment FROM the multi
-		# selection; a text mark converts to a comment with its text prefilled.
-		# **挂靠**按钮（2026-11-29 拍板）：从**多选**选区生成意见；文字标注一键转意见
-		#（文字预填）。
-		var gpMakeBtn: Button = Button.new()
-		gpMakeBtn.text = I18n.gpTr("review.marks_make_comment")
-		gpMakeBtn.pressed.connect(gpMakeComment)
-		gpV.add_child(gpMakeBtn)
-		var gpToCmtBtn: Button = Button.new()
-		gpToCmtBtn.text = I18n.gpTr("review.marks_to_comment")
-		gpToCmtBtn.pressed.connect(gpTextToComment)
-		gpV.add_child(gpToCmtBtn)
-		var gpExit: Button = Button.new()
-		gpExit.text = I18n.gpTr("review.marks_exit")
-		gpExit.pressed.connect(gpExitMarks)
-		gpV.add_child(gpExit)
+	# Built UNCONDITIONALLY into a dedicated block; visibility follows the live session
+	# in gpRefresh (the W16l fix — the old build-time gate froze the _ready snapshot).
+	# 红笔**工具本体**（2026-11-26 拍板：一键上膛，无第二步）。**无条件**建进专属块；
+	# 可见性在 gpRefresh 跟随实时会话（W16l 修复 —— 旧的建时门控把 _ready 快照冻结了）。
+	_gpToolsBlock = VBoxContainer.new()
+	gpV.add_child(_gpToolsBlock)
+	var gpToolsHead: Label = Label.new()
+	gpToolsHead.text = I18n.gpTr("toolbox.marks_head")
+	_gpToolsBlock.add_child(gpToolsHead)
+	var gpTools: Array = [
+		["select", "review.marks_tool_select"],
+		[GPReviewMark.GP_KIND_FREEHAND, "review.marks_tool_freehand"],
+		[GPReviewMark.GP_KIND_LINE, "review.marks_tool_line"],
+		[GPReviewMark.GP_KIND_ARROW, "review.marks_tool_arrow"],
+		[GPReviewMark.GP_KIND_TEXT, "review.marks_tool_text"],
+	] as Array
+	for gpRawT in gpTools:
+		var gpT: Array = gpRawT as Array
+		var gpBtn: Button = Button.new()
+		gpBtn.text = I18n.gpTr(str(gpT[1]))
+		gpBtn.pressed.connect(gpArmTool.bind(str(gpT[0])))
+		_gpToolsBlock.add_child(gpBtn)
+	var gpClear: Button = Button.new()
+	gpClear.text = I18n.gpTr("review.marks_clear")
+	gpClear.pressed.connect(gpClearSheet)
+	_gpToolsBlock.add_child(gpClear)
+	# The mark stack controls: undo / redo / delete-selected. All ride the dedicated
+	# review mark stack (NOT the main GPCommandStack).
+	# 标注栈控制键：撤销 / 重做 / 删除所选。全部走**专属**校审标注栈（非主 GPCommandStack）。
+	var gpUndoBtn: Button = Button.new()
+	gpUndoBtn.text = I18n.gpTr("review.marks_undo")
+	gpUndoBtn.pressed.connect(gpUndoMarks)
+	_gpToolsBlock.add_child(gpUndoBtn)
+	var gpRedoBtn: Button = Button.new()
+	gpRedoBtn.text = I18n.gpTr("review.marks_redo")
+	gpRedoBtn.pressed.connect(gpRedoMarks)
+	_gpToolsBlock.add_child(gpRedoBtn)
+	var gpDelBtn: Button = Button.new()
+	gpDelBtn.text = I18n.gpTr("review.marks_del")
+	gpDelBtn.pressed.connect(gpDeleteSelected)
+	_gpToolsBlock.add_child(gpDelBtn)
+	# The BINDING buttons (2026-11-29 ruling): raise a comment FROM the multi
+	# selection; a text mark converts to a comment with its text prefilled.
+	# **挂靠**按钮（2026-11-29 拍板）：从**多选**选区生成意见；文字标注一键转意见
+	#（文字预填）。
+	var gpMakeBtn: Button = Button.new()
+	gpMakeBtn.text = I18n.gpTr("review.marks_make_comment")
+	gpMakeBtn.pressed.connect(gpMakeComment)
+	_gpToolsBlock.add_child(gpMakeBtn)
+	var gpToCmtBtn: Button = Button.new()
+	gpToCmtBtn.text = I18n.gpTr("review.marks_to_comment")
+	gpToCmtBtn.pressed.connect(gpTextToComment)
+	_gpToolsBlock.add_child(gpToCmtBtn)
+	var gpExit: Button = Button.new()
+	gpExit.text = I18n.gpTr("review.marks_exit")
+	gpExit.pressed.connect(gpExitMarks)
+	_gpToolsBlock.add_child(gpExit)
+	# The INITIAL visibility answers the CURRENT session (gpRefresh keeps it live).
+	# 初始可见性即**当前**会话的答案（gpRefresh 持续保鲜）。
+	_gpToolsBlock.visible = GPPermissions.gpCanAnnotate()
 	# The designer hand-off. / 设计人交接。
 	_gpNotifyBtn = Button.new()
 	_gpNotifyBtn.text = I18n.gpTr("toolbox.btn_notify")
@@ -225,6 +247,22 @@ func _ready() -> void:
 	if gpHost != null and gpHost.gpCenter != null:
 		if not gpHost.gpCenter.gpActiveChanged.is_connected(gpRefresh):
 			gpHost.gpCenter.gpActiveChanged.connect(gpRefresh)
+	# W16l: comment / chain / flow changes re-apply the reviewer's sheet filter (the
+	# submit / sign / return of a sheet moves the tab set).
+	# W16l：意见 / 链 / 流程变更即重套校审者的图纸过滤（图纸的提交 / 签出 / 退回会移动
+	# 标签集合）。
+	GPReviewListeners.gpListen(_gpOnReviewChanged)
+	tree_exited.connect(_gpOnExited)
+
+
+# The listener hook (R7: a named method, not a lambda). / 监听钩子（R7：命名方法而非 lambda）。
+func _gpOnReviewChanged() -> void:
+	GPReviewSheetFilter.gpApply(gpHost)
+
+
+# The unsubscribe hook. / 退订钩子。
+func _gpOnExited() -> void:
+	GPReviewListeners.gpUnlisten(_gpOnReviewChanged)
 
 
 # Arm a red-pen tool in ONE click: attach the layer to the active canvas, enter edit mode
@@ -413,6 +451,10 @@ func gpOpenChain() -> void:
 
 # Refresh the summary from the live review state. / 从实时校审状态刷新摘要。
 func gpRefresh() -> void:
+	# The tools' visibility IS the live session's answer (W16l fix).
+	# 工具的可见性就是实时会话的答案（W16l 修复）。
+	if _gpToolsBlock != null:
+		_gpToolsBlock.visible = GPPermissions.gpCanAnnotate()
 	if gpHost == null or gpHost.gpCenter == null:
 		return
 	var gpSheet: GPSheet = gpHost.gpCenter.gpActiveSheet()
