@@ -1,28 +1,17 @@
 class_name GPProjectManager
 extends Control
 
-# The project manager MAIN SCREEN (W13 user feedback 2026-11-09): Godot-project-manager
-# layout, adapted to P&ID. Replaces the old floating GPProjectCenterWindow — at boot the
-# manager IS the app (boot_root.gpEnterManager); opening a project swaps it for the editor.
-# 项目管理器**主屏**（W13 实机反馈 2026-11-09）：Godot 项目管理器布局，适配 P&ID。
-# 取代旧的浮动式 GPProjectCenterWindow —— 启动时管理器**就是**应用（boot_root.gpEnterManager）；
-# 打开工程后由编辑器换入。
-#
-# LAYOUT (mirrors the Godot PM, P&ID-adapted) / 布局（对照 Godot 管理器，P&ID 适配）：
-# - Top bar: brand + tabs (项目 live / 资产 W21+); identity entry = right-rail action,
-#   NOT a tab — the disabled "身份 · W14" placeholder misled testers (removed 2026-11-18).
-# - Toolbar: 创建 / 导入 / 扫描 / 筛选 / 排序（最近编辑 | 名称）.
-# - Body: card list (scan ∪ recents, io-merged) + right action rail (打开图纸绘制 /
-#   重命名 / 在文件夹中显示 / 身份与成员 / 删除项目). The rail is the future home of the
-#   项目运营管理 entry (A10: ships with the module, not before / 栏位预留，不做假按钮).
-# - Bottom bar: scan dir + honest count.
-#
-# DIFFERENTIATORS vs Godot / 与 Godot 的刻意差异：
-# cards show PROJECT attributes (owner / sheets / members), never an engine version.
-# 卡片显示**工程属性**（业主 / 图纸 / 成员），绝不显示「引擎版本号」。
-#
-# i18n: static chrome rides the locale-change batch (gpTextBindings); cards are short-lived
-# and translate at build time. / 静态陈设挂语言变更批刷；卡片短命、构建期翻译。
+# The project manager MAIN SCREEN (W13 feedback 2026-11-09): Godot-PM layout adapted to
+# P&ID; at boot the manager IS the app (boot_root.gpEnterManager); opening a project
+# swaps in the editor. LAYOUT: top = brand + tabs + session chip (W16n); toolbar =
+# 创建/导入/扫描/筛选/排序; body = cards (scan ∪ recents) + rail (打开/重命名/显示/
+# 身份与成员/删除; A10 reserved slot); bottom = scan dir + honest count. Cards show
+# PROJECT attributes, never an engine version; static chrome rides gpTextBindings.
+# 项目管理器**主屏**（W13 实机反馈 2026-11-09）：Godot 管理器布局适配 P&ID；启动时
+# 管理器**就是**应用；打开工程换入编辑器。布局：顶栏＝品牌＋Tab＋会话铭牌（W16n）；
+# 工具栏＝创建/导入/扫描/筛选/排序；主体＝卡片（扫描∪最近）＋动作栏（打开/改名/显示/
+# 身份与成员/删除；A10 预留）；底栏＝扫描目录＋如实计数。卡片显**工程属性**，绝不显
+# 引擎版本；静态陈设挂语言批刷。
 
 signal gp_open_project_requested(gpArchivePath: String)
 
@@ -43,6 +32,7 @@ var gpSideRenameBtn: Button
 var gpSideRevealBtn: Button
 var gpSideDeleteBtn: Button
 var gpSideIdentityBtn: Button
+var gpSessionChip: GPManagerSessionChip
 var gpSaveDialog: FileDialog
 var gpOpenDialog: FileDialog
 var gpRenameDialog: AcceptDialog
@@ -96,6 +86,12 @@ func _gpBuildUi() -> void:
 	gpTop.add_child(gpTopSpacer)
 	gpTop.add_child(_gpTabLabel("pc.tab_projects", true, ""))
 	gpTop.add_child(_gpTabLabel("pc.tab_assets", false, " · W21+"))
+	# W16n: the manager session chip — the list finally shows WHO is signed in; the
+	# sign-out lands the honest status line. / 管理器会话铭牌 —— 列表终于显示「谁在登录
+	# 态」；退出登录如实上状态行。
+	gpSessionChip = GPManagerSessionChip.new()
+	gpTop.add_child(gpSessionChip)
+	gpSessionChip.gp_signed_out.connect(_gpOnSignedOut)
 	# --- toolbar: create / import / scan / filter / sort / 工具栏：创建/导入/扫描/筛选/排序 ---
 	var gpBar: HBoxContainer = HBoxContainer.new()
 	gpBar.add_theme_constant_override("separation", 8)
@@ -161,22 +157,16 @@ func _gpBuildUi() -> void:
 	gpSideRevealBtn.pressed.connect(_gpOnRevealSelected)
 	gpRail.add_child(gpSideRevealBtn)
 	gpTextBindings.append({"node": gpSideRevealBtn, "prop": "text", "key": "pc.reveal"})
-	# W14 T4b: the identity entry — the W13 reserved hook (pc.tab_identity) lands here as
-	# a rail action on the SELECTED archive; the panel reads/edits its plaintext header.
-	# W14 T4b：身份入口 —— W13 预留挂点（pc.tab_identity）落为右栏动作，作用于**选中**
-	# 存档；面板读写其明文头部。
-	# W14 T4b: identity entry = rail action on the SELECTED archive, rides _gpSetRailEnabled
-	# like its siblings (fix 2026-11-18: self-lit + silent return = "click does nothing").
-	# 身份入口随兄弟按钮走选中状态联动；原自亮按钮+空选中静默返回＝「点了没反应」。
+	# W14 T4b: identity entry on the SELECTED archive — the panel reads/edits its
+	# plaintext header, rides _gpSetRailEnabled like siblings (2026-11-18 fix: a self-lit
+	# button + silent return was "click does nothing"). / 身份入口作用于**选中**存档：
+	# 面板读写明文头部；随兄弟按钮走选中联动（自亮+静默返回＝「点了没反应」已修）。
 	gpSideIdentityBtn = Button.new()
 	gpSideIdentityBtn.pressed.connect(_gpOnIdentitySelected)
 	gpRail.add_child(gpSideIdentityBtn)
 	gpTextBindings.append({"node": gpSideIdentityBtn, "prop": "text", "key": "pc.identity"})
-	# Delete = a destructive action on user data: kept as its own rail button + context
-	# menu entry, and ALWAYS behind a confirmation dialog (trash is recoverable, but the
-	# surprise is not).
-	# 删除 = 对用户数据的破坏性动作：独立右栏按钮 + 上下文菜单项，**永远**过确认弹窗
-	#（废纸篓可恢复，但「惊吓」不可撤销）。
+	# Delete = destructive on user data: own button + context entry, ALWAYS behind a
+	# confirmation. / 删除＝破坏性动作：独立按钮＋右键项，**永远**过确认弹窗。
 	gpSideDeleteBtn = Button.new()
 	gpSideDeleteBtn.pressed.connect(_gpOnDeleteSelected)
 	gpRail.add_child(gpSideDeleteBtn)
@@ -225,6 +215,13 @@ func gpApplyStaticTexts() -> void:
 func _gpOnLocaleChanged(_gpLocale: String) -> void:
 	gpApplyStaticTexts()
 	gpRefreshCards()
+	gpSessionChip.gpRefresh()
+
+
+# W16n: the chip signed out — surface it on the honest status line.
+# W16n：铭牌退出登录 —— 如实上状态行。
+func _gpOnSignedOut() -> void:
+	gpCountLabel.text = I18n.gpTr("identity.logged_out")
 
 
 # ==================== list rebuild / 列表重建 ====================

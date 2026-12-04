@@ -141,6 +141,10 @@ func _gpOnUserMenu(gpId: String) -> void:
 func gpLogout() -> void:
 	if _gpCurrentPath != "":
 		GPLoginRemember.gpDrop(_gpCurrentPath)
+	# W16n: the cross-project session ends EVERYWHERE — the manager chip flips to
+	# 未登录 and the next project open requires sign-in.
+	# W16n：跨工程会话**处处**终结 —— 管理器铭牌翻回「未登录」，下次打开工程须重新登录。
+	GPLoginSession.gpDrop()
 	gpSetSessionUser("local")
 	gpHost.gpSetState("identity.logged_out", [])
 	gpHost.gpExitToManager()
@@ -224,6 +228,20 @@ func gpOnProjectLoaded(gpFilePath: String) -> void:
 	var gpRemembered: String = GPLoginRemember.gpGet(gpFilePath, Time.get_unix_time_from_system())
 	if gpRemembered != "" and gpEnabledUsers.has(gpRemembered):
 		gpSetSessionUser(gpRemembered)
+		return
+	# W16n: the machine-local CROSS-PROJECT session (2026-12-04 ruling): a user signed in
+	# within the window enters ANY project whose roster carries them as an enabled member —
+	# no re-entry. The stored display name refreshes from THIS roster (it may have
+	# changed) and the window extends (an active session stays active).
+	# W16n：本机**跨工程**会话（2026-12-04 拍板）：窗口期内已登录的用户，进入任何名单
+	# 含其为启用成员的工程**免重复登录**。存储的显示名从本名单重读（可能已改），窗口
+	# 顺延（活动会话保持活动）。
+	var gpSessUser: String = str(GPLoginSession.gpGet(
+		Time.get_unix_time_from_system()).get("user", ""))
+	if gpSessUser != "" and gpEnabledUsers.has(gpSessUser):
+		GPLoginSession.gpPut(gpSessUser, _gpDisplayName(gpSessUser),
+			Time.get_unix_time_from_system())
+		gpSetSessionUser(gpSessUser)
 		return
 	gpPromptLogin()
 
@@ -327,6 +345,10 @@ func _gpOnLoginDone(gpUser: String, gpOk: bool, gpRemember: bool) -> void:
 			gpHost.gpSetState("identity.logged_in", [gpUser + " (" + gpDisplay + ")"])
 		else:
 			gpHost.gpSetState("identity.logged_in", [gpUser])
+		# W16n: ONE successful credential login opens the 24h machine-local cross-project
+		# session (the display name rides along; no password ever stored).
+		# W16n：一次凭据登录成功即开启 24 小时本机跨工程会话（显示名随行；密码绝不存储）。
+		GPLoginSession.gpPut(gpUser, gpDisplay, Time.get_unix_time_from_system())
 	elif gpWasSwitching:
 		# v1.3.4: an aborted SWITCH keeps the current (already authenticated) session —
 		# no exit, no error message.

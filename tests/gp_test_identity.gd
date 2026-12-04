@@ -417,3 +417,44 @@ func gpTestRememberTokenLifecycle() -> void:
 		"a malformed store must read as empty")
 	GPLoginRemember.gpDrop("res://a.pid.json", gpStore)
 	DirAccess.remove_absolute(gpStore)
+
+
+# W16n: the machine-local cross-project session — roundtrip, expiry, honest refusals,
+# malformed store. Mirrors gpTestRememberTokenLifecycle (same trust family).
+# W16n：本机跨工程会话 —— 存取、过期、如实拒绝、坏库。镜像 gpTestRememberTokenLifecycle
+#（同一信任族）。
+func gpTestSessionLifecycle() -> void:
+	var gpStore: String = "user://gp_test_session.json"
+	GPLoginSession.gpDrop(gpStore)
+	gpCheck(GPLoginSession.gpGet(1000.0, gpStore).is_empty(),
+		"an absent session must read as empty")
+	gpCheck(GPLoginSession.gpPut("alice", "张工", 1000.0, gpStore),
+		"recording a session must succeed")
+	var gpSess: Dictionary = GPLoginSession.gpGet(1000.0 + 86399.0, gpStore)
+	gpEq(str(gpSess.get("user", "")), "alice",
+		"the session must answer just inside the 24h window")
+	gpEq(str(gpSess.get("display", "")), "张工",
+		"the display name must ride the session")
+	gpCheck(GPLoginSession.gpGet(1000.0 + 86401.0, gpStore).is_empty(),
+		"the session must expire past the 24h window")
+	gpCheck(not GPLoginSession.gpPut("", "x", 1000.0, gpStore),
+		"an empty user must be rejected")
+	gpCheck(not GPLoginSession.gpPut("local", "x", 1000.0, gpStore),
+		"the local fallback must NEVER open a session")
+	# A later open refreshes the display name + extends the window (rosters may change).
+	# 后续打开刷新显示名并顺延窗口（名单可能已改）。
+	gpCheck(GPLoginSession.gpPut("alice", "张工程师", 2000.0, gpStore),
+		"refreshing the session must succeed")
+	gpEq(str(GPLoginSession.gpGet(2000.0 + 86399.0, gpStore).get("display", "")),
+		"张工程师", "the refreshed display name must win")
+	GPLoginSession.gpDrop(gpStore)
+	gpCheck(GPLoginSession.gpGet(2001.0, gpStore).is_empty(),
+		"after gpDrop the session must be gone")
+	# Malformed store: reads honestly empty, never crashes. / 坏库：如实空读，绝不崩溃。
+	var gpF: FileAccess = FileAccess.open(gpStore, FileAccess.WRITE)
+	gpF.store_string("not-json{")
+	gpF.close()
+	gpCheck(GPLoginSession.gpGet(1000.0, gpStore).is_empty(),
+		"a malformed store must read as empty")
+	GPLoginSession.gpDrop(gpStore)
+	DirAccess.remove_absolute(gpStore)
