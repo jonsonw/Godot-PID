@@ -108,10 +108,12 @@ func gpTestOpenCount() -> void:
 	gpEq(GPReviewComment.gpOpenCount(gpAll, "sheet-9"), 0, "an unknown sheet counts zero")
 
 
-# The v2 closed loop (2026-11-26 user ruling): designer accept / reject (reason REQUIRED,
-# terminal) / done; the reviewer closes from done; done can be rejected back to open.
-# v2 闭环（2026-11-26 用户拍板）：设计者接受 / 拒绝（**必须原因**、终态）/ 通知完成；
-# 校审者从 done 关闭；done 可被驳回回 open。
+# The v2 closed loop (2026-11-26 ruling; W16m 2026-12-04 update): designer accept /
+# reject (reason REQUIRED — a PROPOSAL the reviewer confirms by closing) / done; the
+# reviewer closes from done AND from rejected; done can be rejected back to open.
+# v2 闭环（2026-11-26 拍板；W16m 2026-12-04 修订）：设计者接受 / 拒绝（**必须原因** ——
+# 是**提议**，由校审者关闭确认）/ 通知完成；校审者从 done **与 rejected** 关闭；done 可被
+# 驳回回 open。
 func gpTestDecisionLoop() -> void:
 	var gpC: Dictionary = GPReviewComment.gpNew("c1", "sheet-1", "li", "add nozzle", "t0")
 	# accept: open -> accepted, the ledger rides / 接受：open → accepted，台账随行
@@ -137,7 +139,9 @@ func gpTestDecisionLoop() -> void:
 	var gpReopened: Dictionary = GPReviewComment.gpReopen(gpDone, "t3")
 	gpEq(str(gpReopened.get("state", "")), "open",
 		"a reviewer rejection of the fix must reopen the comment")
-	# reject: reason REQUIRED, terminal / 拒绝：原因必须、终态
+	# reject: reason REQUIRED; W16m (2026-12-04): the rejection is a PROPOSAL — the
+	# reviewer confirms it by closing. / 拒绝：原因必须；W16m（2026-12-04）：拒绝是
+	# **提议** —— 校审者以关闭确认。
 	gpEq((GPReviewComment.gpReject(gpC, "zhang", "   ", "t1") as Dictionary).size(), 0,
 		"a blank rejection reason must refuse")
 	var gpRej: Dictionary = GPReviewComment.gpReject(gpC, "zhang", "管口已有编号", "t1")
@@ -145,7 +149,13 @@ func gpTestDecisionLoop() -> void:
 	gpEq(str((((gpRej.get("replies", []) as Array)[0]) as Dictionary).get("text", "")),
 		"管口已有编号", "the rejection reason must ride the ledger")
 	gpEq((GPReviewComment.gpAccept(gpRej, "zhang", "t2") as Dictionary).size(), 0,
-		"a rejected comment must be TERMINAL (no further actions)")
+		"a rejected comment must refuse accept (only the CLOSE confirms)")
+	# W16m: the reviewer's close = accepting the rejection / W16m：校审者的关闭 = 接受该拒绝
+	var gpRejClosed: Dictionary = GPReviewComment.gpClose(gpRej, "t2")
+	gpEq(str(gpRejClosed.get("state", "")), "closed",
+		"the reviewer's close must confirm the rejection (rejected -> closed)")
+	gpEq((GPReviewComment.gpReopen(gpRejClosed, "t3") as Dictionary).size(), 0,
+		"a closed rejection must stay terminal")
 	# legacy compatibility: replied still accepts / closes / 旧档兼容：replied 仍可接受 / 关闭
 	var gpReply: Dictionary = GPReviewComment.gpReply(gpC, "zhang", "fixed", "t1")
 	gpEq(str(gpReply.get("state", "")), "replied", "the legacy reply path must keep working")

@@ -43,6 +43,11 @@ const GP_ERR_STATE: String = "flow.err_wrong_state"
 const GP_ERR_NOT_OWNER: String = "flow.err_not_owner"
 const GP_ERR_NOT_REVIEWER: String = "flow.err_not_reviewer"
 const GP_ERR_SELF: String = "flow.err_self_review"
+# W16m (2026-12-04 ruling): a level CANNOT be signed while any comment on the sheet is
+# not closed — raise -> designer accepts/rejects -> reviewer confirms by closing -> then
+# sign-and-advance. / W16m（2026-12-04 拍板）：图纸上有**任何**一条意见未到 closed，该级
+# 就**不能签出** —— 提意见 → 设计者接受/拒绝 → 校审者关闭确认 → 才可签出推进。
+const GP_ERR_OPEN: String = "flow.err_open_comments"
 
 
 # Normalize a raw state string. / 归一化原始状态串。
@@ -285,16 +290,22 @@ static func gpSubmit(gpChain: Dictionary, gpFlows: Array, gpSheetId: String,
 
 # SIGN AND ADVANCE — the current level reviewer's pass decision. T-4 self-review
 # avoidance holds; an assigned level demands its reviewer, an unassigned level admits
-# any non-owner reviewer. / 签出并推进 —— 当前级校审者的放行决定。T-4 自审回避照旧执法；
-# 已指派级别须其本人，未指派级别接纳任何非归属者校审者。
+# any non-owner reviewer. W16m: [param gpOpenComments] (the sheet's not-yet-closed
+# comment count) blocks the sign — the loop must finish first (2026-12-04 ruling).
+# 签出并推进 —— 当前级校审者的放行决定。T-4 自审回避照旧执法；已指派级别须其本人，
+# 未指派级别接纳任何非归属者校审者。W16m：[param gpOpenComments]（该图纸未闭环意见数）
+# 卡住签出 —— 闭环必须先走完（2026-12-04 拍板）。
 static func gpSignAndAdvance(gpChain: Dictionary, gpFlows: Array, gpSheetId: String,
-		gpUser: String, gpOwner: String, gpIsReviewer: bool) -> Dictionary:
+		gpUser: String, gpOwner: String, gpIsReviewer: bool,
+		gpOpenComments: int = 0) -> Dictionary:
 	if not GPReviewChain.gpIsEnabled(gpChain):
 		return _gpResult(false, GP_ERR_CHAIN, GP_ST_DRAFT, gpFlows, [], "", "")
 	var gpState: String = gpStateFor(gpFlows, gpSheetId)
 	var gpLevelId: String = gpPendingLevelId(gpState)
 	if gpLevelId.is_empty() or gpLevelIndex(gpChain, gpLevelId) < 0:
 		return _gpResult(false, GP_ERR_STATE, gpState, gpFlows, [], "", "")
+	if gpOpenComments > 0:
+		return _gpResult(false, GP_ERR_OPEN, gpState, gpFlows, [], "", "")
 	if not gpOwner.is_empty() and gpOwner == gpUser:
 		return _gpResult(false, GP_ERR_SELF, gpState, gpFlows, [], "", "")
 	var gpAssigned: String = gpLevelReviewer(gpChain, gpLevelId)

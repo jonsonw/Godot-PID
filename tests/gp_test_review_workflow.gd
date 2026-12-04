@@ -310,6 +310,35 @@ func gpTestIoRoundTrip() -> void:
 		"a review without anything must stay contentless (byte stability)")
 
 
+# W16m (2026-12-04 ruling): a level CANNOT be signed while the sheet carries ANY not-
+# closed comment — the loop finishes (designer addresses, reviewer confirms by closing)
+# before the sign-and-advance; zero open comments signs as before.
+# W16m（2026-12-04 拍板）：图纸上有**任何**未闭环意见时该级**不能签出** —— 闭环先走完
+#（设计者处理、校审者关闭确认）再签出推进；零未闭环照旧签出。
+func gpTestSignBlockedByOpenComments() -> void:
+	var gpChain: Dictionary = _gpChain()
+	var gpFlows: Array = GPReviewWorkflow.gpSubmit(gpChain, [] as Array, "s1",
+		"zhang", "zhang", true).get("flows", []) as Array
+	# One open comment blocks the assigned reviewer's sign. / 一条未闭环意见卡住指派者签出。
+	var gpRes: Dictionary = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1",
+		"wang", "zhang", true, 1)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_OPEN,
+		"an unclosed comment must block the sign (flow.err_open_comments)")
+	gpEq(str(gpRes.get("state", "")), "in:check",
+		"the refused sign leaves the sheet pending at its level")
+	# The count covers EVERY not-closed state (accepted / done / rejected included).
+	# 计数覆盖**所有**未闭环状态（accepted / done / rejected 一并计入）。
+	gpRes = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1", "wang", "zhang",
+		true, 2)
+	gpCheck(str(gpRes.get("code", "")) == GPReviewWorkflow.GP_ERR_OPEN,
+		"any not-closed count must block (the gate measures the loop, not the state)")
+	# All closed: the sign walks as before. / 全部闭环：签出照旧走。
+	gpRes = GPReviewWorkflow.gpSignAndAdvance(gpChain, gpFlows, "s1", "wang", "zhang",
+		true, 0)
+	gpCheck(bool(gpRes.get("ok", false)),
+		"a zero open count must sign as before (check -> audit)")
+
+
 # W16l (2026-12-04 ruling) THE REVIEWER'S VISIBLE-SHEET LAW: pending at MY level — or
 # at an UNASSIGNED level; draft / approved / other-level / no-flow sheets never pass;
 # a disabled chain yields an empty set (the caller treats that as no-filter).

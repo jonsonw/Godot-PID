@@ -114,7 +114,8 @@ static func gpSign(gpHost: GPShellHost, gpSheetId: String, gpSheetName: String) 
 	var gpLevelId: String = gpPendingLevelId(gpSheetId)
 	var gpRes: Dictionary = GPReviewWorkflow.gpSignAndAdvance(
 		gpChain, gpFlows(), gpSheetId, gpHost.gpCurrentUser,
-		gpOwnerOf(gpHost, gpSheetId), GPPermissions.gpSessionRoles().has("reviewer"))
+		gpOwnerOf(gpHost, gpSheetId), GPPermissions.gpSessionRoles().has("reviewer"),
+		GPReviewComment.gpOpenCount(GPReviewCoordinator.gpCommentsAll(), gpSheetId))
 	if not bool(gpRes.get("ok", false)):
 		_gpRefuse(gpHost, str(gpRes.get("code", "")))
 		return false
@@ -190,6 +191,8 @@ static func _gpRefuse(gpHost: GPShellHost, gpCode: String) -> void:
 			gpKey = "flow.err_not_reviewer"
 		GPReviewWorkflow.GP_ERR_SELF:
 			gpKey = "flow.err_self_review"
+		GPReviewWorkflow.GP_ERR_OPEN:
+			gpKey = "flow.err_open_comments"
 	gpHost.gpSetState(gpKey, [])
 
 

@@ -75,14 +75,21 @@ func gpRefresh() -> void:
 	var gpPendingLvl: String = GPReviewWorkflow.gpPendingLevelId(gpState)
 	var gpChainOn: Dictionary = gpChain
 	# The state line (i18n at the edge). / 状态行（i18n 在边缘）。
+	var gpOpen: int = GPReviewComment.gpOpenCount(
+		GPReviewCoordinator.gpCommentsAll(), gpSheet.gpId)
 	match gpState:
 		GPReviewWorkflow.GP_ST_DRAFT:
 			_gpStateLbl.text = I18n.gpTr("flow.state_draft")
 		GPReviewWorkflow.GP_ST_APPROVED:
-			_gpStateLbl.text = I18n.gpTr("flow.state_approved")
+			# W16m honesty: approved but the loop not finished = the gate WILL refuse.
+			# W16m 诚实化：审定完成但闭环未走完 —— 出图闸**必然**拦截。
+			_gpStateLbl.text = I18n.gpTr("flow.state_approved_open") % [gpOpen] \
+				if gpOpen > 0 else I18n.gpTr("flow.state_approved")
 		_:
 			_gpStateLbl.text = I18n.gpTr("flow.state_in") % [
 				GPReviewWorkflow.gpLevelName(gpChainOn, gpPendingLvl)]
+			if gpOpen > 0:
+				_gpStateLbl.text += "\n" + I18n.gpTr("flow.hint_open") % [gpOpen]
 	# SUBMIT: draft + the owner (an unowned sheet admits any designer, T-6).
 	# 提交：draft + 归属者（无主图接纳任何设计者，T-6）。
 	var gpCanSubmit: bool = gpState == GPReviewWorkflow.GP_ST_DRAFT \
@@ -95,9 +102,13 @@ func gpRefresh() -> void:
 				GPReviewWorkflow.gpPendingLevelId(
 					GPReviewWorkflow.gpFirstState(gpChainOn)))]
 	# SIGN AND ADVANCE: pending + the assigned reviewer (or any non-owner reviewer on
-	# an unassigned level). / 签出推进：待审 + 被指派者（未指派级别接纳任何非归属者校审者）。
+	# an unassigned level) + W16m: NO open comment — the loop finishes before the sign
+	# (the core re-checks; the UI hiding is the same law made visible).
+	# 签出推进：待审 + 被指派者（未指派级别接纳任何非归属者校审者）+ W16m：**无**未闭环
+	# 意见 —— 闭环先走完再签出（core 复核；UI 隐藏是同一条法则的可见形态）。
 	var gpAssigned: String = GPReviewWorkflow.gpLevelReviewer(gpChainOn, gpPendingLvl)
 	var gpCanSign: bool = gpPendingLvl != "" \
+		and gpOpen == 0 \
 		and not (not gpOwner.is_empty() and gpOwner == gpUser) \
 		and ((not gpAssigned.is_empty() and gpAssigned == gpUser)
 			or (gpAssigned.is_empty() and gpRoles.has("reviewer")

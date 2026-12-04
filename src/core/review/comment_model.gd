@@ -14,16 +14,28 @@ extends RefCounted
 #   open --(designer replies)--> replied --(reviewer accepts)--> closed        (legacy path)
 #   open --(designer accepts)--> accepted --(designer notifies done)--> done
 #         --(reviewer accepts the fix)--> closed
-#   open/replied --(designer rejects + REASON)--> rejected                     (terminal)
+#   open/replied --(designer rejects + REASON)--> rejected
+#         --(reviewer ACCEPTS the rejection)--> closed               (W16m, 2026-12-04)
 #   done --(reviewer rejects the fix)--> open                                  (驳回重开)
-#   closed / rejected are TERMINAL: never edited, never reopened — the audit trail stays
-#   honest. / closed 与 rejected 是**终态**：不能改也不能重开 —— 审计链保持诚实。
+#   closed is TERMINAL: never edited, never reopened — the audit trail stays honest;
+#   rejected is a WAITING state now: only the reviewer's close (accepting the
+#   rejection) ends the loop. / closed 是**终态**：不能改也不能重开 —— 审计链保持诚实；
+#   rejected 如今是**等待态**：唯有校审者的关闭（接受该拒绝）终结闭环。
 # 生命周期（v2，2026-11-26 用户拍板：设计者接受 / 拒绝闭环）：
 #   open --(设计者回复)--> replied --(校审者接受)--> closed                    （旧路径）
 #   open --(设计者接受)--> accepted --(设计者通知完成)--> done
 #         --(校审者接受修改)--> closed
-#   open/replied --(设计者拒绝 + **必须原因**)--> rejected                     （终态）
+#   open/replied --(设计者拒绝 + **必须原因**)--> rejected
+#         --(校审者**接受该拒绝**)--> closed                        （W16m，2026-12-04 法则）
 #   done --(校审者不认可修改)--> open                                          （驳回重开）
+#
+# W16m LAW (2026-12-04 user ruling): NO comment may stay un-closed while a level is
+# signed — the sheet cannot advance until EVERY comment reached closed. The designer's
+# rejection is a PROPOSAL now: the raising reviewer confirms it by closing (rejected ->
+# closed); until then the comment still blocks the sign-out and the export gate.
+# W16m 法则（2026-12-04 用户拍板）：**任何**一条意见未到 closed，校审者就不得签出推进。
+# 设计者的拒绝如今是**提议**：提出意见的校审者以「关闭」确认接受该拒绝（rejected ->
+# closed）；确认之前该意见照样卡签出与出图闸。
 #
 # Trust anchor / 信任锚点 (ADR-49 D3): only the REVIEWER closes / reopens (certifies the
 # loop); the DESIGNER (sheet-edit capability) accepts / rejects / reports done. Enforced by
@@ -84,7 +96,7 @@ const GP_TRANSITIONS: Dictionary = {
 	GP_STATE_ACCEPTED: {GP_ACT_DONE: GP_STATE_DONE},
 	GP_STATE_DONE: {GP_ACT_CLOSE: GP_STATE_CLOSED, GP_ACT_REOPEN: GP_STATE_OPEN},
 	GP_STATE_CLOSED: {},
-	GP_STATE_REJECTED: {},
+	GP_STATE_REJECTED: {GP_ACT_CLOSE: GP_STATE_CLOSED},
 }
 
 

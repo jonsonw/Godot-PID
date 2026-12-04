@@ -216,10 +216,12 @@ func gpRefresh() -> void:
 	# the no-comments design view shows just the workflow strip's submit button (the
 	# user's ruling: one button before comments, the decision rows after).
 	# Design pending = open / replied / accepted (accept / reject / fix-done are legal
-	# there); reviewer pending = open / replied / done (close / reopen / withdraw).
+	# there); reviewer pending = open / replied / done / rejected (W16m: a rejected
+	# comment WAITS for the reviewer's close = accepting the rejection).
 	# W16k：决定行只在活动图纸有**待处理**意见时存在 —— 无意见的设计视图只剩流程条的
 	# 提交按钮（用户拍板：意见前一个按钮，意见后决定行）。设计者待处理 = open / replied /
-	# accepted；校审者待处理 = open / replied / done。
+	# accepted；校审者待处理 = open / replied / done / rejected（W16m：rejected 在**等待**
+	# 校审者关闭 = 接受该拒绝）。
 	var gpActive: GPSheet = gpHost.gpCenter.gpActiveSheet()
 	var gpActiveId: String = "" if gpActive == null else gpActive.gpId
 	var gpDesPending: bool = false
@@ -236,7 +238,8 @@ func gpRefresh() -> void:
 				gpDesPending = true
 			if gpSt == GPReviewComment.GP_STATE_OPEN \
 					or gpSt == GPReviewComment.GP_STATE_REPLIED \
-					or gpSt == GPReviewComment.GP_STATE_DONE:
+					or gpSt == GPReviewComment.GP_STATE_DONE \
+					or gpSt == GPReviewComment.GP_STATE_REJECTED:
 				gpRevPending = true
 	if _gpDesRow != null:
 		_gpDesRow.visible = gpDesPending
