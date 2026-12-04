@@ -84,8 +84,15 @@ func gpShowManager() -> void:
 
 
 # Swap to the manager screen. Idempotent: a live manager is left alone.
-# 换屏到管理器。幂等：已在管理器则不动。
+# W16p (2026-12-04 user ruling): entering the manager DROPS the container session —
+# leaving the editor forfeits the key, so re-opening an encrypted archive asks for the
+# password again (the encrypt/change dialogs keep the editor session bound while it
+# stays open; the unlock prompt now fires on every re-entry).
+# 换屏到管理器。幂等：已在管理器则不动。W16p（2026-12-04 用户拍板）：进入管理器即
+# **落锁** —— 离开编辑器即交出钥匙，再开加密档必须重新解密（编辑器开着时加密/改密
+# 弹窗仍保持会话绑定；解锁弹窗现在**每次**重进都出现）。
 func gpEnterManager() -> void:
+	GPCryptoContainer.gpLock()
 	if gpEditor != null:
 		gpEditor.queue_free()
 		gpEditor = null

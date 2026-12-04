@@ -161,11 +161,17 @@ static func gpReadFullDict(gpPath: String) -> GPIOResult:
 
 
 # Write the FULL archive dict: encrypted when the target already is a container (and the
-# session holds its password), plaintext JSON otherwise (byte-stable legacy behaviour).
-# 写**整档**字典：目标已是容器（且会话持其密码）时写密文，否则写明文 JSON
-#（字节稳定的遗留行为）。
+# session holds its password), plaintext JSON otherwise. W16p HARDENING: a container
+# WITHOUT the session password now REFUSES (io.crypto_locked) — the old else-branch
+# wrote PLAINTEXT over ciphertext, silently STRIPPING the encryption (the one failure
+# mode the container must never have).
+# 写**整档**字典：目标已是容器（且会话持其密码）时写密文，否则写明文 JSON。W16p 加固：
+# 容器但会话**不持**密码时**拒绝**（io.crypto_locked）—— 旧的 else 分支会把**明文**
+# 盖在密文上，静默剥掉加密（容器绝不允许的失败形态）。
 static func gpWriteFullDict(gpPath: String, gpDict: Dictionary) -> GPIOResult:
-	if gpIsEncrypted(gpPath) and gpIsUnlocked(gpPath):
+	if gpIsEncrypted(gpPath):
+		if not gpIsUnlocked(gpPath):
+			return GPIOResult.gpFailure(GP_ERR_LOCKED, "status.crypto_locked", gpPath)
 		return _gpEncryptDict(gpPath, gpDict, gpSessionPassword)
 	return GPAtomicFile.gpWriteJsonAtomic(gpPath, gpDict)
 

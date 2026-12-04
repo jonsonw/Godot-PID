@@ -390,3 +390,51 @@ func gpTestHeaderTitle() -> void:
 	gpEq(GPCryptoContainer.gpHeaderTitle(gpOldPath), "",
 		"a titleless header must peek empty (filename fallback)")
 	_gpReset()
+
+
+# W16p (2026-12-04 user ruling): the manager-screen entry DROPS the session, so
+# re-opening an encrypted archive asks for the password again. Three contract points:
+# (1) a fresh encrypt REBINDS the session (the editor keeps working right after the
+# encrypt/change dialog); (2) gpLock (the manager entry) ends it — read AND write
+# refuse; (3) the locked write NEVER downgrades to plaintext (the old else-branch would
+# have overwritten ciphertext with JSON — encryption stripped silently).
+# W16p（2026-12-04 用户拍板）：进入管理器即**落锁**，重开加密档必须重新要密码。三个
+# 契约点：(1) 新加密**重绑**会话（加密/改密弹窗后编辑器继续工作）；(2) gpLock（管理器
+# 入口）终结之 —— 读与写都拒绝；(3) 锁定写**绝不**降级为明文（旧 else 分支会把 JSON
+# 盖在密文上 —— 加密被静默剥掉）。
+func gpTestManagerLockAndNoDowngrade() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpNewPlain("mlock.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpPath,
+		{"kind": "g-pid", "revision": "r1"} as Dictionary)
+	# (1) the encrypt itself leaves the session bound (the editor keeps working).
+	# (1) 加密本身使会话保持绑定（编辑器继续工作）。
+	gpCheck(GPCryptoContainer.gpEncryptFile(gpPath, "secret1").gpIsOk(), "encrypt must succeed")
+	gpCheck(GPCryptoContainer.gpIsUnlocked(gpPath),
+		"a fresh encrypt must REBIND the session (no lock-out while the editor stays open)")
+	var gpCipher: PackedByteArray = GPFileGateway.gpReadBytes(gpPath)
+	# (2) the manager-screen entry drops the key: read AND write refuse.
+	# (2) 管理器屏入口交出钥匙：读与写都拒绝。
+	GPCryptoContainer.gpLock()
+	gpEq(GPCryptoContainer.gpReadFullDict(gpPath).gpCode,
+		GPCryptoContainer.GP_ERR_LOCKED, "after the manager lock the read must refuse")
+	# (3) the locked write must refuse AND leave the ciphertext byte-identical.
+	# (3) 锁定写必须拒绝且密文**逐字节**不变。
+	gpEq(GPCryptoContainer.gpWriteFullDict(gpPath,
+		{"kind": "g-pid", "revision": "evil"} as Dictionary).gpCode,
+		GPCryptoContainer.GP_ERR_LOCKED,
+		"a locked WRITE must refuse (never downgrade to plaintext)")
+	gpCheck(GPFileGateway.gpReadBytes(gpPath) == gpCipher,
+		"the refused write must leave the ciphertext untouched")
+	gpCheck(GPCryptoContainer.gpIsEncrypted(gpPath),
+		"the archive must still be a container after the refused write")
+	# Re-unlock (the W16f prompt) restores the full working session.
+	# 重新解锁（W16f 弹窗）恢复完整工作会话。
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret1").gpIsOk(), "re-unlock must succeed")
+	gpCheck(GPCryptoContainer.gpWriteFullDict(gpPath,
+		{"kind": "g-pid", "revision": "r2"} as Dictionary).gpIsOk(),
+		"the write after re-unlock must succeed")
+	gpEq(GPCryptoContainer.gpHeaderRevision(gpPath), "r2",
+		"the re-unlocked write must land the new revision")
+	_gpReset()
