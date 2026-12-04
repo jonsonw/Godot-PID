@@ -41,8 +41,14 @@ static func gpApply(gpHost: GPShellHost) -> void:
 			gpVisible[str(gpRawId)] = true
 	var gpSheets: Array = gpHost.gpCenter.gpToSheets()
 	var gpBar: TabBar = gpHost.gpCenter.gpTabBar
+	# Race guard: at login the sheet list and the tab bar can be transiently out of
+	# step (sheets added before their tabs) — clamp to the smaller count, the
+	# listeners hook re-runs this once the bar catches up. (W16p fix 2026-12-04)
+	# 竞态护栏：登录瞬间图纸列表与标签栏可能瞬态不同步（标签尚未建）——按较小值
+	# 钳制；标签栏补齐后监听器钩子会再次触发本调用完成校准。（W16p 修复 2026-12-04）
+	var gpCount: int = mini(gpSheets.size(), gpBar.tab_count)
 	var gpActiveHidden: bool = false
-	for gpI in gpSheets.size():
+	for gpI in gpCount:
 		var gpS: GPSheet = gpSheets[gpI] as GPSheet
 		var gpHide: bool = gpPure and (gpS == null or not gpVisible.has(gpS.gpId))
 		gpBar.set_tab_hidden(gpI, gpHide)
@@ -51,7 +57,7 @@ static func gpApply(gpHost: GPShellHost) -> void:
 	if not gpActiveHidden:
 		return
 	var gpFirst: int = -1
-	for gpI in gpSheets.size():
+	for gpI in gpCount:
 		if not gpBar.is_tab_hidden(gpI):
 			gpFirst = gpI
 			break
