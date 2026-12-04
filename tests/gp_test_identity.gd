@@ -458,3 +458,69 @@ func gpTestSessionLifecycle() -> void:
 		"a malformed store must read as empty")
 	GPLoginSession.gpDrop(gpStore)
 	DirAccess.remove_absolute(gpStore)
+
+
+# W16o: the MANAGER-level blades behind the session chip. Sign-in verifies against
+# EVERY visible archive (first roster wins, most-specific error wins, honest refusal
+# codes); the password change re-credentials every readable archive where the old
+# password verifies, counting locked / failed / skipped honestly.
+# W16o：会话铭牌背后的**管理器层**两把刀。登录对**每个**可见存档校验（第一个通过者
+# 胜出、最具体错误码胜出、拒绝码如实）；改密对旧密码通过的每个可读存档换凭据，
+# 锁定 / 失败 / 跳过如实计数。
+func gpTestManagerAccountBlades() -> void:
+	# No archives at all -> the honest refusal. / 无任何存档 -> 如实拒绝。
+	gpEq(str(GPLoginSession.gpAuthenticate([], "alice", "pw-alice").get("code", "")),
+		GPLoginSession.GP_ERR_NO_ARCHIVES,
+		"an empty archive list must refuse with no_archives")
+	_gpCleanup()
+	var gpG: GPPIDGraph = GPPIDGraph.new()
+	gpG.gpAddNode(gpG.gpNewNode("n1", "pump", "P-101", Vector2(10, 20)))
+	var gpSheet: GPSheet = GPSheet.new()
+	gpSheet.gpGraph = gpG
+	gpEq(GPProjectIO.gpWriteSheets([gpSheet], GP_ARCHIVE_PATH, []), OK,
+		"the fixture archive must save")
+	var gpMembers: Array = []
+	gpCheck(bool(GPCMemberRoster.gpAdd(gpMembers, "alice", "pw-alice",
+		["designer"]).get("ok", false)), "adding alice must succeed")
+	gpCheck(bool(GPCMemberRoster.gpSetCredential(gpMembers, "alice", "",
+		"Alice A.", ["designer"]).get("ok", false)),
+		"setting the display name must succeed (empty pw keeps the hash)")
+	gpCheck(GPCMemberRoster.gpApplyToArchive(GP_ARCHIVE_PATH, gpMembers,
+		"alice").gpIsOk(), "the roster apply must succeed")
+	# Sign-in: the roster wins and carries the display name; errors stay specific.
+	# 登录：名单胜出并带回显示名；错误码保持具体。
+	var gpAuth: Dictionary = GPLoginSession.gpAuthenticate([GP_ARCHIVE_PATH],
+		"alice", "pw-alice")
+	gpCheck(bool(gpAuth.get("ok", false)), "the right password must verify")
+	gpEq(str(gpAuth.get("display", "")), "Alice A.",
+		"the roster display name must ride the verdict")
+	gpEq(str(GPLoginSession.gpAuthenticate([GP_ARCHIVE_PATH], "alice", "wrong!")
+		.get("code", "")), GPCMemberRoster.GP_ERR_BAD_PASSWORD,
+		"a wrong password must carry its specific code")
+	gpEq(str(GPLoginSession.gpAuthenticate([GP_ARCHIVE_PATH], "ghost", "pw-alice")
+		.get("code", "")), GPCMemberRoster.GP_ERR_NOT_FOUND,
+		"an unknown user must carry not_found")
+	# Change: old-password mismatch counts skipped and touches nothing.
+	# 改密：旧密码不符计入 skipped 且原样不动。
+	var gpCh: Dictionary = GPLoginSession.gpChangeEverywhere([GP_ARCHIVE_PATH],
+		"alice", "wrong!", "pw-new-1", "alice")
+	gpEq(int(gpCh.get("updated", -1)), 0, "a wrong old password must update nothing")
+	gpEq(int(gpCh.get("skipped", -1)), 1, "the mismatch must count as skipped")
+	gpCheck(bool(GPCMemberRoster.gpVerifyLogin(gpMembers, "alice", "pw-alice")
+		.get("ok", false)), "the old credential must be untouched after a skip")
+	# Change: the right old password updates, and the NEW credential verifies on disk.
+	# 改密：旧密码正确即更新，且**新**凭据在盘上通过校验。
+	gpCh = GPLoginSession.gpChangeEverywhere([GP_ARCHIVE_PATH], "alice",
+		"pw-alice", "pw-new-1", "alice")
+	gpEq(int(gpCh.get("updated", -1)), 1, "the right old password must update one archive")
+	gpEq(int(gpCh.get("locked", -1)), 0, "a plaintext archive must not count as locked")
+	var gpRe: GPIOResult = GPCryptoContainer.gpReadFullDict(GP_ARCHIVE_PATH)
+	gpCheck(gpRe.gpIsOk(), "the updated archive must re-read")
+	var gpReMembers: Array = ((gpRe.gpPayload as Dictionary).get("members", []) as Array)
+	gpCheck(bool(GPCMemberRoster.gpVerifyLogin(gpReMembers, "alice", "pw-new-1")
+		.get("ok", false)), "the NEW credential must verify on disk")
+	gpCheck(not GPCMemberRoster.gpVerifyLogin(gpReMembers, "alice", "pw-alice")
+		.get("ok", false), "the OLD credential must be dead on disk")
+	gpEq(str(gpReMembers[0].get("display_name", "")), "Alice A.",
+		"the display name must survive the re-credential")
+	_gpCleanup()

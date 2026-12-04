@@ -61,3 +61,104 @@ static func gpPut(gpUser: String, gpDisplay: String, gpNow: float,
 static func gpDrop(gpStorePath: String = GP_STORE_PATH) -> void:
 	if FileAccess.file_exists(gpStorePath):
 		GPAtomicFile.gpWriteJsonAtomic(gpStorePath, {"session": {}})
+
+
+# ============================ cross-archive blades (W16o) ============================
+# ============================ 跨档案两把刀（W16o） ============================
+
+# Honest refusal codes: no archive to check at all, vs. archives exist but every roster
+# is behind a container lock. / 如实的拒绝码：根本没有可校验的存档 vs. 有存档但全部锁在
+# 容器密码后面。
+const GP_ERR_NO_ARCHIVES: String = "session.no_archives"
+const GP_ERR_ALL_LOCKED: String = "session.all_locked"
+
+
+# MANAGER-LEVEL sign-in: verify ONE username+password against EVERY archive the manager
+# screen can see (scan ∪ recents). First roster that verifies wins and carries the
+# display name; locked archives are skipped (no roster inside a container lock);
+# the most SPECIFIC failure code wins over a blanket "not found" (disabled > no-
+# credential > bad-password). Same trust law as the per-project dialog — verify only,
+# the password is never stored anywhere.
+# **管理器层**登录：用一组「用户名+密码」对管理器屏能看到的**每个**存档（扫描 ∪ 最近）
+# 校验。第一个通过的名单胜出并带回显示名；锁定档跳过（容器锁内没有名单）；失败码取
+# **最具体**者优先于笼统的「不在名单」（停用 > 无凭据 > 密码错）。信任法则与单工程
+# 对话框相同 —— 纯验证，密码绝不落任何盘。
+static func gpAuthenticate(gpPaths: Array[String], gpUser: String,
+		gpPassword: String) -> Dictionary:
+	var gpSpecific: String = ""
+	var gpSawArchive: bool = false
+	var gpReadRoster: bool = false
+	for gpRaw in gpPaths:
+		var gpPath: String = gpRaw
+		if gpPath == "" or not FileAccess.file_exists(gpPath):
+			continue
+		gpSawArchive = true
+		if GPCryptoContainer.gpIsEncrypted(gpPath) \
+				and not GPCryptoContainer.gpIsUnlocked(gpPath):
+			continue
+		var gpRes: GPIOResult = GPCryptoContainer.gpReadFullDict(gpPath)
+		if not gpRes.gpIsOk() or not (gpRes.gpPayload is Dictionary):
+			continue
+		var gpRawMembers: Variant = (gpRes.gpPayload as Dictionary).get("members", null)
+		if not (gpRawMembers is Array):
+			continue
+		gpReadRoster = true
+		var gpVerdict: Dictionary = GPCMemberRoster.gpVerifyLogin(
+			gpRawMembers as Array, gpUser, gpPassword)
+		if bool(gpVerdict.get("ok", false)):
+			var gpM: Dictionary = GPCMemberRoster.gpFind(gpRawMembers as Array, gpUser)
+			return {"ok": true, "code": "", "display": str(gpM.get("display_name", ""))}
+		var gpCode: String = str(gpVerdict.get("code", ""))
+		if gpCode != GPCMemberRoster.GP_ERR_NOT_FOUND and gpSpecific == "":
+			gpSpecific = gpCode
+	if gpSpecific != "":
+		return {"ok": false, "code": gpSpecific, "display": ""}
+	if gpReadRoster:
+		return {"ok": false, "code": GPCMemberRoster.GP_ERR_NOT_FOUND, "display": ""}
+	return {"ok": false, "display": "",
+		"code": GP_ERR_ALL_LOCKED if gpSawArchive else GP_ERR_NO_ARCHIVES}
+
+
+# MANAGER-LEVEL password change: wherever the user is an ENABLED member of a readable
+# archive AND the old password verifies, re-credential and re-apply (crypto-aware blade;
+# author stamps last_saved_by). Locked / unreadable / old-password-mismatch archives are
+# counted honestly and left untouched — one shared password is the MODEL, not an
+# enforcement. / **管理器层**改密：凡该用户是可读存档的**启用**成员且旧密码通过者，
+# 换凭据并落盘（加密感知刀；author 盖进 last_saved_by）。锁定 / 不可读 / 旧密码不符的
+# 档案如实计数、原样不动 —— 「一处密码处处通用」是模型而非强制。
+static func gpChangeEverywhere(gpPaths: Array[String], gpUser: String, gpOldPw: String,
+		gpNewPw: String, gpAuthor: String) -> Dictionary:
+	var gpOut: Dictionary = {"updated": 0, "locked": 0, "failed": 0, "skipped": 0}
+	for gpRaw in gpPaths:
+		var gpPath: String = gpRaw
+		if gpPath == "" or not FileAccess.file_exists(gpPath):
+			continue
+		if GPCryptoContainer.gpIsEncrypted(gpPath) \
+				and not GPCryptoContainer.gpIsUnlocked(gpPath):
+			gpOut["locked"] = int(gpOut["locked"]) + 1
+			continue
+		var gpRes: GPIOResult = GPCryptoContainer.gpReadFullDict(gpPath)
+		if not gpRes.gpIsOk() or not (gpRes.gpPayload is Dictionary):
+			gpOut["failed"] = int(gpOut["failed"]) + 1
+			continue
+		var gpRawMembers: Variant = (gpRes.gpPayload as Dictionary).get("members", null)
+		if not (gpRawMembers is Array):
+			gpOut["skipped"] = int(gpOut["skipped"]) + 1
+			continue
+		var gpMembers: Array = gpRawMembers as Array
+		if not bool(GPCMemberRoster.gpVerifyLogin(gpMembers, gpUser, gpOldPw)
+				.get("ok", false)):
+			gpOut["skipped"] = int(gpOut["skipped"]) + 1
+			continue
+		var gpM: Dictionary = GPCMemberRoster.gpFind(gpMembers, gpUser)
+		if not bool(GPCMemberRoster.gpSetCredential(gpMembers, gpUser, gpNewPw,
+				str(gpM.get("display_name", "")),
+				gpM.get("roles", []) as Array,
+				str(gpM.get("email", ""))).get("ok", false)):
+			gpOut["failed"] = int(gpOut["failed"]) + 1
+			continue
+		if GPCMemberRoster.gpApplyToArchive(gpPath, gpMembers, gpAuthor).gpIsOk():
+			gpOut["updated"] = int(gpOut["updated"]) + 1
+		else:
+			gpOut["failed"] = int(gpOut["failed"]) + 1
+	return gpOut
