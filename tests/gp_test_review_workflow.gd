@@ -398,6 +398,38 @@ func gpTestVisibleForReviewer() -> void:
 	gpCheck(gpSeen.is_empty(), "a disabled chain must yield an empty visible set")
 
 
+# W16q THE ESCAPE HATCH: the static show-all knob starts OFF, gpSetShowAll records the
+# flip even with a null host (the next apply honors it), and the reset lands too.
+# W16q **逃生口**：静态显全部旋钮默认关；gpSetShowAll 即使宿主为 null 也记录拨动
+#（下一次套用生效）；复位同样落账。
+func gpTestShowAllKnob() -> void:
+	gpCheck(not GPReviewSheetFilter.gpShowAll,
+		"the show-all knob starts OFF (pending-only filter enforced)")
+	GPReviewSheetFilter.gpSetShowAll(null, true)
+	gpCheck(GPReviewSheetFilter.gpShowAll,
+		"gpSetShowAll records the flip even without a host")
+	GPReviewSheetFilter.gpSetShowAll(null, false)
+	gpCheck(not GPReviewSheetFilter.gpShowAll,
+		"gpSetShowAll records the reset")
+
+
+# W16q THE LEGIBLE CHAIN: the pure chain-line builder names every level WITH its
+# reviewer, and an unassigned level says so honestly — the strip shows the WHOLE chain
+# to designer and reviewer alike (they cannot open the manager-only dialog).
+# W16q **可读的链**：纯构造器逐级点名并带校审者；未指派如实言明 —— 流程条把**整条**链
+# 给设计者与校审者同看（他们打不开管理者专属弹窗）。
+func gpTestChainLine() -> void:
+	var gpLine: String = GPFlowBox.gpChainLine(_gpChain())
+	gpCheck("校对（wang）" in gpLine and "审核（qian）" in gpLine
+		and "审定（zhao）" in gpLine,
+		"the chain line names every level WITH its assigned reviewer")
+	var gpOpen: Dictionary = _gpChain()
+	(gpOpen.get("levels", []) as Array)[2]["reviewer"] = ""
+	gpLine = GPFlowBox.gpChainLine(gpOpen)
+	gpCheck("审定（未指派）" in gpLine,
+		"an unassigned level says so honestly")
+
+
 # W16c (ADR-50 D8) TITLE-BLOCK ROLE AUTO-FILL: 设计<-owner, 校对/审核/审定<-the assigned
 # chain levels; the gpAssignNumber write law (empty or STILL the previous auto value
 # follows; hand-typed stays); a disabled chain fills only the designer; a custom-id

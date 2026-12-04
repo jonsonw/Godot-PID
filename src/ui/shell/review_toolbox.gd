@@ -158,6 +158,13 @@ func _ready() -> void:
 	_gpSummary.text = I18n.gpTr("toolbox.no_sheet")
 	_gpSummary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	gpV.add_child(_gpSummary)
+	# W16q: the "show ALL sheets" escape hatch — reviewing often references other
+	# sheets; the widget self-decides its visibility (pure-review sessions only).
+	# W16q：「显示全部图纸」逃生口 —— 校审时常需参考其他图纸；可见性由控件自判
+	#（仅纯校审会话）。
+	var gpFilterToggle: GPReviewFilterToggle = GPReviewFilterToggle.new()
+	gpFilterToggle.gpHost = gpHost
+	gpV.add_child(gpFilterToggle)
 	# The red-pen TOOLS THEMSELVES (2026-11-26 ruling: one click, no second step).
 	# Built UNCONDITIONALLY into a dedicated block; visibility follows the live session
 	# in gpRefresh (the W16l fix — the old build-time gate froze the _ready snapshot).

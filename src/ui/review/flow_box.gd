@@ -20,6 +20,7 @@ extends VBoxContainer
 # The host shell contract. / 外壳契约。
 var gpHost: GPShellHost = null
 
+var _gpChainLbl: Label = null
 var _gpStateLbl: Label = null
 var _gpSubmitBtn: Button = null
 var _gpSignBtn: Button = null
@@ -30,6 +31,13 @@ func _ready() -> void:
 	var gpHead: Label = Label.new()
 	gpHead.text = I18n.gpTr("flow.box_title")
 	add_child(gpHead)
+	# W16q: the WHOLE chain, legible to designer and reviewer alike — they may not open
+	# the manager-only chain dialog, but the chain they are walking must still be seen.
+	# W16q：**整条**链，设计者与校审者同读 —— 他们无权打开管理者专属的链设置，但正走着
+	# 的校审链必须看得见。
+	_gpChainLbl = Label.new()
+	_gpChainLbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_gpChainLbl)
 	_gpStateLbl = Label.new()
 	_gpStateLbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_gpStateLbl)
@@ -74,6 +82,9 @@ func gpRefresh() -> void:
 	var gpState: String = GPWorkflowCoordinator.gpFlowState(gpSheet.gpId)
 	var gpPendingLvl: String = GPReviewWorkflow.gpPendingLevelId(gpState)
 	var gpChainOn: Dictionary = gpChain
+	# W16q: the chain line comes from the PURE builder (same authority the manager
+	# dialog edits). / W16q：链行出自**纯**构造器（与管理器弹窗编辑的同一权威）。
+	_gpChainLbl.text = gpChainLine(gpChainOn)
 	# The state line (i18n at the edge). / 状态行（i18n 在边缘）。
 	var gpOpen: int = GPReviewComment.gpOpenCount(
 		GPReviewCoordinator.gpCommentsAll(), gpSheet.gpId)
@@ -126,6 +137,22 @@ func gpRefresh() -> void:
 		and not (not gpOwner.is_empty() and gpOwner == gpUser) \
 		and (gpCanSign or gpRoles.has("manager"))
 	_gpReturnBtn.visible = gpCanReturn
+
+
+# W16q: the chain line as a PURE, testable string — per level "name (reviewer)",
+# arrows between levels; an unassigned level says so honestly. The data comes from the
+# chain dict itself (the same authority the manager dialog edits).
+# W16q：链行是**纯**可测字符串 —— 每级「名称（校审者）」，级间箭头；未指派的级别如实
+# 言明。数据取自链字典本体（与管理器弹窗编辑的同一权威）。
+static func gpChainLine(gpChain: Dictionary) -> String:
+	var gpParts: Array[String] = []
+	for gpRawL in gpChain.get("levels", []) as Array:
+		var gpL: Dictionary = gpRawL as Dictionary
+		var gpRev: String = str(gpL.get("reviewer", ""))
+		gpParts.append(str(gpL.get("name", "")) + "（"
+			+ (gpRev if not gpRev.is_empty()
+				else I18n.gpTr("flow.chain_unassigned")) + "）")
+	return I18n.gpTr("flow.chain_line") % [I18n.gpTr("flow.chain_sep").join(gpParts)]
 
 
 func gpSubmitPressed() -> void:

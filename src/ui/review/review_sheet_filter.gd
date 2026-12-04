@@ -27,12 +27,38 @@ extends RefCounted
 
 # THE switch (idempotent): hide the noise tabs, keep the active tab honest.
 # **唯一**开关（幂等）：隐藏噪音标签，活动标签保持诚实。
+
+# W16q: the ESCAPE HATCH knob (2026-12-04 user ruling) — reviewing often needs OTHER
+# sheets as reference, so a static session flag lifts the pending-only filter to show
+# ALL tabs. Any non-pure apply resets it (a session switch never leaks the knob).
+# W16q：**逃生口**旋钮（2026-12-04 用户拍板）—— 校审常需**其他**图纸作参考，静态会话
+# 旗标解除「只看待审」过滤、显示全部标签。任何非纯校审套用即复位（切换会话不泄漏旋钮）。
+static var gpShowAll: bool = false
+
+
+# The pure-reviewer predicate, shared by the filter and the toolbox toggle's visibility.
+# 纯校审会话判据，过滤器与工具箱开关的可见性共用。
+static func gpIsPureSession() -> bool:
+	return GPReviewToolbox.gpWantsToolbox() \
+		and GPPermissions.gpCanAnnotate() \
+		and GPReviewChain.gpIsEnabled(GPReviewCoordinator.gpChain())
+
+
+# The toggle's entry: record the knob and re-apply at once (a null host just records —
+# the next apply honors it). / 开关的入口：记录旋钮并立即重套（null 宿主只记录 —— 下一次
+# 套用生效）。
+static func gpSetShowAll(gpHost: GPShellHost, gpOn: bool) -> void:
+	gpShowAll = gpOn
+	gpApply(gpHost)
+
+
 static func gpApply(gpHost: GPShellHost) -> void:
 	if gpHost == null or gpHost.gpCenter == null:
 		return
-	var gpPure: bool = GPReviewToolbox.gpWantsToolbox() \
-		and GPPermissions.gpCanAnnotate() \
-		and GPReviewChain.gpIsEnabled(GPReviewCoordinator.gpChain())
+	var gpSession: bool = gpIsPureSession()
+	if not gpSession:
+		gpShowAll = false
+	var gpPure: bool = gpSession and not gpShowAll
 	var gpVisible: Dictionary = {}
 	if gpPure:
 		for gpRawId in GPReviewWorkflow.gpVisibleForReviewer(

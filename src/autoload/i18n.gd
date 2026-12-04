@@ -1136,6 +1136,11 @@ const GP_STRINGS: Dictionary = {
 	"flow.err_self_review":    { "zh": "自审回避：设计人不得担任本图校审级", "en": "Self-review: the designer cannot sit on a review level for their own sheet" },
 	"flow.err_unknown":        { "zh": "流程操作被拒绝", "en": "The workflow action was refused" },
 	"flow.filter_none":        { "zh": "当前没有待你校审的图纸", "en": "No sheets are pending your review right now" },
+	# W16q: the reviewer's escape hatch + the legible chain line. / W16q：校审者的逃生口与可读的链行。
+	"flow.filter_all":         { "zh": "显示全部图纸（参考其他图纸时勾选）", "en": "Show all sheets (tick to reference others)" },
+	"flow.chain_line":         { "zh": "校审链：%s", "en": "Chain: %s" },
+	"flow.chain_sep":          { "zh": " → ", "en": " → " },
+	"flow.chain_unassigned":   { "zh": "未指派", "en": "unassigned" },
 	"review.marks_exit":       { "zh": "退出标注", "en": "Exit markup" },
 	"review.raise_win_title":  { "zh": "生成校审意见（绑定选中红笔）", "en": "New comment (binds selected marks)" },
 	"review.marks_make_comment": { "zh": "◎ 由选中红笔生成意见", "en": "◎ Comment from selection" },
