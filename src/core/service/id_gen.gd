@@ -93,6 +93,24 @@ func gpReset(gpStart: int = 1) -> void:
 	gpCounter = gpStart
 
 
+# Advance the counter past a trailing-integer suffix found in gpId ("n17" -> 18, "e3" -> 4).
+# Ids without trailing digits are ignored. This is how a generator handed a LOADED graph
+# catches up with the ids already on disk, so the first placement after a reopen cannot
+# mint an occupied id (2026-12-10 "cannot place on an existing drawing" defect).
+# 依 gpId 的尾缀整数推进计数器（"n17" -> 18，"e3" -> 4）。无尾缀数字的 id 忽略。
+# 这正是接手**已载入**图的生成器追平磁盘既有 id 的方式，使重开图纸后的首次放置
+# 绝不铸出已占用 id（2026-12-10「旧图纸无法放置」缺陷）。
+func gpAbsorbId(gpInstanceId: String) -> void:
+	var gpEnd: int = gpInstanceId.length()
+	while gpEnd > 0 and gpInstanceId.substr(gpEnd - 1, 1).is_valid_int():
+		gpEnd -= 1
+	if gpEnd >= gpInstanceId.length():
+		return
+	var gpN: int = int(gpInstanceId.substr(gpEnd))
+	if gpN >= gpCounter:
+		gpCounter = gpN + 1
+
+
 # ---- static hygiene ----
 # ---- 静态规整 ----
 # Filesystem-safe id from a human name: CJK is kept, everything else that is not

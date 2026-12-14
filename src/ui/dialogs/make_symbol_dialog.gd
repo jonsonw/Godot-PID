@@ -59,6 +59,9 @@ var gpInitialPorts: Array[GPPort] = []
 # Initial display-name shown in the display-name field when editing an existing symbol.
 # 编辑已有图元时显示名框的预填文本。
 var gpInitialDisplay: String = ""
+# Initial TYPE-LAYER template carried in when editing an existing symbol (null = none).
+# 编辑已有图元时带入的初始符号级属性模板（null = 无）。
+var gpInitialSchema: GPPropertySchema = null
 
 # -- geometry editor (delegated) / 几何编辑器（委托） --
 # The dialog no longer owns the working model; GPSymbolEditor holds _gpShapes / _gpPorts, the active
@@ -92,6 +95,9 @@ var _gpRedoBtn: Button = null
 # Port editing panel; it owns the name / direction / delete widgets and the direction table.
 # 端点编辑面板；它持有名称 / 朝向 / 删除控件与朝向表。
 var _gpPortPanel: GPPortEditorPanel = null
+# Working template: loaded from gpInitialSchema, written into gpRaw["schema"] on OK.
+# 工作模板：自 gpInitialSchema 载入，确定时写入 gpRaw["schema"]。
+var _gpSchema: GPPropertySchema = null
 var _gpDelShape: Button = null
 var _gpShapeHint: Label = null
 # (ShapePanel is returned from its builder and not retained.)
@@ -101,13 +107,14 @@ const GP_PREVIEW_SIZE: Vector2 = Vector2(260.0, 200.0)
 
 # Open the dialog (static convenience): add it as an embedded child of gpOwner and show.
 # 打开对话框（静态便捷方法）：作为 gpOwner 的嵌入子窗口添加并显示。
-static func gpOpen(gpOwner: Window, gpDraft: Dictionary, gpInitialName: String = "", gpAllowOverwrite: bool = true, gpInitialPorts: Array[GPPort] = [], gpInitialDisplay: String = "") -> GPMakeSymbolDialog:
+static func gpOpen(gpOwner: Window, gpDraft: Dictionary, gpInitialName: String = "", gpAllowOverwrite: bool = true, gpInitialPorts: Array[GPPort] = [], gpInitialDisplay: String = "", gpInitialSchema: GPPropertySchema = null) -> GPMakeSymbolDialog:
 	var gpDlg: GPMakeSymbolDialog = GPMakeSymbolDialog.new()
 	gpDlg.gpDraft = gpDraft.duplicate(true)
 	gpDlg.gpInitialName = gpInitialName
 	gpDlg.gpAllowOverwrite = gpAllowOverwrite
 	gpDlg.gpInitialPorts = gpInitialPorts
 	gpDlg.gpInitialDisplay = gpInitialDisplay
+	gpDlg.gpInitialSchema = gpInitialSchema
 	gpOwner.add_child(gpDlg)
 	gpDlg._gpBuild()
 	# ADR-37: content-adaptive + resizable. A fixed 560x720 was wrong on every screen but one.
@@ -138,6 +145,10 @@ func _gpBuild() -> void:
 	# as an assembly list instead of a 150-line wall of widget construction.
 	# 主体内容，自顶向下。每一步负责一条控件带，使本函数读作「装配清单」而非
 	# 150 行的控件构建墙。
+	# Materialize the working model (incl. working schema) BEFORE the UI bands: the button
+	# captures _gpSchema at build time — null makes every schema-dialog OK a silent no-op.
+	# 在各 UI 带**之前**具象化模型（含 schema）：按钮构建期捕获 _gpSchema，null 则确定静默失效。
+	_gpInitModel()
 	_gpBuildPreview(gpBody)
 	_gpBuildTools(gpBody)
 	_gpBuildIdentity(gpBody)
@@ -149,12 +160,8 @@ func _gpBuild() -> void:
 	# 操作行位于滚动区之外（见 _gpNewScrollBody），使确定/取消在任何窗口尺寸下都可见可达。
 	_gpBuildActions(gpRoot)
 	_gpWire()
-	# Materialize the working model from the incoming draft + ports before first paint. The editor
-	# emits gpChanged during gpInit (and again on gpSetTool()), driving both the repaint and the panel
-	# sync through _gpOnEditorChanged() — so no manual panel sync is needed here.
-	# 首次绘制前，由传入草稿 + 端口具象化工作模型。编辑器在 gpInit()（及 gpSetTool()）时发出 gpChanged，
-	# 经 _gpOnEditorChanged() 同时驱动重绘与面板同步——此处无需手动同步面板。
-	_gpInitModel()
+	# Refresh state against the fully built UI (the model was materialized before the bands).
+	# 对完整构建的 UI 刷新状态（模型已在各带之前具象化）。
 	_gpRefreshState()
 	# Focus the name field only when the dialog is already inside the tree (headless runs
 	# and pre-popup builds would otherwise error with "!is_inside_tree").
@@ -235,13 +242,15 @@ func _gpBuildIdentity(gpBody: VBoxContainer) -> void:
 	gpBody.add_child(gpCatRow)
 	_gpNameEdit = _gpNewLabeledEdit(gpBody, I18n.gpTr("make_symbol.name"), gpInitialName)
 	_gpDisplayEdit = _gpNewLabeledEdit(gpBody, I18n.gpTr("make_symbol.display_name"), gpInitialDisplay)
+	# "Property fields" button — the helper lives in the schema-dialog script (lazy load) so this
+	# line-frozen host stays at net zero. / 「属性模板」按钮——助手住在 schema 对话框脚本（惰性加载），行数冻结的宿主净零。
+	gpBody.add_child((load("res://src/ui/dialogs/symbol_editor/symbol_schema_dialog.gd") as GDScript).gpAttachButton(self, _gpSchema) as Button)
 
 
 # Port panel + shape geometry panel / 端点面板 + 图元几何面板
 func _gpBuildEditors(gpBody: VBoxContainer) -> void:
-	# Port editing lives in its own panel class (see port_editor_panel.gd); the dialog only builds
-	# it against the editor and keeps the reference for gpSync().
-	# 端点编辑由独立面板类承载（见 port_editor_panel.gd）；对话框仅针对编辑器构建它并保留引用供 gpSync()。
+	# Port editing lives in its own panel class; the dialog only builds it and keeps the
+	# reference for gpSync(). / 端点编辑由独立面板类承载；对话框仅构建它并保留引用供 gpSync()。
 	_gpPortPanel = GPPortEditorPanel.new()
 	_gpPortPanel.name = "PortPanel"
 	_gpPortPanel.gpBuild(_gpEditor)
@@ -249,11 +258,8 @@ func _gpBuildEditors(gpBody: VBoxContainer) -> void:
 	gpBody.add_child(_gpNewShapePanel())
 
 
-# New vs Overwrite — a radio group: exactly ONE button is pressed at any time. Without
-# the group, clicking one left the other pressed (both looked active) or unpressed the
-# clicked one again, so the mode appeared to "do nothing".
-# 新建 与 覆盖 —— 单选组：任意时刻恰有一个按下。若无此组，点一个另一个仍保持按下
-# （两个看似同时激活），再点还会把已按下的弹起，模式切换表现为“没反应”。
+# New vs Overwrite radio group: exactly ONE pressed at any time (ungrouped toggles looked "dead").
+# 新建/覆盖单选组：任意时刻恰有一个按下（无组时表现为"没反应"）。
 func _gpBuildMode(gpBody: VBoxContainer) -> void:
 	var gpModeGroup: ButtonGroup = ButtonGroup.new()
 	gpModeGroup.allow_unpress = false
@@ -325,9 +331,8 @@ func _gpWire() -> void:
 	close_requested.connect(_gpOnCancel)
 
 
-# Build the read-only-turned-interactive preview Control: a drawing surface that also
-# receives mouse / keyboard input for port + glyph editing.
-# 构建「由只读升级为可交互」的预览控件：既是绘制面，也接收鼠标 / 键盘输入以编辑端点与图元。
+# Interactive preview Control: draws + forwards input to the editor (ports + glyph editing).
+# 可交互预览控件：绘制并把输入转发给编辑器（端点 + 图形编辑）。
 func _gpNewPreview() -> Control:
 	var gpC: Control = Control.new()
 	gpC.name = "Preview"
@@ -441,6 +446,7 @@ func _gpInitModel() -> void:
 	# 两者均原地推送，使编辑器的命令栈持有有效引用；历史由 gpInit() 清空。
 	var gpS: Array[GPShape] = GPShapeSpec.gpFromSpec(gpDraft)
 	var gpP: Array[GPPort] = GPPortSpec.gpFromDicts(GPPortSpec.gpToDicts(gpInitialPorts))
+	_gpSchema = gpInitialSchema if gpInitialSchema != null else GPPropertySchema.new()
 	_gpEditor.gpInit(gpS, gpP)
 
 
@@ -606,14 +612,9 @@ func _gpRefreshState() -> void:
 			_gpHint.text = ""
 
 
-# Uniqueness is judged by NAME + CATEGORY, not by an id: since the L/C naming rule the id
-# is allocated from the category (C< CATEGORY ><nnn>) and no longer derives from the name,
-# so the name is the only thing that tells "does this symbol already exist?". Built-ins are
-# read-only (decision D3): when the name hits a built-in, it is returned so
-# _gpRefreshState()/_gpOnOk() can refuse.
-# 唯一性以「名称 + 类别」判定，而非 id：自 L/C 命名规则起，id 由类别分配
-# （C<类别码><三位序号>）、不再由名称导出，因此只有名称能回答「该图元是否已存在」。
-# 内置图元只读（决策 D3）：名称命中内置时原样返回，由 _gpRefreshState()/_gpOnOk() 拒绝。
+# Uniqueness is judged by NAME + CATEGORY (the id is allocated from the category); built-ins are
+# read-only (D3) and returned here so _gpRefreshState()/_gpOnOk() can refuse.
+# 唯一性以「名称 + 类别」判定（id 由类别分配）；内置图元只读（D3），命中即返回供拒绝。
 func _gpFindExisting(gpName: String, gpCategory: String) -> GPSymbolDef:
 	if gpName == "":
 		return null
@@ -679,6 +680,8 @@ func _gpOnOk() -> void:
 	# Serialize the edited geometry from the working model (lossless, keeps Bézier handles) plus
 	# the edited ports expressed in author-space pixels.
 	# 由工作模型序列化编辑后的几何（无损，保留贝塞尔手柄），并附上作者空间像素表达的编辑后端口。
+	# The edited TYPE-LAYER template rides through normalization inside gpRaw (empty -> legacy
+	# behaviour). / 编辑后的类型层模板随 gpRaw 过归一化（空 -> 旧行为）。
 	var gpRaw: Dictionary = {
 		"id": gpId,
 		"display_name": gpDisplay,
@@ -686,6 +689,7 @@ func _gpOnOk() -> void:
 		"shapes": GPShapeSpec.gpEditSpec(_gpEditor.gpShapes),
 		"ports": _gpAuthorPorts(),
 		"attrs_schema": {},
+		"schema": (_gpSchema.gpToDict()["fields"] if _gpSchema != null and not _gpSchema.gpFields.is_empty() else []),
 	}
 	var gpNewDef: GPSymbolDef = GPSymbolNormalizer.gpNormalizeSymbol(gpRaw, gpCat, {})
 	GPSymbolLibrary.gpRegisterDefs([gpNewDef])
@@ -694,15 +698,11 @@ func _gpOnOk() -> void:
 	queue_free()
 
 
-# Symbol ids are no longer derived from the name: since the L/C naming rule they are
-# allocated by GPSymbolNaming via GPSymbolLibrary.gpAllocateCustomId (C<CATEGORY><nnn>).
-# The name still matters — it is what makes a symbol "already exist" (see
-# _gpFindExisting()) — but it no longer turns into an id. GPIdGen.gpSanitize() remains the
-# normalizer for the OTHER id spaces (documents, cross-references) that W21/W22 add.
-# 图元 id 不再由名称导出：自 L/C 命名规则起，它们由 GPSymbolNaming 经
-# GPSymbolLibrary.gpAllocateCustomId() 分配（C<类别码><三位序号>）。名称仍有作用 —— 它是判定
-# 图元「是否已存在」的依据（见 _gpFindExisting()）—— 但不再被转成 id。GPIdGen.gpSanitize()
-# 仍是其他 id 空间（文档、跨图引用）的归一化器，供 W21/W22 使用。
+# id is allocated by GPSymbolNaming (C<CATEGORY><nnn>), never derived from the name; the name only
+# answers "does this symbol exist" (see _gpFindExisting()). GPIdGen.gpSanitize() stays the
+# normalizer for the OTHER id spaces (documents / cross-refs, W21/W22).
+# id 由 GPSymbolNaming 分配（C<类别码><三位序号>），绝不由名称导出；名称只回答「图元是否已存在」
+# （见 _gpFindExisting()）。GPIdGen.gpSanitize() 仍是其他 id 空间（文档/跨图，W21/W22）的归一化器。
 
 
 # Persist a def as a single-symbol user pack under user://symbol_packs/<id>.json.

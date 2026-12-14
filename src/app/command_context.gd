@@ -52,6 +52,21 @@ func _init(gpInGraph: GPPIDGraph = null, gpInIds: GPIdGen = null,
 	gpIds = gpInIds
 	gpSheet = gpInSheet
 	gpTags = gpInTags
+	# W17 fix (2026-12-10 user report): a context handed a LOADED graph must advance the
+	# id counter past every id already in use (nodes and edges share one counter). Without
+	# this the first placement after a reopen mints an occupied id and gpAddNode refuses
+	# it — the reported "cannot place on an existing drawing" defect (the fresh-sheet case
+	# never noticed, an empty graph has nothing to collide with).
+	# W17 修复（2026-12-10 用户报告）：接手**已载入**图的上下文必须把 id 计数器推进过
+	# 所有已占用 id（节点与边共用一个计数器）。否则重开图纸后的首次放置会铸出已占用 id
+	# 被 gpAddNode 拒绝 —— 即本报告的「旧图纸无法放置」缺陷（新图纸无既有节点，从未暴露）。
+	if gpInGraph != null and gpInIds != null:
+		for gpN in gpInGraph.gpNodes:
+			if gpN != null:
+				gpInIds.gpAbsorbId(gpN.gpInstanceId)
+		for gpE in gpInGraph.gpEdges:
+			if gpE != null:
+				gpInIds.gpAbsorbId(gpE.gpInstanceId)
 
 
 # True when the context can actually run a command that mutates the graph.

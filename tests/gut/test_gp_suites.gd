@@ -120,7 +120,9 @@ const GP_METHOD_PREFIX: String = "gpTest"
 # freehand 兼容 / 图纸过滤与清除 / io 往返 / 协调器管线 / 批注能力映射，ADR-49 D3）。
 # 146 = 145 + gp_test_review_workflow.gd（W16 / ADR-50 校审流程状态机：三动作权限闸 /
 # T-4 自审回避 / 退回重走 / 未指派级 / 归一化 / 出图闸 flow_pending 迁移语义 / io 往返）。
-const GP_EXPECTED_SUITES: int = 146
+# 147 = 146 + gp_test_svg_import.gd（W17 / ADR-51 D2 SVG 解析器语义 / 归一化契约 /
+# 包草稿校验 / py-gd 抽样比对钉 / core 纯度钉）。
+const GP_EXPECTED_SUITES: int = 147
 
 # Engine errors the legacy suites are *expected* to emit. GUT fails any test that leaves an
 # error unhandled, so these are marked handled explicitly (see _gpHandleExpectedErrors).

@@ -132,6 +132,9 @@ const GP_MENUS: Dictionary = {
 		# A14：整个产品缺失的那一个入口 —— 从零新建图元。此前唯一路径是「先在图纸上乱画几个图形
 		# 再提升」，对编辑器本就能直接做的事而言，那是一段绕路。
 		["menu.insert_symbol", "insert_symbol"],
+		# W17 D3 (ADR-51): import a converted pack / plain SVG into the library.
+		# W17 D3（ADR-51）：把转化包 / 纯 SVG 导入图元库。
+		["menu.symbol_import", "symbol_import"],
 		["menu.insert_frame", "insert_frame"],
 		["menu.insert_frame_style", "insert_frame_style"],
 	],

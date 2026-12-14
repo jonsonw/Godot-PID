@@ -100,7 +100,17 @@ func gpExecute(gpCtx: GPCommandContext) -> bool:
 		if gpCtx.gpTags != null:
 			gpCtx.gpTags.gpRegister(_gpNode.gpInstanceId, _gpNode.gpTag)
 		_gpBuildChildren(gpCtx)
-	gpCtx.gpGraph.gpAddNode(_gpNode)
+	# Defence in depth (2026-12-10): the duplicate-id guard CAN refuse. Ignoring its return
+	# recorded a phantom undo step while the graph never changed — the silent no-op the user
+	# experienced as "placement does nothing". Refuse the WHOLE command instead.
+	# 纵深防御（2026-12-10）：重复 id 守卫**可能**拒绝。忽略其返回值会记下一条幽灵撤销步
+	# 而图从未变化 —— 即用户感知的「放置毫无反应」。改为整体拒绝。
+	if not gpCtx.gpGraph.gpAddNode(_gpNode):
+		if gpCtx.gpTags != null:
+			gpCtx.gpTags.gpRelease(_gpNode.gpInstanceId)
+		_gpNode = null
+		_gpChildren.clear()
+		return false
 	for gpC in _gpChildren:
 		gpCtx.gpGraph.gpAddNode(gpC)
 	return true

@@ -339,6 +339,8 @@ func gpOnMenu(gpAction: String) -> void:
 			# A14: open the glyph editor with an EMPTY draft (no canvas detour).
 			# A14：以**空白**草稿打开图元编辑器（不绕画布）。
 			gpHost.gpSymbolLibCoord.gpOnNewSymbolRequested()
+		"symbol_import":
+			gpHost.gpSymbolLibCoord.gpOnImportSymbolRequested()
 		"insert_frame":
 			# A10: was a dead item; inserting a frame IS the frame dialog's job.
 			# A10：此前是死项；插入图框本就是图框对话框的职责。

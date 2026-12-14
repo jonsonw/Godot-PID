@@ -277,31 +277,31 @@ var gpQuitAfterSave: bool = false
 # 从画布接收到的上一个状态快照。
 var gpLastStatus: Dictionary = {"selection": "", "zoom": 1.0, "world": Vector2.ZERO}
 
-# Current state-bar i18n key.
-# 当前状态栏 i18n 键。
+# Current state-bar i18n key. / 当前状态栏 i18n 键。
 var gpStateKey: String = "status.ready"
 
-# Arguments for the current state-bar format string.
-# 当前状态栏格式化字符串的参数。
+# Arguments for the current state-bar format string. / 当前状态栏格式化字符串的参数。
 var gpStateArgs: Array = []
 
 
 # ============================ ports: the host implements them ============================
 # ============================ 端口：由宿主实现 ============================
-# Sibling relays live here, not in the root: a coordinator that needs another coordinator's
-# service asks the shell, and the shell answers. Same signature and same semantics as the
-# three-line copies that used to sit in GPMainWindow, minus the copies.
-# 兄弟中继在此实现、不在根类：需要另一个协调者服务的协调者问外壳，外壳作答。签名与语义和原先躺在
-# GPMainWindow 里的三行拷贝完全一致，只是不再有那些拷贝。
+# Sibling relays live here, not in the root: ask the shell, the shell answers — the old
+# GPMainWindow three-line copies, minus the copies. 兄弟中继：问外壳，外壳作答，无拷贝。
 
 
 # Set the status bar text by i18n key and optional format arguments.
-# 通过 i18n 键与可选格式化参数设置状态栏文本。
+# 通过 i18n 键与可选格式化参数设置状态栏文本。格式化仅在 %s 数与参数数一致时执行。
 func gpSetState(gpKey: String, gpArgs: Array = []) -> void:
 	gpStateKey = gpKey
 	gpStateArgs = gpArgs
 	var gpFmt: String = I18n.gpTr(gpKey)
-	gpStateLabel.text = gpFmt % gpArgs if gpArgs.size() > 0 else gpFmt
+	# Mismatched callers degrade to plain text instead of a script error (2026-12-10).
+	# 不匹配的调用降级为纯文本而非脚本报错（2026-12-10）。
+	if gpArgs.size() > 0 and gpFmt.count("%s") == gpArgs.size():
+		gpStateLabel.text = gpFmt % gpArgs
+	else:
+		gpStateLabel.text = gpFmt
 
 
 # The persistent status-bar user chip (v1.3.1), found by GROUP — the contract point the

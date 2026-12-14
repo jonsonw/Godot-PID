@@ -334,12 +334,48 @@ static func gpLoadUserPacks() -> int:
 	var gpRestoredDefs: Array[GPSymbolDef] = []
 	for gpPack in gpPacks:
 		for gpSym in gpPack.gpSymbols:
-			gpRestoredDefs.append(gpSym)
+			# Canonicalize on load: packs written before the import-dialog fix carry raw
+			# author-space forms (whatever default_size the source had); this heals them
+			# to the category envelope without a data migration.
+			# 载入即归一：修复前写出的包携带裸作者空间形态（源文件任意的 default_size），
+			# 此处治愈为类别包络，无需数据迁移。
+			gpRestoredDefs.append(gpCanonicalize(gpSym as GPSymbolDef))
 	# Register in one batch so the cache is invalidated only once.
 	# 一次性批量注册，使缓存仅失效一次。
 	if gpRestoredDefs.size() > 0:
 		gpRegisterDefs(gpRestoredDefs)
 	return gpRestoredDefs.size()
+
+
+# Canonicalize a RAW pack-sourced def (unit-box shapes, 0..1 ports, whatever default_size
+# the source file carried) into the canonical form every registration path must produce:
+# the category nominal envelope decides the size, attach points follow the category table.
+# 把包源**裸** def（单位框形状、0..1 端口、源文件携带的任意 default_size）规范化为每个
+# 注册路径都必须产出的规范形：尺寸由类别标称包络决定，锚点随类别表。
+# The recipe is the proven denormalize->normalize round trip (the same one the built-in
+# edit-derive uses); on an already-canonical def it is exact (unit frame in, unit frame
+# out), so calling it twice is harmless. EXPLICIT-size defs pass through untouched —
+# their size is author intent, never re-fit.
+# 配方是已验证的 denormalize->normalize 往返（与内置图元编辑派生同一式）；对已规范 def
+# 精确幂等（单位框进、单位框出），重复调用无害。EXPLICIT 尺寸 def 原样直通 ——
+# 其尺寸是作者意图，绝不重拟合。
+static func gpCanonicalize(gpRaw: GPSymbolDef) -> GPSymbolDef:
+	if gpRaw.gpSizeMode == GPSymbolDef.GP_SIZE_MODE_EXPLICIT:
+		return gpRaw
+	var gpCanon: GPSymbolDef = GPSymbolNormalizer.gpNormalizeSymbol(
+		GPSymbolNormalizer.gpDenormalizeSymbol(gpRaw), gpRaw.gpCategory, {})
+	# Fields the normalizer does not manage keep the raw def's identity/policy values.
+	# 归一器不管理的字段以裸 def 的标识/策略取值为准。
+	gpCanon.gpId = gpRaw.gpId
+	gpCanon.gpBuiltin = gpRaw.gpBuiltin
+	gpCanon.gpIconPath = gpRaw.gpIconPath
+	gpCanon.gpTagPrefix = gpRaw.gpTagPrefix
+	gpCanon.gpLabelFormat = gpRaw.gpLabelFormat
+	gpCanon.gpLabelAnchor = gpRaw.gpLabelAnchor
+	gpCanon.gpMountKind = gpRaw.gpMountKind
+	gpCanon.gpMountFit = gpRaw.gpMountFit.duplicate()
+	gpCanon.gpBaseMountRot = gpRaw.gpBaseMountRot
+	return gpCanon
 
 
 # Look up one definition by id across built-ins, packs and runtime registrations.

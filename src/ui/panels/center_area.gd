@@ -757,7 +757,7 @@ func _gpAddTabWith(gpTitle: String, gpId: String = "", gpGraphIn: GPPIDGraph = n
 		gpGraph.gpStandardProvider = Callable(self, "gpProjectStandardOrCreate")
 	var gpSheet: GPSheet = gpSheetIn
 	if gpSheet == null:
-		gpSheet = GPSheet.gpNew(gpId, gpTitle, gpTabs.size(), GPPermissions.gpSessionUser)
+		gpSheet = GPSheet.gpNew(gpId, gpTitle, gpTabs.size(), GPOwnershipGuard.gpOwnerStamp()) # W17 D3: unauth session -> "" (unowned), never "local" / 未鉴权会话给 ""（无主），绝不落 "local"
 		# W13 fix (user feedback 2026-11-11): a fresh sheet is numbered NOW — std template when adopted, bare sequence otherwise; survival stays with gpAssignNumber (ADR-38), this only mints the FIRST number. / W13 修复：新图纸立即发号（有标准走模板、否则裸序号）；手改存活仍归 gpAssignNumber，此处只铸第一枚编号。
 		if gpSheet.gpNumber.is_empty():
 			gpSheet.gpAssignNumber(GPSheetNumbering.gpNextNumber(

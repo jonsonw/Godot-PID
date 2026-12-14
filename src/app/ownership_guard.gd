@@ -46,7 +46,16 @@ static func gpCanEditSheet(gpSheet: GPSheet) -> bool:
 	if gpSheet == null:
 		return false
 	var gpOwner: String = gpSheet.gpOwner
-	if gpOwner == "":
+	# W17 D3 heal (2026-12-10): sheets created BEFORE sign-in were stamped the LITERAL
+	# session identity "local" as their owner (center_area used gpSessionUser verbatim).
+	# "local" is not a member — every future signed-in member was silently locked out of
+	# editing (the reported "imported symbol cannot be placed in existing sheets"). The
+	# guard now reads "local" as UNOWNED — the legacy open semantics, zero migration.
+	# W17 D3 治愈（2026-12-10）：登录**之前**创建的图纸被把字面会话身份 "local" 戳成了
+	# 归属（center_area 原样使用 gpSessionUser）。"local" 不是任何成员 —— 此后一切登录
+	# 成员都被**静默**锁在编辑之外（即「导入图元放不进已有图纸」的报告）。守卫现按
+	# **无主**解读 "local" —— 即遗留开放语义，零迁移。
+	if gpOwner == "" or gpOwner == GPPermissions.GP_LOCAL_USER:
 		return true
 	return gpOwner == GPPermissions.gpSessionUser
 
@@ -75,6 +84,17 @@ static func gpRefusalCode(gpSheet: GPSheet) -> String:
 			or GPPermissions.gpSessionUser == GPPermissions.GP_LOCAL_USER:
 		return "perm.denied_sheet_edit"
 	if gpSheet != null and gpSheet.gpOwner != "" \
+			and gpSheet.gpOwner != GPPermissions.GP_LOCAL_USER \
 			and gpSheet.gpOwner != GPPermissions.gpSessionUser:
 		return "perm.denied_sheet_edit_foreign"
 	return "perm.denied_sheet_edit"
+
+
+# The owner value a NEWLY created sheet should carry: the session member, or "" when the
+# session is unauthenticated ("local" / ""). Never stamp "local" — it is not a member and
+# would permanently lock the sheet away from every future sign-in (see the heal note above).
+# 新建图纸应带的归属值：会话成员；未鉴权会话（"local" / ""）则给 ""。绝不戳 "local"
+# —— 它不是成员，会把图纸永远锁在今后所有登录之外（见上方治愈注记）。
+static func gpOwnerStamp() -> String:
+	var gpU: String = GPPermissions.gpSessionUser
+	return "" if gpU == "" or gpU == GPPermissions.GP_LOCAL_USER else gpU

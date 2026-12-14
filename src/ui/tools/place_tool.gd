@@ -179,6 +179,16 @@ func gpOnPress(gpWorld: Vector2, gpShift: bool, gpDouble: bool) -> bool:
 		gpDropAt = GPFrameGeometry.gpFrameCorner(gpFrame, gpCode, gpWorld)
 	var gpNid: String = gpCv.gpRequestPlaceNode(gpCv.gpPendingDef.gpId, gpDropAt)
 	if gpNid == "":
+		# W17 D3 (2026-12-10): a gate refusal (ownership / role) used to die SILENTLY here —
+		# the click produced nothing and no message anywhere (gpLastGateRefusal had ZERO UI
+		# consumers, which is exactly why the "cannot place in existing sheets" defect took a
+		# whole investigation to diagnose). A refused edit must SAY why.
+		# W17 D3（2026-12-10）：闸拒绝（归属 / 角色）曾在此**静默**死亡 —— 点击毫无反应且无处
+		# 说明（gpLastGateRefusal 此前零 UI 消费者，正是「旧图纸放不进」缺陷排查一整轮的根源）。
+		# 被拒的编辑必须说明原因。
+		var gpWhy: String = gpCv.gpActions.gpStack.gpLastGateRefusal
+		if gpWhy != "" and gpCv.gpEditFacade != null:
+			gpCv.gpEditFacade.gpReportRefusal(gpWhy, "")
 		return false
 	_gpGhostOn = false
 	gpCv.gpPendingDef = null

@@ -104,7 +104,7 @@ func gpOnSymbolEditRequested(gpSymbolId: String) -> void:
 	var gpEditDisplay: String = gpEditDef.gpDisplayName
 	if gpEditDisplay.begins_with("sym.") or gpEditDisplay.begins_with("iso."):
 		gpEditDisplay = I18n.gpTr(gpEditDisplay)
-	gpOpenMakeSymbolDialog(gpDraft, gpEditDef.gpId, gpAllowOverwrite, gpEditDef.gpPorts, gpEditDisplay)
+	gpOpenMakeSymbolDialog(gpDraft, gpEditDef.gpId, gpAllowOverwrite, gpEditDef.gpPorts, gpEditDisplay, gpEditDef.gpSchema)
 
 # Open the Make-Symbol dialog converged from the two handlers (promote-from-shapes and
 # dialog as a child Window, so it is handed the actual main Window (not this Control). On confirm
@@ -112,7 +112,7 @@ func gpOnSymbolEditRequested(gpSymbolId: String) -> void:
 # 打开「生成图元」对话框的收敛助手——统一了「从图形提升」与「编辑已有图元」两个处理器此前重复的
 # gpOpen() + gpMadeSymbol.connect 逻辑。gpOpen() 把对话框作为子 Window 添加，故传入真正的主 Window
 # （而非本 Control）。确定后由共享的 gpOnSymbolSaved() 刷新图元库与画布。
-func gpOpenMakeSymbolDialog(gpDraft: Dictionary, gpInitialName: String, gpAllowOverwrite: bool, gpInitialPorts: Array[GPPort] = [], gpInitialDisplay: String = "") -> void:
+func gpOpenMakeSymbolDialog(gpDraft: Dictionary, gpInitialName: String, gpAllowOverwrite: bool, gpInitialPorts: Array[GPPort] = [], gpInitialDisplay: String = "", gpInitialSchema: GPPropertySchema = null) -> void:
 	var gpWin: Window = gpHost.get_window()
 	if gpWin == null or gpHost.gpCenter == null:
 		return
@@ -120,7 +120,7 @@ func gpOpenMakeSymbolDialog(gpDraft: Dictionary, gpInitialName: String, gpAllowO
 	# 使每次启动都为「用户可能永不打开的对话框」付费。改为调用时解析脚本。
 	# Deliberately UNTYPED: annotating it would resolve the class and the symbol_editor subtree
 	# at startup, making every launch pay for a dialog the user may never open.
-	var gpDlg = (load("res://src/ui/dialogs/make_symbol_dialog.gd") as GDScript).gpOpen(gpWin, gpDraft, gpInitialName, gpAllowOverwrite, gpInitialPorts, gpInitialDisplay)
+	var gpDlg = (load("res://src/ui/dialogs/make_symbol_dialog.gd") as GDScript).gpOpen(gpWin, gpDraft, gpInitialName, gpAllowOverwrite, gpInitialPorts, gpInitialDisplay, gpInitialSchema)
 	if gpDlg == null:
 		return
 	gpDlg.gpMadeSymbol.connect(gpOnSymbolSaved)
@@ -135,6 +135,79 @@ func gpOpenMakeSymbolDialog(gpDraft: Dictionary, gpInitialName: String, gpAllowO
 func gpOnNewSymbolRequested() -> void:
 	gpHost.gpSetState("status.symbol_editor_blank")
 	gpOpenMakeSymbolDialog({}, "", true)
+
+
+# W17 D3 (ADR-51): the "Import Symbol" entry — pick a .json pack (converted by
+# tools/make_symbol_pack.py) or a plain .svg, then open the import dialog on the validated
+# draft. Schema-level blast radius (the library feeds every project), so the SAME gate as
+# Make-Symbol applies; the refusal is honest, not silent.
+# W17 D3（ADR-51）：「导入图元」入口 —— 选一个 .json 包（tools/make_symbol_pack.py 转化产物）
+# 或纯 .svg，对校验过的草稿打开导入对话框。影响半径是 schema 级（图元库供养所有工程），
+# 故与「生成图元」同一闸门；拒绝是显性的，绝不静默。
+func gpOnImportSymbolRequested() -> void:
+	if not GPPermissions.gpCanEditSchema():
+		gpHost.gpSetState("perm.err_schema")
+		return
+	var gpWin: Window = gpHost.get_window()
+	if gpWin == null:
+		return
+	var gpDlg: FileDialog = FileDialog.new()
+	gpDlg.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	gpDlg.access = FileDialog.ACCESS_FILESYSTEM
+	gpDlg.add_filter("*.json", I18n.gpTr("symbol_import.filter_json"))
+	gpDlg.add_filter("*.svg", I18n.gpTr("symbol_import.filter_svg"))
+	gpDlg.file_selected.connect(_gpOnImportFilePicked)
+	# file_selected carries the picked path (1 arg); queue_free takes none — connect through a
+	# wrapper or the engine logs a signature error on every pick (2026-12-10 user report).
+	# file_selected 携带所选路径（1 参）；queue_free 无参 —— 必须经包装连接，否则每次选择
+	# 都刷一条签名错误（2026-12-10 用户报告）。
+	gpDlg.file_selected.connect(func(gpPicked: String) -> void: gpDlg.queue_free())
+	gpDlg.canceled.connect(gpDlg.queue_free)
+	gpWin.add_child(gpDlg)
+	gpDlg.popup_centered(Vector2i(720, 480))
+
+
+# Read the picked file through io; a rejected file lands on the status line with its reason.
+# 经 io 读取所选文件；被拒文件连同原因落在状态行上。
+func _gpOnImportFilePicked(gpPath: String) -> void:
+	var gpRes: GPIOResult = GPSymbolPackImport.gpReadSource(gpPath)
+	if not gpRes.gpIsOk():
+		gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpDetail])
+		return
+	gpOpenImportDialog(gpRes.gpPayload as GPSymbolPackDraft, gpPath)
+
+
+# Open the import dialog on a validated draft (shared by the menu entry and tests).
+# 对已校验草稿打开导入对话框（菜单入口与测试共用）。
+func gpOpenImportDialog(gpDraft: GPSymbolPackDraft, gpPath: String) -> void:
+	var gpWin: Window = gpHost.get_window()
+	if gpWin == null:
+		return
+	# 刻意不写类型标注：一旦标注，编译器会在启动期解析该类，为用户可能永不打开的对话框
+	# 付费（与 make_symbol_dialog 同一理由）。改为调用时解析脚本。
+	# Deliberately UNTYPED: annotating it would resolve the dialog class at startup, making
+	# every launch pay for a dialog the user may never open (same rationale as above).
+	var gpDlg = (load("res://src/ui/dialogs/symbol_import_dialog.gd") as GDScript).gpOpen(gpWin, gpDraft, gpPath)
+	if gpDlg == null:
+		return
+	gpDlg.gpImported.connect(gpOnSymbolImported)
+
+
+# Same refresh surface as gpOnSymbolSaved, with an import-specific status line: the palette,
+# the canvases and the inspector all follow the library identity, so repopulating the dock is
+# the whole job.
+# 与 gpOnSymbolSaved 同一刷新面，仅状态行不同：图元库、画布与属性面板都跟随库身份，
+# 故重灌图元库停靠栏即是全部工作。
+func gpOnSymbolImported(gpId: String) -> void:
+	gpHost.gpDefs = GPSymbolLibrary.gpDefaultDefs()
+	gpSyncInspectorDefs()
+	gpHost.gpLeftDock.gpPopulate(gpHost.gpDefs)
+	gpHost.gpCenter.gpSetDefs(gpHost.gpDefs)
+	var gpCanvas: GPCanvas2D = gpHost.gpActiveCanvas()
+	if gpCanvas != null:
+		gpCanvas.queue_redraw()
+	gpHost.gpRefreshSelection()
+	gpHost.gpSetState("status.symbol_imported", [gpId])
 
 
 func gpOnMakeSymbolFromShapes(gpDraft: Dictionary) -> void:

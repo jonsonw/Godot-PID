@@ -66,6 +66,12 @@ def _apply(m, x, y):
     return (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
 
 
+def _radius_scale(m):
+    # Radius scaling under an affine transform: sqrt(|det|); exact for uniform scale/rotation.
+    # 仿射变换下的半径缩放：sqrt(|det|)；对均匀缩放/旋转精确。
+    return math.sqrt(abs(m[0] * m[3] - m[1] * m[2])) or 1.0
+
+
 def _parse_transform(text):
     # Supports translate, scale, rotate, matrix (the common subset).
     # 支持 translate / scale / rotate / matrix（常用子集）。
@@ -314,8 +320,9 @@ def _collect(svg_root, size, default_cat):
             cx = float(el.attrib.get("cx", 0)); cy = float(el.attrib.get("cy", 0))
             r = float(el.attrib.get("r", 0))
             c = _apply(tm, cx, cy)
-            prim_circles.append((c[0], c[1], r))
-            add_point(c[0] - r, c[1] - r); add_point(c[0] + r, c[1] + r)
+            r_eff = r * _radius_scale(tm)
+            prim_circles.append((c[0], c[1], r_eff))
+            add_point(c[0] - r_eff, c[1] - r_eff); add_point(c[0] + r_eff, c[1] + r_eff)
         elif tag == "ellipse":
             cx = float(el.attrib.get("cx", 0)); cy = float(el.attrib.get("cy", 0))
             rx = float(el.attrib.get("rx", 0)); ry = float(el.attrib.get("ry", 0))
@@ -353,8 +360,9 @@ def _collect(svg_root, size, default_cat):
             d = el.attrib.get("d", "")
             for poly, closed in _path_to_polylines(d):
                 if len(poly) >= 2:
-                    prim_paths.append((poly, closed))
-                    for p in poly:
+                    tpts = [_apply(tm, px, py) for (px, py) in poly]
+                    prim_paths.append((tpts, closed))
+                    for p in tpts:
                         add_point(*p)
         for child in el:
             walk(child, tm)

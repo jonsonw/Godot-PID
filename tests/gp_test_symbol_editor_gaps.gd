@@ -158,3 +158,108 @@ func gpTestArcSurvivesPromotion() -> void:
 			gpArcCount += 1
 	gpEq(gpArcCount, 1, "还原后仍有一段圆弧 / one arc survives the round-trip")
 	gpCv.free()
+
+# ---------------------------------------------------------------------------
+# 属性模板（2026-12-11）：schema 对话框校验 + 归一化透传 + 窗口准则源码钉
+# Property template (2026-12-11): schema dialog validation + normalization passthrough
+# + window-rules source pins.
+# ---------------------------------------------------------------------------
+
+func _gpSource(gpRel: String) -> String:
+	var gpF: FileAccess = FileAccess.open("res://" + gpRel, FileAccess.READ)
+	return "" if gpF == null else gpF.get_as_text()
+
+
+func gpTestSchemaKeyValidation() -> void:
+	var gpScript: GDScript = load("res://src/ui/dialogs/symbol_editor/symbol_schema_dialog.gd")
+	# Typed empty array: an untyped [] does not auto-convert to Array[String] at the call.
+	# 类型化空数组：无类型 [] 在调用点不会自动转为 Array[String]。
+	var gpNone: Array[String] = []
+	gpEq(gpScript.gpValidateKey("", gpNone), "schema_dialog.err_empty_key",
+		"空键被拒 / an empty key is refused")
+	gpEq(gpScript.gpValidateKey("tag", gpNone), "schema_dialog.err_reserved",
+		"保留键被拒 / a reserved key is refused")
+	gpEq(gpScript.gpValidateKey("cell_width", gpNone), "schema_dialog.err_reserved",
+		"cell_ 前缀被拒 / a cell_-prefixed key is refused")
+	gpEq(gpScript.gpValidateKey("gp_1", gpNone), "schema_dialog.err_reserved",
+		"gp_ 前缀被拒 / a gp_-prefixed key is refused")
+	var gpOthers: Array[String] = ["vendor"]
+	gpEq(gpScript.gpValidateKey("vendor", gpOthers), "schema_dialog.err_duplicate",
+		"重复键被拒 / a duplicate key is refused")
+	gpEq(gpScript.gpValidateKey("  rated_flow  ", gpOthers), "",
+		"合法键放行（去首尾空格）/ a legal key passes (edges stripped)")
+
+
+func gpTestSchemaRidesNormalization() -> void:
+	# Two declared fields -> gpRaw["schema"] -> gpNormalizeSymbol -> def.gpSchema, then a
+	# def-dict round trip must carry it (persistence path).
+	# 两个声明字段 -> gpRaw["schema"] -> 归一化 -> def.gpSchema；def 字典往返必须带走它（持久化路径）。
+	var gpF1: GPPropertyDef = GPPropertyDef.new()
+	gpF1.gpKey = "vendor"
+	gpF1.gpLabel = "Vendor"
+	gpF1.gpDefault = "ACME"
+	var gpF2: GPPropertyDef = GPPropertyDef.new()
+	gpF2.gpKey = "size"
+	gpF2.gpKind = GPPropertyDef.GPKind.GP_INT
+	gpF2.gpDefault = "80"
+	var gpArr: Array[GPPropertyDef] = [gpF1, gpF2]
+	var gpSc: GPPropertySchema = GPPropertySchema.new()
+	gpSc.gpFields = gpArr
+	var gpRaw: Dictionary = {
+		"id": "CVAL900", "display_name": "SchemaProbe", "category": "valve",
+		"shapes": {}, "ports": [], "attrs_schema": {},
+		"schema": gpSc.gpToDict()["fields"],
+	}
+	var gpDef: GPSymbolDef = GPSymbolNormalizer.gpNormalizeSymbol(gpRaw, "valve", {})
+	gpCheck(gpDef.gpSchema != null, "模板随归一化透传 / the schema rides normalization")
+	gpEq(gpDef.gpSchema.gpFields.size(), 2, "两字段俱在 / both fields survive")
+	gpEq(gpDef.gpSchema.gpFieldByKey("vendor").gpLabel, "Vendor", "字段内容未变 / field content intact")
+	gpEq(gpDef.gpSchema.gpFieldByKey("size").gpKind, GPPropertyDef.GPKind.GP_INT,
+		"类型保留 / the kind is preserved")
+	# Empty / absent schema stays null — legacy symbols unchanged. / 空/缺 schema 保持 null —— 旧图元不变。
+	var gpRaw2: Dictionary = {"id": "CVAL901", "display_name": "Bare", "category": "valve",
+		"shapes": {}, "ports": [], "attrs_schema": {}}
+	gpCheck(GPSymbolNormalizer.gpNormalizeSymbol(gpRaw2, "valve", {}).gpSchema == null,
+		"无模板时仍为 null / no template stays null")
+	var gpBack: GPSymbolDef = GPSymbolDef.new()
+	gpBack.gpFromDict(gpDef.gpToDict())
+	gpEq(gpBack.gpSchema.gpFields.size(), 2, "def 字典往返带走模板 / the def round-trip carries the schema")
+
+
+func gpTestSchemaDialogWiringSourcePinned() -> void:
+	var gpDlg: String = _gpSource("src/ui/dialogs/symbol_editor/symbol_schema_dialog.gd")
+	gpCheck(gpDlg.contains("close_requested.connect(_gpOnCancel)"),
+		"X 键铁律已接线 / the X-key iron law is wired")
+	gpCheck(gpDlg.contains("GPWindowFit.gpPopupContentFitted"),
+		"居中弹出（ADR-48）/ fitted centered popup (ADR-48)")
+	gpCheck(gpDlg.contains("PRESET_FULL_RECT"), "内容根 FULL_RECT / content root FULL_RECT")
+	gpCheck(gpDlg.contains("gpValidateKey"),
+		"校验为静态可测 / validation is static and testable")
+	var gpHost: String = _gpSource("src/ui/dialogs/make_symbol_dialog.gd")
+	gpCheck(gpHost.contains("gpAttachButton(self, _gpSchema)"),
+		"宿主一行挂按钮 / the host attaches the button in one call")
+	gpCheck(gpHost.contains("\"schema\": (_gpSchema.gpToDict()"),
+		"确定时透传模板 / OK passes the template through gpRaw")
+	var gpCoord: String = _gpSource("src/ui/shell/symbol_library_coordinator.gd")
+	gpCheck(gpCoord.contains("gpEditDef.gpSchema"),
+		"编辑入口带入既有模板 / the edit entry carries the existing schema")
+	# Regression pin (2026-12-11): _gpInitModel() must run BEFORE _gpBuildIdentity() — the
+	# "property fields" button captures _gpSchema at build time; the old order passed null
+	# and every schema-dialog OK was a silent no-op (fields addable but never saved).
+	# 回归钉（2026-12-11）：_gpInitModel() 必须先于 _gpBuildIdentity() —— 「属性模板」按钮
+	# 在构建期捕获 _gpSchema；旧顺序传入 null，次级对话框确定全部静默失效（能加字段、存不了）。
+	var gpInitAt: int = gpHost.find("_gpInitModel()\n")
+	var gpIdentityAt: int = gpHost.find("_gpBuildIdentity(gpBody)")
+	gpCheck(gpInitAt >= 0 and gpIdentityAt > gpInitAt,
+		"模型具象化先于按钮挂载 / the model is materialized before the button attaches")
+
+
+func gpTestSchemaDialogKeysBilingual() -> void:
+	for gpKey in ["make_symbol.attrs", "schema_dialog.title", "schema_dialog.add",
+			"schema_dialog.delete", "schema_dialog.key", "schema_dialog.kind_enum",
+			"schema_dialog.err_empty_key", "schema_dialog.err_reserved",
+			"schema_dialog.err_duplicate"]:
+		var gpPair: Dictionary = I18n.GP_STRINGS.get(gpKey, {})
+		gpCheck(not gpPair.is_empty(), "键存在 / key present: " + gpKey)
+		gpCheck(str(gpPair.get("zh", "")) != "" and str(gpPair.get("en", "")) != "",
+			"双语非空 / zh+en non-empty: " + gpKey)

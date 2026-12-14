@@ -94,6 +94,48 @@ func gpTestLocalBypassKeepsOpenSemantics() -> void:
 	_gpResetStatics()
 
 
+# W17 D3 heal (2026-12-10): sheets created BEFORE sign-in were stamped owner="local"
+# (the literal session identity), silently locking every future member out — the reported
+# "imported symbol cannot be placed in existing sheets". The guard now reads "local" as
+# UNOWNED and the stamp helper never mints it. Reverse-verified: heal ON -> green.
+# W17 D3 治愈（2026-12-10）：登录**之前**创建的图纸被把字面会话身份 "local" 戳成了归属，
+# 把此后所有成员静默锁在门外 —— 即「导入图元放不进已有图纸」的报告。守卫现按**无主**
+# 解读 "local"，戳记助手永不铸造它。反向验证：治愈开启后回绿。
+func gpTestLocalStampedSheetHeals() -> void:
+	_gpResetStatics()
+	GPPermissions.gpSetSession("admin", ["designer"] as Array[String])
+	var gpStamped: GPSheet = GPSheet.gpNew("s1", "登录前建图", 0, "local")
+	# The heal: the guard reads owner "local" as UNOWNED, so a signed-in member can edit —
+	# this exact editability is what the user's "cannot place in existing sheets" lacked.
+	# 治愈：守卫把 owner "local" 按**无主**解读，登录成员可编辑 —— 这正是用户
+	# 「已有图纸放不进」所缺的能力。
+	gpCheck(GPOwnershipGuard.gpCanEditSheet(gpStamped),
+		"a local-stamped sheet must be editable (reads as unowned — the W17 heal)")
+	# The foreign tail must stay reserved for REAL member mismatches, never "local".
+	# 「他人图纸」尾段只留给**真实**成员不匹配，绝不留给 "local"。
+	GPPermissions.gpSetSession("wang", ["manager"] as Array[String])
+	gpEq(GPOwnershipGuard.gpRefusalCode(gpStamped), "perm.denied_sheet_edit",
+		"a local-stamped sheet miss must carry the generic tail, not the foreign one")
+	_gpResetStatics()
+
+
+# The stamp helper: a real member stamps their name; "" or "local" sessions stamp ""
+# (unowned — the legacy open semantics). Never the literal "local".
+# 戳记助手：真实成员戳其名；"" / "local" 会话戳 ""（无主 —— 遗留开放语义）。绝不落字面 "local"。
+func gpTestOwnerStampNeverLocal() -> void:
+	_gpResetStatics()
+	GPPermissions.gpSetSession("local", [] as Array[String])
+	gpEq(GPOwnershipGuard.gpOwnerStamp(), "",
+		"a local session must stamp EMPTY (unowned), never \"local\"")
+	GPPermissions.gpClearSession()
+	gpEq(GPOwnershipGuard.gpOwnerStamp(), "",
+		"a no-session state must stamp EMPTY as well")
+	GPPermissions.gpSetSession("zhang", ["designer"] as Array[String])
+	gpEq(GPOwnershipGuard.gpOwnerStamp(), "zhang",
+		"a signed-in member stamps their own name")
+	_gpResetStatics()
+
+
 # The refusal code distinguishes "someone else's sheet" from a generic role denial.
 # 拒绝码区分「别人的图纸」与笼统的角色拒绝。
 func gpTestRefusalCodes() -> void:

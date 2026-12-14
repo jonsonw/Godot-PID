@@ -27,6 +27,45 @@ func _mkSvc() -> Array:
 
 # ---------------------------------------------------------------- place / 放置
 
+# W17 fix (2026-12-10 user report "cannot place on an existing drawing"): a generator
+# handed a LOADED graph must catch up with every in-use id, or the first placement after
+# a reopen mints an occupied id and is refused. The fresh-sheet case never noticed — an
+# empty graph has nothing to collide with.
+# W17 修复（2026-12-10 用户报告「旧图纸无法放置」）：接手**已载入**图的生成器必须追平
+# 所有已占用 id，否则重开后的首次放置会铸出已占用 id 被拒。新图纸从未暴露 ——
+# 空图无撞可碰。
+func gpTestReopenAdvancesIdCounter() -> void:
+	var g: GPPIDGraph = GPPIDGraph.new()
+	g.gpAddNode(g.gpNewNode("n1", "pump", "", Vector2.ZERO))
+	g.gpAddNode(g.gpNewNode("n7", "valve", "", Vector2(10.0, 0.0)))
+	g.gpAddEdge(g.gpNewEdge("e3", "n1", "n7"))
+	var svc: GPEditService = GPEditService.new()
+	svc.gpBindGraph(g, GPIdGen.new())
+	var gpId: String = svc.gpPlaceNode("pump", Vector2(5.0, 5.0))
+	gpEq(gpId, "n8", "first placement on a reopened sheet skips every in-use id / 重开图纸首次放置跳过全部已占用 id")
+	gpCheck(g.gpGetNode(gpId) != null, "the placed node actually landed in the graph / 放置的节点真实落入图中")
+
+
+# Defence in depth: if a collision ever happens again, the command must refuse WHOLE —
+# no phantom undo step, no half-built children, an untouched graph.
+# 纵深防御：若撞车再现，命令必须整体拒绝 —— 无幽灵撤销步、无半建子件、图不被触碰。
+func gpTestCollisionRefusesWholeCommand() -> void:
+	var g: GPPIDGraph = GPPIDGraph.new()
+	g.gpAddNode(g.gpNewNode("n1", "pump", "", Vector2.ZERO))
+	var gpIds: GPIdGen = GPIdGen.new()
+	var gpCtx: GPCommandContext = GPCommandContext.new(g, gpIds)
+	gpEq(gpIds.gpCounter, 2, "seeding advanced the counter past the loaded n1 / 播种把计数器推进过已载入的 n1")
+	# Force the stale counter AFTER seeding to reach the refusal path (pre-fix behaviour).
+	# 播种**之后**强行拨回陈旧计数器，以到达拒绝路径（修复前行为）。
+	gpIds.gpReset(1)
+	var gpStack: GPCommandStack = GPCommandStack.new()
+	var gpCmd: GPAddNodeCommand = GPAddNodeCommand.new("valve", Vector2(1.0, 1.0))
+	gpEq(gpStack.gpDo(gpCmd, gpCtx), false, "a colliding mint is refused, not recorded / 撞号铸造被拒绝而非记入栈")
+	gpEq(gpCmd.gpCreatedId, "", "no phantom created id / 无幽灵创建 id")
+	gpEq(gpStack.gpCanUndo(), false, "the refusal left no undo step / 拒绝未留下撤销步")
+	gpCheck(g.gpGetNode("n1") != null and g.gpGetNode("n2") == null, "graph untouched / 图未被触碰")
+
+
 func gpTestPlaceNodeIsUndoable() -> void:
 	var f: Array = _mkSvc()
 	var g: GPPIDGraph = f[0]

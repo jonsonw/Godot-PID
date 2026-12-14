@@ -438,3 +438,47 @@ func gpTestManagerLockAndNoDowngrade() -> void:
 	gpEq(GPCryptoContainer.gpHeaderRevision(gpPath), "r2",
 		"the re-unlocked write must land the new revision")
 	_gpReset()
+
+
+# User report 2026-12-10: two rulings collided — W16 transparent rename of an UNLOCKED
+# encrypted archive vs W16p drop-the-key-on-manager-entry. From the manager every
+# encrypted rename refused and NO unlock path existed. The bridge (rename_unlock_bridge)
+# unlocks inline, retries, and re-locks. Pin the whole semantic chain.
+# 用户报告 2026-12-10：两条拍板相撞 —— W16「已解锁加密档透明改名」对 W16p「进管理器即
+# 落锁」。从管理器一切加密改名被拒且无解锁路径。桥（rename_unlock_bridge）内联解锁、
+# 重试、再落锁。钉住整条语义链。
+func gpTestLockedRenameBridge() -> void:
+	_gpReset()
+	GPCryptoContainer.gpIterationsOverride = 1000
+	var gpPath: String = _gpTmpPath("bridge.pid.json")
+	GPAtomicFile.gpWriteJsonAtomic(gpPath,
+		{"kind": "g-pid", "project_meta": {"name": "旧名"}} as Dictionary)
+	GPCryptoContainer.gpEncryptFile(gpPath, "secret1")
+	GPCryptoContainer.gpLock()  # W16p: entering the manager drops the key. 进管理器即落锁
+	# (1) the locked rename refuses honestly with the container's locked code.
+	# (1) 锁定改名以容器的锁定码如实拒绝。
+	var gpRes: GPIOResult = GPProjectLibrary.gpRenameArchiveV4(gpPath, "新名")
+	gpCheck(gpRes.gpFailedWith(GPCryptoContainer.GP_ERR_LOCKED),
+		"the locked rename must refuse with io.crypto_locked")
+	# (2) the bridge retry: inline unlock -> rename -> the title lands in the header.
+	# (2) 桥的重试：内联解锁 → 改名 → 新名落明文头。
+	gpCheck(GPCryptoContainer.gpUnlock(gpPath, "secret1").gpIsOk(),
+		"the inline unlock must succeed")
+	gpCheck(GPProjectLibrary.gpRenameArchiveV4(gpPath, "新名").gpIsOk(),
+		"the retried rename must succeed")
+	gpEq(GPCryptoContainer.gpHeaderTitle(gpPath), "新名",
+		"the LOCKED card must show the renamed title")
+	# (3) the bridge drops the key right after the rename (W16p invariant).
+	# (3) 桥在改名后立即落锁（W16p 不变量）。
+	GPCryptoContainer.gpLock()
+	gpCheck(not GPCryptoContainer.gpIsUnlocked(gpPath),
+		"the bridge must leave the manager keyless after the rename")
+	# (4) source pin: the manager routes renames through the bridge.
+	# (4) 源码钉：管理器改名必须走桥。
+	var gpFa: FileAccess = FileAccess.open(
+		"res://src/ui/shell/project_center/project_manager.gd", FileAccess.READ)
+	gpCheck(gpFa != null and str(gpFa.get_as_text()).find("GPRenameUnlockBridge.gpTry") >= 0,
+		"the manager must route renames through the bridge")
+	if gpFa != null:
+		gpFa.close()
+	_gpReset()

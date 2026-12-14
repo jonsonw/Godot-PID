@@ -108,6 +108,9 @@ func _gpBuildUi() -> void:
 	gpBar.add_child(gpImportBtn)
 	gpTextBindings.append({"node": gpImportBtn, "prop": "text", "key": "pc.import"})
 	gpTextBindings.append({"node": gpImportBtn, "prop": "tooltip_text", "key": "pc.import_tip"})
+	# W17 D3 (ADR-51 D7): manager-host import entry — self-contained subclass, one-line mount.
+	# W17 D3（ADR-51 D7）：管理器宿主导入入口 —— 自包含子类，一行挂载（详见 manager_symbol_import.gd）。
+	gpBar.add_child(GPManagerSymbolImportEntry.new())
 	var gpScanBtn: Button = Button.new()
 	gpScanBtn.pressed.connect(gpRefreshCards)
 	gpBar.add_child(gpScanBtn)
@@ -357,12 +360,11 @@ func _gpOnRenameSelected() -> void:
 
 
 func _gpOnRenameConfirmed() -> void:
-	var gpRes: GPIOResult = GPProjectLibrary.gpRenameArchiveV4(gpSelectedPath, gpRenameEdit.text)
-	if not gpRes.gpOk:
-		gpCountLabel.text = gpRes.gpText(I18n.gpTr)
-		return
-	gpCountLabel.text = gpRes.gpText(I18n.gpTr)
-	gpRefreshCards()
+	# W16p drop-the-key collides with W16 transparent rename — the bridge unlocks
+	# inline on io.crypto_locked, retries, and re-locks (manager never holds the key).
+	# W16p 落锁与 W16 透明改名相撞 —— 桥在锁定拒绝时内联解锁、重试、再落锁。
+	GPRenameUnlockBridge.gpTry(gpCountLabel, self, gpSelectedPath, gpRenameEdit.text,
+		gpRefreshCards)
 
 
 func _gpOnRevealSelected() -> void:

@@ -152,7 +152,7 @@ static func gpChangePressed(gpHost: GPShellHost, gpPath: String, gpCur: LineEdit
 		gpNew: LineEdit, gpConfirm: LineEdit, gpWin: Window) -> void:
 	var gpChk: GPIOResult = GPCryptoContainer.gpUnlock(gpPath, gpCur.text)
 	if not gpChk.gpIsOk():
-		gpHost.gpSetState(gpChk.gpMessageKey, [gpChk.gpCode])
+		gpHost.gpSetState(gpChk.gpMessageKey, [])
 		return
 	var gpN: String = gpNew.text
 	if gpN.length() < 6:
@@ -166,10 +166,11 @@ static func gpChangePressed(gpHost: GPShellHost, gpPath: String, gpCur: LineEdit
 
 
 static func gpFinish(gpHost: GPShellHost, gpRes: GPIOResult, gpWin: Window) -> void:
+	# The crypto message keys carry no %s placeholder — pass NO args (the shell's
+	# defensive formatter would drop them anyway). 加密类消息键无 %s 占位符 —— 不传参数。
+	gpHost.gpSetState(gpRes.gpMessageKey, [])
 	if not gpRes.gpIsOk():
-		gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpCode])
 		return
-	gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpCode])
 	gpWin.queue_free()
 
 
@@ -229,7 +230,9 @@ static func gpBackupPick(gpHost: GPShellHost, gpPath: String, gpWin: Window) -> 
 	gpDlg.current_file = "%s_backup.json" % gpPath.get_file().get_basename()
 	gpDlg.add_filter("*.json ; G-PID plaintext backup")
 	gpDlg.file_selected.connect(_gpBackupRun.bind(gpHost, gpPath))
-	gpDlg.file_selected.connect(gpDlg.queue_free)
+	# Same 1-arg vs 0-arg discipline: wrap, never connect queue_free directly.
+	# 同一条 1 参 vs 0 参纪律：包一层，绝不直连 queue_free。
+	gpDlg.file_selected.connect(func(gpDest: String) -> void: gpDlg.queue_free())
 	gpDlg.canceled.connect(gpDlg.queue_free)
 	gpHost.add_child(gpDlg)
 	gpDlg.popup_centered(Vector2i(720, 480))
@@ -238,7 +241,7 @@ static func gpBackupPick(gpHost: GPShellHost, gpPath: String, gpWin: Window) -> 
 static func _gpBackupRun(gpDestPath: String, gpHost: GPShellHost, gpPath: String) -> void:
 	var gpRes: GPIOResult = GPCryptoContainer.gpBackupPlaintext(gpPath, gpDestPath)
 	if not gpRes.gpIsOk():
-		gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpCode])
+		gpHost.gpSetState(gpRes.gpMessageKey, [])
 		return
 	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "crypto.backup", gpDestPath, "")
 	gpHost.gpSetState("status.crypto_backup_exported", [gpDestPath])
