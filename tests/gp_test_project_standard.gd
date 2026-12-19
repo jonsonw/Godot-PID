@@ -41,11 +41,11 @@ func _gpCleanup() -> void:
 
 
 func _gpPumpDef() -> GPSymbolDef:
-	var gpD: GPSymbolDef = GPSymbolLibrary.gpFindById("DPUMP001")
+	var gpD: GPSymbolDef = GPSymbolLibrary.gpFindById("L-PUMP-001")
 	if gpD != null:
 		return gpD
 	var gpF: GPSymbolDef = GPSymbolDef.new()
-	gpF.gpId = "DPUMP001"
+	gpF.gpId = "L-PUMP-001"
 	gpF.gpCategory = "pump"
 	gpF.gpTagPrefix = "P"
 	return gpF
@@ -53,7 +53,7 @@ func _gpPumpDef() -> GPSymbolDef:
 
 func _gpValveDef() -> GPSymbolDef:
 	var gpD: GPSymbolDef = GPSymbolDef.new()
-	gpD.gpId = "DVALVE002"
+	gpD.gpId = "L-VALVE-002"
 	gpD.gpCategory = "valve"
 	gpD.gpTagPrefix = "V"
 	return gpD
@@ -241,7 +241,7 @@ func gpTestClassificationByCategory() -> void:
 	var gpStd: GPProjectStandard = GPProjectStandard.gpDefaultStandard()
 	gpEq(gpStd.gpClassOf(_gpPumpDef()), GPProjectStandard.GP_CLASS_EQUIPMENT, "a pump is equipment")
 	var gpGeneral: GPSymbolDef = GPSymbolDef.new()
-	gpGeneral.gpId = "DGENERAL999"
+	gpGeneral.gpId = "L-GENERAL-999"
 	gpGeneral.gpCategory = "general"
 	gpEq(gpStd.gpClassOf(gpGeneral), "", "an unmapped category is not numbered automatically")
 
@@ -260,7 +260,7 @@ func gpTestValveClassFollowsItsActuator() -> void:
 	gpEq(gpStd.gpClassOf(gpValve, {}),
 		GPProjectStandard.GP_CLASS_MANUAL_VALVE, "a valve without the property defaults to manual")
 	var gpInstrument: GPSymbolDef = GPSymbolDef.new()
-	gpInstrument.gpId = "DINSTR001"
+	gpInstrument.gpId = "L-INSTR-001"
 	gpInstrument.gpCategory = "instrument"
 	gpEq(gpStd.gpClassOf(gpInstrument, {}), GPProjectStandard.GP_CLASS_INSTRUMENT,
 		"an instrument is an instrument whatever its properties")
@@ -268,9 +268,9 @@ func gpTestValveClassFollowsItsActuator() -> void:
 
 func gpTestSymbolOverrideWins() -> void:
 	var gpStd: GPProjectStandard = GPProjectStandard.gpDefaultStandard()
-	gpStd.gpClassification["by_symbol"] = {"DGENERAL009": GPProjectStandard.GP_CLASS_SPECIAL_ITEM}
+	gpStd.gpClassification["by_symbol"] = {"L-GENERAL-009": GPProjectStandard.GP_CLASS_SPECIAL_ITEM}
 	var gpFilter: GPSymbolDef = GPSymbolDef.new()
-	gpFilter.gpId = "DGENERAL009"
+	gpFilter.gpId = "L-GENERAL-009"
 	gpFilter.gpCategory = "general"
 	gpEq(gpStd.gpClassOf(gpFilter), GPProjectStandard.GP_CLASS_SPECIAL_ITEM,
 		"a symbol override beats the category table")

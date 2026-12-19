@@ -14,7 +14,7 @@ extends "res://tests/gp_test.gd"
 # 一个最小的位号型定义（默认格式即 "{tag}"）。
 func _gpDef() -> GPSymbolDef:
 	var gpD: GPSymbolDef = GPSymbolDef.new()
-	gpD.gpId = "DPUMP001"
+	gpD.gpId = "L-PUMP-001"
 	gpD.gpCategory = "pump"
 	gpD.gpDefaultSize = Vector2(20.0, 12.0)
 	return gpD
@@ -23,7 +23,7 @@ func _gpDef() -> GPSymbolDef:
 func _gpNode() -> GPPIDNode:
 	var gpN: GPPIDNode = GPPIDNode.new()
 	gpN.gpInstanceId = "N1"
-	gpN.gpSymbolId = "DPUMP001"
+	gpN.gpSymbolId = "L-PUMP-001"
 	gpN.gpTag = "P-1001"
 	gpN.gpPosition = Vector2(100.0, 100.0)
 	return gpN

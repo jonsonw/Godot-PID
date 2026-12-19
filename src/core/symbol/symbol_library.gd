@@ -380,34 +380,48 @@ static func gpCanonicalize(gpRaw: GPSymbolDef) -> GPSymbolDef:
 
 # Look up one definition by id across built-ins, packs and runtime registrations.
 # 跨内置图元、图元包与运行期注册按 id 查找单个定义。
-# Legacy-tolerant: a pre-rule id ("P_CentrifugalPump_001") is translated through
-# GPSymbolNaming.gpMigrate() first, so *.pid.json files written before the L/C naming rule
-# keep resolving instead of turning every placed instance into an orphan.
-# 兼容旧 id：规则变更前的 id（"P_CentrifugalPump_001"）先经 GPSymbolNaming.gpMigrate()
-# 翻译，使命名规则生效前落盘的 *.pid.json 仍能解析，而非让已放置实例全部变成孤儿。
+# Migration-tolerant in BOTH directions (ADR-53): the wanted id is migrated first (a
+# pre-rule "centrifugal_pump" or pre-v2 "DPUMP001" resolves to its v2 spelling), AND a def
+# still registered under a legacy spelling matches a v2 lookup via its own migration — so
+# user packs authored before ADR-53 keep resolving without touching their files.
+# 双向迁移兼容（ADR-53）：查找 id 先迁移（规则前的 "centrifugal_pump"、v2 前的 "DPUMP001"
+# 解析到其 v2 拼写），同时仍以旧拼写注册的定义经其自身迁移匹配 v2 查找 —— ADR-53 之前
+# 制作的用户包不改文件即继续可解析。
 static func gpFindById(gpId: String) -> GPSymbolDef:
 	var gpWant: String = GPSymbolNaming.gpMigrate(gpId)
 	for gpD in gpDefaultDefs():
 		if gpD.gpId == gpWant:
 			return gpD
-	# Second pass on the RAW id: a def registered under a pre-rule id (user packs authored
-	# before this rule have no alias entry) must still be findable by exactly what it says.
-	# 第二遍按原始 id 查找：以规则变更前 id 注册的定义（用户自建包无别名条目）必须仍能
-	# 按其所写的字样被找到。
-	if gpWant != gpId:
-		for gpD in gpDefaultDefs():
-			if gpD.gpId == gpId:
-				return gpD
+	# Miss path only: a def registered under a legacy/pre-rule spelling ("CVALVE001")
+	# matches a v2 lookup ("UC-VALVE-001") through its own migration; the raw id and the
+	# migrated want cover the remaining asymmetric cases. The fast path above never pays
+	# this scan.
+	# 仅未命中路径：以旧拼写/规则前拼写注册的定义（"CVALVE001"）经其自身迁移匹配 v2 查找
+	#（"UC-VALVE-001"）；原始 id 与迁移后的 want 覆盖其余不对称情形。上方快路径不付此扫描。
+	for gpD in gpDefaultDefs():
+		if gpD.gpId == gpId:
+			return gpD
+		if GPSymbolNaming.gpMigrate(gpD.gpId) == gpWant:
+			return gpD
 	return null
 
 
-# Every id currently in the library. Feeds GPSymbolNaming.gpAllocate() so a freshly
-# allocated id cannot collide with one that is already taken.
-# 图元库中当前的全部 id。供 GPSymbolNaming.gpAllocate() 使用，使新分配的 id 不会与已有者冲突。
+# Every id currently in the library, MIGRATED to the canonical v2 form. Feeds
+# GPSymbolNaming.gpAllocate() so a freshly allocated id cannot collide with one that is
+# already taken — including pre-v2 ids still registered under their legacy spelling (a
+# user pack authored before ADR-53): without the migrate-normalize here, allocating
+# "UC-VALVE-001" would not count the legacy "UC-VALVE-001" def and the two would coexist as
+# semantic duplicates.
+# 图元库中当前的全部 id，**先迁移归一**为 v2 规范形态。供 GPSymbolNaming.gpAllocate() 使用，
+# 使新分配的 id 不会与已有者冲突 —— 包括仍以旧拼写注册的 v2 前 id（ADR-53 之前的用户包）：
+# 若此处不做迁移归一，分配 "UC-VALVE-001" 时不会计入旧 "UC-VALVE-001" 定义，两者将作为语义
+# 重复并存。
 static func gpTakenIds() -> Array[String]:
 	var gpOut: Array[String] = []
 	for gpD in gpDefaultDefs():
-		gpOut.append(gpD.gpId)
+		var gpCanon: String = GPSymbolNaming.gpMigrate(gpD.gpId)
+		if not gpOut.has(gpCanon):
+			gpOut.append(gpCanon)
 	return gpOut
 
 
@@ -424,12 +438,12 @@ static func gpFindByNameAndCategory(gpName: String, gpCategory: String) -> GPSym
 
 
 # Allocate the next free id for a NEW symbol of the given category, following the project
-# rule (C< CATEGORY ><nnn> for user-authored symbols).
-# 按项目规则为指定类别的新建图元分配下一个可用 id（用户自建为 C<类别码><三位序号>）。
-# Returns "" when the category is exhausted (999 used).
-# 该类别耗尽（已用满 999）时返回 ""。
+# rule v2 (UC-<CATEGORY>-<nnn> for end-user symbols, ADR-53).
+# 按项目规则 v2 为指定类别的新建图元分配下一个可用 id（终端用户为 UC-<类别码>-<序号>，ADR-53）。
+# Returns "" when the source code is unknown (not in GP_SOURCES).
+# 来源码未知（不在 GP_SOURCES 中）时返回 ""。
 static func gpAllocateCustomId(gpCategory: String) -> String:
-	return GPSymbolNaming.gpAllocate(GPSymbolNaming.GP_SOURCE_CUSTOM, gpCategory, gpTakenIds())
+	return GPSymbolNaming.gpAllocate(GPSymbolNaming.GP_SOURCE_USER, gpCategory, gpTakenIds())
 
 
 # Internal: index of a runtime-registered def by id, or -1.

@@ -102,6 +102,15 @@ var gpDefs: Array[GPSymbolDef] = []
 # 每个类目的折叠状态（true = 已折叠）。在搜索 / 语言切换的重渲染中保持不变。
 var gpCollapsed: Dictionary = {}
 
+# Per-category EXPANDED state of the preview cap (true = show all tiles, not just the first
+# GPPaletteCategory.GP_PREVIEW_COUNT). Preserved across re-renders under the same contract
+# as gpCollapsed; the policy logic itself lives in GPPaletteCategory (this file's budget is
+# frozen at 827 — budgets only go down).
+# 类目预览的展开状态（true = 显示全部图块，而非仅前 GPPaletteCategory.GP_PREVIEW_COUNT 个）。
+# 与 gpCollapsed 在同一契约下跨重渲染保持；策略逻辑归属 GPPaletteCategory
+#（本文件预算冻结在 827 行 —— 预算只减不增）。
+var gpExpanded: Dictionary = {}
+
 # Live list of per-category thumbnail grids; columns are recomputed on dock resize.
 # 每个类目的缩略图网格实时列表；列数随停靠栏缩放重算。
 var gpGrids: Array[GPSymbolGrid] = []
@@ -548,16 +557,35 @@ func _gpBuildCategoryGroup(gpCat: String, gpItems: Array) -> Control:
 	gpGroup.add_child(gpHead["row"] as HBoxContainer)
 
 	var gpGrid: GPSymbolGrid = _gpBuildCategoryGrid(gpCollapsedNow)
-	gpGroup.add_child(gpGrid)
+	# Foldable BODY: the grid AND the expand toggle fold together as one unit — folding only
+	# the grid would leave a floating "Expand" button under the collapsed header.
+	# 可折叠**主体**：网格与「展开」开关作为一个整体一同折叠 —— 只折网格会让孤零零的
+	# 「展开全部」按钮残留在折叠标题下方。
+	var gpBody: VBoxContainer = VBoxContainer.new()
+	gpBody.size_flags_horizontal = SIZE_FILL
+	gpBody.add_theme_constant_override("separation", 2)
+	gpBody.visible = not gpCollapsedNow
+	gpGroup.add_child(gpBody)
+	gpBody.add_child(gpGrid)
 	gpGrids.append(gpGrid)
 	_gpFillCategoryGrid(gpGrid, gpItems)
-
+	# Preview cap + expand toggle: tile visibility is OWNED by GPPaletteCategory now —
+	# the gear checklist and the cap both write through gpApplyPreview().
+	# 预览上限 + 展开开关：图块可见性现由 GPPaletteCategory **唯一**归属 ——
+	# 齿轮清单与预览上限都经 gpApplyPreview() 写入。
+	var gpTotal: int = GPPaletteCategory.gpApplyPreview(gpGrid, gpCat, gpExpanded)
 	# Bind the two header buttons now that both the grid and the item list exist.
 	# 两个标题按钮在此接线 —— 此时网格与条目表都已就绪。
 	var gpHeader: Button = gpHead["header"]
 	var gpGear: Button = gpHead["gear"]
-	gpHeader.pressed.connect(_gpToggleCategory.bind(gpCat, gpGrid, gpHeader))
-	gpGear.pressed.connect(_gpShowVisibilityMenu.bind(gpCat, gpItems, gpGrid))
+	gpHeader.pressed.connect(_gpToggleCategory.bind(gpCat, gpBody, gpHeader))
+	gpGear.pressed.connect(GPPaletteCategory.gpShowVisibilityMenu.bind(
+		self, gpCat, gpItems, gpGrid, gpExpanded))
+	if gpTotal > GPPaletteCategory.GP_PREVIEW_COUNT:
+		var gpMore: Button = GPPaletteCategory.gpExpandButton(gpGrid, gpCat, gpExpanded)
+		gpBody.add_child(gpMore)
+		gpMore.pressed.connect(GPPaletteCategory.gpTogglePreview.bind(
+			gpGrid, gpCat, gpExpanded, gpMore))
 	return gpGroup
 
 
@@ -638,74 +666,19 @@ func _gpFillCategoryGrid(gpGrid: GPSymbolGrid, gpItems: Array) -> void:
 		gpItem.gpPicked.connect(_gpOnPick)
 		gpItem.gpDragStarted.connect(_gpOnDragStarted)
 		gpItem.gpDeleteRequested.connect(_gpOnDeleteRequested)
-		# Apply the persisted visibility choice: an unticked symbol stays hidden
-		# (the grid lays out visible children only, so no hole is left).
-		# 应用持久化的可见性选择：被取消勾选的图元保持隐藏
-		#（网格只排布可见子项，故不留空洞）。
-		gpItem.visible = not bool(Settings.gpPaletteHidden.get(gpD.gpId, false))
+		# Tile visibility (gear-hidden + preview cap) is applied by GPPaletteCategory
+		# right after this fill — do NOT write it here, or the two writers would fight.
+		# 图块可见性（齿轮隐藏 + 预览上限）由 GPPaletteCategory 在本次填充之后统一
+		# 应用 —— 此处绝不直写，否则两个写入方会互相覆盖。
 		gpGrid.add_child(gpItem)
 
 
-# Open the per-category visibility checklist: one check item per symbol (localized
-# name), plus "Show All". Toggling flips the palette item's visibility and persists
-# the choice in Settings so it survives restarts.
-# 打开类目的可见性复选清单：每个图元一个复选项（本地化名），外加「全部显示」。
-# 切换即翻转图元条目可见性，并把选择持久化到 Settings，重启后保留。
-func _gpShowVisibilityMenu(gpCat: String, gpDefsIn: Array, gpGrid: GPSymbolGrid) -> void:
-	var gpMenu: PopupMenu = PopupMenu.new()
-	var gpIdx: int = 0
-	for gpD in gpDefsIn:
-		var gpDef: GPSymbolDef = gpD as GPSymbolDef
-		if gpDef == null:
-			continue
-		gpMenu.add_check_item(I18n.gpTr(gpDef.gpDisplayName), gpIdx)
-		gpMenu.set_item_checked(gpIdx, not bool(Settings.gpPaletteHidden.get(gpDef.gpId, false)))
-		gpMenu.set_item_metadata(gpIdx, gpDef.gpId)
-		gpIdx += 1
-	if gpIdx > 0:
-		gpMenu.add_separator()
-	gpMenu.add_item(I18n.gpTr("symbol_lib.show_all"), gpIdx)
-	gpMenu.set_item_metadata(gpIdx, "__show_all__")
-	gpMenu.id_pressed.connect(_gpOnVisibilityToggled.bind(gpMenu, gpGrid))
-	add_child(gpMenu)
-	GPPopupHelper.gpPopupAtMouse(gpMenu, gpGrid)
-	# Free the popup after it closes so this dock can be released later.
-	# 弹层关闭后释放，使停靠栏此后仍可释放。
-	gpMenu.popup_hide.connect(gpMenu.queue_free)
-
-
-# One checklist row was toggled: flip that symbol's palette visibility and persist.
-# 勾选清单的一行被切换：翻转该图元在面板中的可见性并持久化。
-func _gpOnVisibilityToggled(gpId: int, gpMenu: PopupMenu, gpGrid: GPSymbolGrid) -> void:
-	var gpMeta: String = str(gpMenu.get_item_metadata(gpId))
-	if gpMeta == "__show_all__":
-		# Show All: clear every hidden entry of this category's symbols.
-		# 全部显示：清空本类目各图元的隐藏记录。
-		for gpI in range(gpMenu.item_count):
-			var gpMid: String = str(gpMenu.get_item_metadata(gpI))
-			if gpMid != "__show_all__" and gpMid != "":
-				Settings.gpPaletteHidden.erase(gpMid)
-				_gpSetItemVisible(gpGrid, gpMid, true)
-		Settings.gpSave()
-		return
-	var gpHide: bool = not bool(Settings.gpPaletteHidden.get(gpMeta, false))
-	if gpHide:
-		Settings.gpPaletteHidden[gpMeta] = true
-	else:
-		Settings.gpPaletteHidden.erase(gpMeta)
-	Settings.gpSave()
-	_gpSetItemVisible(gpGrid, gpMeta, not gpHide)
-
-
-# Flip the visibility of the palette item whose def carries the given symbol id.
-# 翻转携带指定符号 id 的图元条目可见性。
-func _gpSetItemVisible(gpGrid: GPSymbolGrid, gpSymbolId: String, gpVis: bool) -> void:
-	for gpC in gpGrid.get_children():
-		var gpItem: GPSymbolPaletteItem = gpC as GPSymbolPaletteItem
-		if gpItem != null and gpItem.gpDef != null and gpItem.gpDef.gpId == gpSymbolId:
-			gpItem.visible = gpVis
-	gpGrid.update_minimum_size()
-	gpGrid.queue_sort()
+# The per-category VISIBILITY MENU (gear checklist) and its toggle handler moved to
+# GPPaletteCategory (src/ui/panels/palette_category.gd) together with the preview cap —
+# one owner for one category block's whole visibility policy.
+# 类目的可见性菜单（齿轮清单）及其切换处理器已与预览上限一起迁往
+# GPPaletteCategory（src/ui/panels/palette_category.gd）——
+# 一个类目块的完整可见性策略只有一个归属。
 
 
 # Re-derive each category grid's columns after a width change. The grid fills the

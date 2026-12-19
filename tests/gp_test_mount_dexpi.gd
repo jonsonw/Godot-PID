@@ -38,11 +38,11 @@ static func _gpSheet() -> GPSheet:
 # 错误实现会写出图纸原点 —— 下面的断言绝无可能漏掉。
 static func _gpVesselWithNozzle() -> GPPIDGraph:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	var gpVessel: GPPIDNode = gpG.gpNewNode("n1", "DTANK001", "V-1001", Vector2(200.0, 150.0))
+	var gpVessel: GPPIDNode = gpG.gpNewNode("n1", "L-TANK-001", "V-1001", Vector2(200.0, 150.0))
 	gpVessel.gpUid = "uid-vessel"
 	gpVessel.gpProps = {"design_pressure": 1.6}
 	gpG.gpAddNode(gpVessel)
-	var gpNozzle: GPPIDNode = gpG.gpNewNode("n2", "DGENERAL008", "", Vector2.ZERO)
+	var gpNozzle: GPPIDNode = gpG.gpNewNode("n2", "L-GENERAL-008", "", Vector2.ZERO)
 	gpNozzle.gpUid = "uid-nozzle"
 	# ★ The host is named by its INSTANCE id ("n1"), because that is what the live graph and every
 	# mount command actually write into gpParentUid. The export must then TRANSLATE it to the
@@ -62,10 +62,10 @@ static func _gpVesselWithNozzle() -> GPPIDGraph:
 # 故**不得**嵌套 —— 且必须报告原因。
 static func _gpValveWithActuator() -> GPPIDGraph:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	var gpValve: GPPIDNode = gpG.gpNewNode("n1", "DVALVE002", "HV-1001", Vector2(80.0, 80.0))
+	var gpValve: GPPIDNode = gpG.gpNewNode("n1", "L-VALVE-002", "HV-1001", Vector2(80.0, 80.0))
 	gpValve.gpUid = "uid-valve"
 	gpG.gpAddNode(gpValve)
-	var gpAct: GPPIDNode = gpG.gpNewNode("n2", "DGENERAL004", "", Vector2.ZERO)
+	var gpAct: GPPIDNode = gpG.gpNewNode("n2", "L-GENERAL-004", "", Vector2.ZERO)
 	gpAct.gpUid = "uid-actuator"
 	gpAct.gpParentUid = "n1"
 	gpAct.gpMountAnchor = "top_actuator"
@@ -85,11 +85,11 @@ static func _gpValveWithActuator() -> GPPIDGraph:
 # 使导出路径可以独立地被跑到。
 static func _gpVesselWithInsulation() -> GPPIDGraph:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	var gpVessel: GPPIDNode = gpG.gpNewNode("n1", "DTANK001", "V-1002", Vector2(200.0, 150.0))
+	var gpVessel: GPPIDNode = gpG.gpNewNode("n1", "L-TANK-001", "V-1002", Vector2(200.0, 150.0))
 	gpVessel.gpUid = "uid-vessel"
 	gpVessel.gpProps = {"design_pressure": 1.6}
 	gpG.gpAddNode(gpVessel)
-	var gpIns: GPPIDNode = gpG.gpNewNode("n2", "DGENERAL009", "", Vector2(180.0, 150.0))
+	var gpIns: GPPIDNode = gpG.gpNewNode("n2", "L-GENERAL-009", "", Vector2(180.0, 150.0))
 	gpIns.gpUid = "uid-insulation"
 	gpIns.gpParentUid = "n1"
 	gpIns.gpProps = {"insulation": 80.0}
@@ -347,7 +347,7 @@ func gpTestParentLoopIsBrokenNotFatal() -> void:
 # ★ 向后兼容锚点：无挂载的内容逐字节不变。
 func gpTestUnmountedContentIsUnaffected() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	var gpPump: GPPIDNode = gpG.gpNewNode("n1", "DPUMP001", "P-1001", Vector2(100.0, 90.0))
+	var gpPump: GPPIDNode = gpG.gpNewNode("n1", "L-PUMP-001", "P-1001", Vector2(100.0, 90.0))
 	gpPump.gpUid = "uid-pump"
 	gpPump.gpRotationDeg = 30.0
 	gpG.gpAddNode(gpPump)

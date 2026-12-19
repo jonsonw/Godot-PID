@@ -38,15 +38,15 @@ func _gpSheet(gpWithValve: bool = true) -> GPSheet:
 	gpSheet.gpTitleBlock["company"]["value"] = {"zh": "G-PID", "en": "G-PID"}
 	var gpG: GPPIDGraph = GPPIDGraph.new()
 	gpSheet.gpGraph = gpG
-	var gpPump: GPPIDNode = _gpNode("p1", "DPUMP001", "P-101", Vector2(100, 100))
+	var gpPump: GPPIDNode = _gpNode("p1", "L-PUMP-001", "P-101", Vector2(100, 100))
 	gpPump.gpNames["zh"] = "离心泵"
 	gpPump.gpProps["design_temp"] = 120.0
 	gpPump.gpProps["remark"] = "原备注"
 	gpPump.gpProps["design_pressure"] = 1.6
-	var gpTank: GPPIDNode = _gpNode("t1", "DTANK001", "T-201", Vector2(500, 100))
+	var gpTank: GPPIDNode = _gpNode("t1", "L-TANK-001", "T-201", Vector2(500, 100))
 	gpG.gpAddNode(gpPump)
 	gpG.gpAddNode(gpTank)
-	var gpValve: GPPIDNode = _gpNode("v1", "DVALVE002", "V-301", Vector2(300, 100))
+	var gpValve: GPPIDNode = _gpNode("v1", "L-VALVE-002", "V-301", Vector2(300, 100))
 	if gpWithValve:
 		gpG.gpAddNode(gpValve)
 	gpG.gpAddEdge(gpG.gpNewEdgeEx("e1", _gpRef("p1", "out", Vector2(150, 100)),
@@ -69,7 +69,7 @@ func _gpExport(gpSheet: GPSheet, gpList: String) -> String:
 	var gpResult: GPIOResult = GPXlsxExport.gpExportLists([gpSheet], _gpDefs(), {
 		"lists": [gpList], "output_dir": gpDir, "name_prefix": "IMP",
 		"locale": "zh", "include_empty": true,
-		"type_labels": {"DPUMP001": "离心泵", "DTANK001": "储罐", "DVALVE002": "球阀"},
+		"type_labels": {"L-PUMP-001": "离心泵", "L-TANK-001": "储罐", "L-VALVE-002": "球阀"},
 	})
 	gpCheck(gpResult.gpIsOk(), "fixture export succeeds: " + gpList)
 	var gpFiles: Array = (gpResult.gpPayload as Dictionary)["files"] as Array
@@ -115,8 +115,8 @@ func _gpEditWorkbook(gpPath: String, gpList: String, gpEdits: Dictionary) -> voi
 
 func _gpImport(gpPath: String, gpSheet: GPSheet, gpList: String) -> Dictionary:
 	return GPXlsxImport.gpRead([{"path": gpPath, "list": gpList}], [gpSheet], _gpDefs(),
-		{"locale": "zh", "type_labels": {"DPUMP001": "离心泵", "DTANK001": "储罐",
-			"DVALVE002": "球阀"}})
+		{"locale": "zh", "type_labels": {"L-PUMP-001": "离心泵", "L-TANK-001": "储罐",
+			"L-VALVE-002": "球阀"}})
 
 
 func _gpApply(gpSheet: GPSheet, gpChanges: Array) -> bool:

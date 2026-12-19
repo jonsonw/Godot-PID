@@ -88,10 +88,10 @@ func _seed_graph() -> void:
 	sheet.gpTitleBlock["rev"]["value"] = {"zh": "A", "en": "A"}
 	sheet.gpTitleBlock["company"]["value"] = {"zh": "G-PID", "en": "G-PID"}
 	var g: GPPIDGraph = sheet.gpGraph
-	var pump := _node("p1", "DPUMP001", "P-101", Vector2(160, 180))
-	var tank := _node("t1", "DTANK001", "T-201", Vector2(620, 180))
-	var valve := _node("v1", "DVALVE002", "V-301", Vector2(380, 180))
-	var inst := _node("i1", "DINSTRUMENT001", "PT-1001", Vector2(260, 330))
+	var pump := _node("p1", "L-PUMP-001", "P-101", Vector2(160, 180))
+	var tank := _node("t1", "L-TANK-001", "T-201", Vector2(620, 180))
+	var valve := _node("v1", "L-VALVE-002", "V-301", Vector2(380, 180))
+	var inst := _node("i1", "L-INSTRUMENT-001", "PT-1001", Vector2(260, 330))
 	g.gpAddNode(pump)
 	g.gpAddNode(tank)
 	g.gpAddNode(valve)

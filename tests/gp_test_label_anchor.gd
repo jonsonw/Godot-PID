@@ -12,7 +12,7 @@ extends GPGTest
 
 func _gpDef(gpCat: String = "pump") -> GPSymbolDef:
 	var gpD: GPSymbolDef = GPSymbolDef.new()
-	gpD.gpId = "LPUMP003"
+	gpD.gpId = "L-PUMP-003"
 	gpD.gpDisplayName = "离心泵"
 	gpD.gpCategory = gpCat
 	gpD.gpDefaultSize = Vector2(80.0, 56.0)
@@ -22,7 +22,7 @@ func _gpDef(gpCat: String = "pump") -> GPSymbolDef:
 func _gpNode(gpTag: String = "P-1001") -> GPPIDNode:
 	var gpN: GPPIDNode = GPPIDNode.new()
 	gpN.gpInstanceId = "a1"
-	gpN.gpSymbolId = "LPUMP003"
+	gpN.gpSymbolId = "L-PUMP-003"
 	gpN.gpTag = gpTag
 	return gpN
 
@@ -235,7 +235,7 @@ func gpTestGripHitTest() -> void:
 
 func gpTestSetLabelOffsetIsOneUndoStep() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("a1", "LPUMP003", "P-1001"))
+	gpG.gpAddNode(gpG.gpNewNode("a1", "L-PUMP-003", "P-1001"))
 	var gpSvc: GPEditService = GPEditService.new()
 	gpSvc.gpBindGraph(gpG, GPIdGen.new())
 	gpEq(gpSvc.gpSetLabelOffset("a1", Vector2(0.5, -0.25)), true, "the offset was applied")
@@ -249,7 +249,7 @@ func gpTestSetLabelOffsetIsOneUndoStep() -> void:
 
 func gpTestApplyingTheSameOffsetTwiceMakesOneUndoStep() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("a1", "LPUMP003", "P-1001"))
+	gpG.gpAddNode(gpG.gpNewNode("a1", "L-PUMP-003", "P-1001"))
 	var gpSvc: GPEditService = GPEditService.new()
 	gpSvc.gpBindGraph(gpG, GPIdGen.new())
 	gpSvc.gpSetLabelOffset("a1", Vector2(0.5, 0.0))
@@ -260,7 +260,7 @@ func gpTestApplyingTheSameOffsetTwiceMakesOneUndoStep() -> void:
 
 func gpTestResetUsesTheUnsetSentinel() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("a1", "LPUMP003", "P-1001"))
+	gpG.gpAddNode(gpG.gpNewNode("a1", "L-PUMP-003", "P-1001"))
 	gpG.gpGetNode("a1").gpLabelOffset = Vector2(1.0, 1.0)
 	# Reset means "follow the type layer again": the sentinel must not reach the file.
 	# 复位意为「重新跟随类型层」：哨兵绝不能进入文件。
@@ -273,7 +273,7 @@ func gpTestResetUsesTheUnsetSentinel() -> void:
 
 func gpTestOffsetSurvivesASaveLoadRoundTrip() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("a1", "LPUMP003", "P-1001"))
+	gpG.gpAddNode(gpG.gpNewNode("a1", "L-PUMP-003", "P-1001"))
 	gpG.gpGetNode("a1").gpLabelOffset = Vector2(0.75, -0.5)
 	gpG.gpGetNode("a1").gpLabelAnchor = GPLabelAnchor.GPAnchor.GP_ABOVE
 	var gpBack: GPPIDGraph = GPPIDGraph.gpFromDict(gpG.gpToDict())

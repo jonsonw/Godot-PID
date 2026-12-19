@@ -118,6 +118,10 @@ func _gpBuildPreview(gpBody: VBoxContainer) -> void:
 func _gpDrawPreview() -> void:
 	if gpDraft == null or _gpPreview == null:
 		return
+	# White plate first: dark-theme panels turn black strokes invisible (2026-12-18, user
+	# report — same fix as the wizard's batch contact sheet).
+	# 先铺白底：暗色主题面板会让黑色线条不可见（2026-12-18 用户报告 —— 与向导批量联系表同修）。
+	_gpPreview.draw_rect(Rect2(Vector2.ZERO, _gpPreview.size), Color.WHITE)
 	var gpSpec: Dictionary = gpDraft.gpShape()
 	var gpRect: Rect2 = Rect2(Vector2.ZERO, _gpPreview.size).grow(-14.0)
 	var gpCat: String = _gpCurrentCategory()
@@ -251,7 +255,7 @@ func _gpRefreshState() -> void:
 		return
 	var gpCat: String = _gpCurrentCategory()
 	var gpTaken: Array[String] = _gpTakenIds()
-	_gpIdLabel.text = GPSymbolNaming.gpAllocate(GPSymbolNaming.GP_SOURCE_CUSTOM, gpCat, gpTaken)
+	_gpIdLabel.text = GPSymbolNaming.gpAllocate(GPSymbolNaming.GP_SOURCE_USER, gpCat, gpTaken)
 	var gpNPorts: int = gpDraft.gpPorts().size()
 	if gpNPorts == 0:
 		_gpPortsLabel.text = I18n.gpTr("symbol_import.ports_zero")
@@ -302,7 +306,7 @@ func _gpOnOk() -> void:
 	if gpName == "":
 		return
 	var gpTaken: Array[String] = _gpTakenIds()
-	var gpId: String = GPSymbolNaming.gpAllocate(GPSymbolNaming.GP_SOURCE_CUSTOM, gpCat, gpTaken)
+	var gpId: String = GPSymbolNaming.gpAllocate(GPSymbolNaming.GP_SOURCE_USER, gpCat, gpTaken)
 	if gpId == "":
 		_gpHint.text = I18n.gpTr("symbol_import.category_full")
 		return
@@ -344,9 +348,9 @@ func _gpOnOk() -> void:
 		return
 	GPSymbolLibrary.gpRegisterDefs([gpCanon])
 	gpImported.emit(gpId)
-	# Delayed close: the user gets one honest beat ("Imported CVALVE001") before the window
+	# Delayed close: the user gets one honest beat ("Imported UC-VALVE-001") before the window
 	# goes away — immediate teardown after confirm reads as "did anything happen?".
-	# 延迟关窗：窗口消失前给用户一个如实的瞬间（「已导入 CVALVE001」）—— 确认后立即拆除
+	# 延迟关窗：窗口消失前给用户一个如实的瞬间（「已导入 UC-VALVE-001」）—— 确认后立即拆除
 	# 会让人读成「到底发生什么没有？」。
 	_gpClosing = true
 	_gpOk.disabled = true

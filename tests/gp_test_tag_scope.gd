@@ -22,11 +22,11 @@ extends GPGTest
 
 
 func _gpPumpDef() -> GPSymbolDef:
-	var gpD: GPSymbolDef = GPSymbolLibrary.gpFindById("DPUMP001")
+	var gpD: GPSymbolDef = GPSymbolLibrary.gpFindById("L-PUMP-001")
 	if gpD != null:
 		return gpD
 	var gpF: GPSymbolDef = GPSymbolDef.new()
-	gpF.gpId = "DPUMP001"
+	gpF.gpId = "L-PUMP-001"
 	gpF.gpCategory = "pump"
 	gpF.gpTagPrefix = "P"
 	return gpF
@@ -159,7 +159,7 @@ func gpTestHandTypedDuplicateIsRefusedAcrossSheets() -> void:
 
 func gpTestNormalisedComparisonAcrossSheets() -> void:
 	var gpSheets: Array[GPPIDGraph] = _gpTwoSheets()
-	gpSheets[0].gpAddNode(gpSheets[0].gpNewNode("a1", "DPUMP001", "P 1001"))
+	gpSheets[0].gpAddNode(gpSheets[0].gpNewNode("a1", "L-PUMP-001", "P 1001"))
 	var gpRegB: GPTagRegistry = _gpRegistry(gpSheets[1], gpSheets)
 	gpCheck(gpRegB.gpIsTaken("P-1001"),
 		"the same tag typed with a dash instead of a space is still taken")
@@ -221,7 +221,7 @@ func gpTestLineMintingSkipsANumberUsedOnTheSameSheet() -> void:
 
 func gpTestLineAllocatorSeesNodeTags() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "PL-1001"))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "PL-1001"))
 	gpEq(GPTagGen.gpNextTag(gpG), "PL-1002",
 		"a pipe cannot take a device tag (the two namespaces used to be blind to each other)")
 
@@ -240,8 +240,8 @@ func gpTestNodeRegistrySeesLineTags() -> void:
 
 func gpTestRebuildDetectsDuplicatesAcrossSheets() -> void:
 	var gpSheets: Array[GPPIDGraph] = _gpTwoSheets()
-	gpSheets[0].gpAddNode(gpSheets[0].gpNewNode("a1", "DPUMP001", "P-1001"))
-	gpSheets[1].gpAddNode(gpSheets[1].gpNewNode("b1", "DPUMP001", "P-1001"))
+	gpSheets[0].gpAddNode(gpSheets[0].gpNewNode("a1", "L-PUMP-001", "P-1001"))
+	gpSheets[1].gpAddNode(gpSheets[1].gpNewNode("b1", "L-PUMP-001", "P-1001"))
 	var gpR: GPTagRegistry = _gpRegistry(gpSheets[0], gpSheets)
 	gpEq(gpR.gpConflicts().size(), 1, "a cross-sheet duplicate is recorded by the rebuild")
 	gpEq(gpR.gpCountTagged(), 1, "the first owner keeps the tag, the second is a conflict")

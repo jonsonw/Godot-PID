@@ -21,7 +21,7 @@ const GP_TMP: String = "user://gp_test_property_crud.pid.json"
 
 func _gpGraph() -> GPPIDGraph:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	var gpN: GPPIDNode = gpG.gpNewNode("N1", "LPUMP003", "P-1001", Vector2(0, 0))
+	var gpN: GPPIDNode = gpG.gpNewNode("N1", "L-PUMP-003", "P-1001", Vector2(0, 0))
 	gpN.gpProps["legacy_kw"] = 7.5
 	gpG.gpAddNode(gpN)
 	return gpG

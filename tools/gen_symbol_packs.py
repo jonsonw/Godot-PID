@@ -401,26 +401,26 @@ STD_ATTACH = {
     # pump (class A, §16.3): suction + discharge, both built in and non-removable.
     "pump": [
         {"name": "pump_suction", "pos": [0.0, 0.5], "dir": [-1, 0], "accepts": ["NOZZLE"],
-         "default_child": "DGENERAL008", "required": True,
+         "default_child": "L-GENERAL-008", "required": True,
          "default_props": {"nozzle_id": "N1"}},
         {"name": "pump_discharge", "pos": [0.5, 0.0], "dir": [0, -1], "accepts": ["NOZZLE"],
-         "default_child": "DGENERAL008", "required": True,
+         "default_child": "L-GENERAL-008", "required": True,
          "default_props": {"nozzle_id": "N2"}},
     ],
     # 换热器（A 类，§16.3）：N1..N4 四个内置管口。编号按参照图（左列 N1/N3、右列 N2/N4）。
     # heat exchanger (class A, §16.3): four built-in nozzles N1..N4, numbered as on the reference.
     "heat": [
         {"name": "hx_n3", "pos": [0.0, 0.25], "dir": [-1, 0], "accepts": ["NOZZLE"],
-         "default_child": "DGENERAL008", "required": True,
+         "default_child": "L-GENERAL-008", "required": True,
          "default_props": {"nozzle_id": "N3"}},
         {"name": "hx_n2", "pos": [1.0, 0.25], "dir": [1, 0], "accepts": ["NOZZLE"],
-         "default_child": "DGENERAL008", "required": True,
+         "default_child": "L-GENERAL-008", "required": True,
          "default_props": {"nozzle_id": "N2"}},
         {"name": "hx_n1", "pos": [0.0, 0.75], "dir": [-1, 0], "accepts": ["NOZZLE"],
-         "default_child": "DGENERAL008", "required": True,
+         "default_child": "L-GENERAL-008", "required": True,
          "default_props": {"nozzle_id": "N1"}},
         {"name": "hx_n4", "pos": [1.0, 0.75], "dir": [1, 0], "accepts": ["NOZZLE"],
-         "default_child": "DGENERAL008", "required": True,
+         "default_child": "L-GENERAL-008", "required": True,
          "default_props": {"nozzle_id": "N4"}},
     ],
     # 塔 / 罐 / 反应器（B 类，§16.4）：默认 4 管口 + 1 人孔，中间预留搅拌位。
@@ -429,19 +429,19 @@ STD_ATTACH = {
     # stirrer socket left RESERVED. All removable — a class-B nozzle count follows the process.
     "tank": [
         {"name": "ves_bottom_nozzle", "pos": [0.5, 1.0], "dir": [0, 1],
-         "accepts": ["NOZZLE"], "default_child": "DGENERAL008",
+         "accepts": ["NOZZLE"], "default_child": "L-GENERAL-008",
          "default_props": {"nozzle_id": "N1"}},
         {"name": "ves_left_manhole", "pos": [0.0, 0.5], "dir": [-1, 0],
-         "accepts": ["MANHOLE"], "default_child": "DGENERAL007",
+         "accepts": ["MANHOLE"], "default_child": "L-GENERAL-007",
          "default_props": {"manhole_id": "M1"}},
         {"name": "ves_right_nozzle", "pos": [1.0, 0.5], "dir": [1, 0],
-         "accepts": ["NOZZLE"], "default_child": "DGENERAL008",
+         "accepts": ["NOZZLE"], "default_child": "L-GENERAL-008",
          "default_props": {"nozzle_id": "N2"}},
         {"name": "ves_top_left_nozzle", "pos": [0.3, 0.0], "dir": [0, -1],
-         "accepts": ["NOZZLE"], "default_child": "DGENERAL008",
+         "accepts": ["NOZZLE"], "default_child": "L-GENERAL-008",
          "default_props": {"nozzle_id": "N3"}},
         {"name": "ves_top_right_nozzle", "pos": [0.7, 0.0], "dir": [0, -1],
-         "accepts": ["NOZZLE"], "default_child": "DGENERAL008",
+         "accepts": ["NOZZLE"], "default_child": "L-GENERAL-008",
          "default_props": {"nozzle_id": "N4"}},
         # "中间"取顶部正中（搅拌电机在顶、轴居中下伸），与上左/上右两管口天然不冲突。
         # The middle is the TOP CENTRE (the drive sits on top, the shaft drops down the axis),
@@ -463,14 +463,14 @@ STD_ATTACH = {
 # 冗余：它是可审阅的断言「管口 / 执行机构 / 人孔是**部件**而非宿主」，使未来的类别默认值
 # 绝不会悄悄给部件加上锚点插座。
 ATTACH_OVERRIDES = {
-    "DGENERAL003": [],   # 盲板 / blind cover
-    "DGENERAL004": [],   # 执行机构 / controlled actuator
-    "DGENERAL007": [],   # 人孔 / manhole
-    "DGENERAL008": [],   # 接管嘴（管口）/ nozzle
-    "DGENERAL009": [],   # 保温管道 / insulated piping
+    "L-GENERAL-003": [],   # 盲板 / blind cover
+    "L-GENERAL-004": [],   # 执行机构 / controlled actuator
+    "L-GENERAL-007": [],   # 人孔 / manhole
+    "L-GENERAL-008": [],   # 接管嘴（管口）/ nozzle
+    "L-GENERAL-009": [],   # 保温管道 / insulated piping
     # 止回阀无执行机构：其启闭由介质流向决定，装不了 F.C./F.O. 执行机构。
     # A check valve takes no actuator — its disc is driven by flow, not by a fail action.
-    "DVALVE005": [],
+    "L-VALVE-005": [],
 }
 
 
@@ -491,11 +491,11 @@ def _attach_for(symbol_id, cat):
 # mount_kind 决定**哪些**锚点接受该部件。这些字符串是宿主 "accepts" 列所引用的唯一词表，
 # 故此处拼错会让部件静默地无处可挂 —— 这正是单独成表、而非逐端口猜测的理由。
 MOUNT_KIND = {
-    "DGENERAL003": "BLIND",        # 盲板 / blind cover
-    "DGENERAL004": "ACTUATOR",     # 执行机构 / controlled actuator
-    "DGENERAL007": "MANHOLE",      # 人孔 / manhole
-    "DGENERAL008": "NOZZLE",       # 接管嘴（管口）/ nozzle
-    "DGENERAL009": "INSULATION",   # 保温 / insulation
+    "L-GENERAL-003": "BLIND",        # 盲板 / blind cover
+    "L-GENERAL-004": "ACTUATOR",     # 执行机构 / controlled actuator
+    "L-GENERAL-007": "MANHOLE",      # 人孔 / manhole
+    "L-GENERAL-008": "NOZZLE",       # 接管嘴（管口）/ nozzle
+    "L-GENERAL-009": "INSULATION",   # 保温 / insulation
 }
 
 # Canonical mount offset in degrees (GPSymbolDef.gpBaseMountRot). GPMountResolver ADDS it to the
@@ -517,8 +517,8 @@ MOUNT_KIND = {
 # 执行机构是另一种情形：其字形**已按直立绘制**（圆在上、杆朝下），故出图时其本体指向 -Y；
 # 落在 -Y 锚点上时它必须完全不转：rot = 0 = atan2(0,-1) + base ⇒ base = 90。
 BASE_MOUNT_ROT = {
-    "DGENERAL004": 90.0,
-    "DGENERAL008": 0.0,
+    "L-GENERAL-004": 90.0,
+    "L-GENERAL-008": 0.0,
 }
 
 # Label slots (multi-line annotation). Mirrors GPSymbolDef.gpLabelSlots.
@@ -529,19 +529,19 @@ BASE_MOUNT_ROT = {
 LABEL_SLOTS = {
     # 管口双文本（§13）：上=管口编号、下=公称直径 DN，两行分居管口线两侧。
     # Nozzle double text (§13): the number above, the nominal diameter below.
-    "DGENERAL008": [
+    "L-GENERAL-008": [
         {"key": "nozzle_no", "format": "{prop:nozzle_id}", "anchor": 2},
         {"key": "dn", "format": "DN{prop:nominal_size}"},
     ],
     # 人孔单文本：编号（M1、M2…），随宿主内序自动分配（见 PART_TAG）。
     # Manhole single text: the number (M1, M2, ...), assigned per host in sequence (PART_TAG).
-    "DGENERAL007": [
+    "L-GENERAL-007": [
         {"key": "manhole_no", "format": "{prop:manhole_id}", "anchor": 2},
     ],
     # 执行机构故障位（§14）：画布显示短码 F.C./F.O.，属性面板仍显示全称。
     # Actuator fail action (§14): the canvas shows F.C./F.O. while the inspector keeps the full
     # value — the mapping is display-only, so nothing the user typed is rewritten.
-    "DGENERAL004": [
+    "L-GENERAL-004": [
         {"key": "fail_action", "format": "{prop:fail_action}", "anchor": 5,
          "short_map": {"FC 故障关": "F.C.", "FO 故障开": "F.O.", "FL 故障保位": "F.L."},
          "visible_when": "fail_action != 不适用"},
@@ -557,7 +557,7 @@ LABEL_SLOTS = {
 # 竖管（管嘴朝上 / 朝下）：编号在左、公称直径在右；横管（朝左 / 朝右）：编号在上、公称直径在下。
 # 今天只有管嘴需要它，理由纯属几何：其字形沿自身轴线绘制，故竖起来后「上编号 / 下 DN」会把两段
 # 文字挤到管线同一侧。整体转 90° 即得到参照图所用的制图约定。
-LABEL_FOLLOWS_MOUNT = {"DGENERAL008"}
+LABEL_FOLLOWS_MOUNT = {"L-GENERAL-008"}
 
 # Per-part AUTO NUMBERING (the user's "M1 / M2 per host, never duplicated" rule).
 # 部件**自动编号**（用户的「每台宿主内 M1 / M2 按序、绝不重复」规则）。
@@ -572,8 +572,8 @@ LABEL_FOLLOWS_MOUNT = {"DGENERAL008"}
 # 自带人孔「M1」的罐，用户每加一支人孔便得到 M2、M3……且同一宿主内编号绝不重复。
 # 两个系列字母不同（管嘴 N、人孔 M），故两系之间也永不相撞。
 PART_TAG = {
-    "DGENERAL007": {"key": "manhole_id", "prefix": "M"},
-    "DGENERAL008": {"key": "nozzle_id", "prefix": "N"},
+    "L-GENERAL-007": {"key": "manhole_id", "prefix": "M"},
+    "L-GENERAL-008": {"key": "nozzle_id", "prefix": "N"},
 }
 
 # Per-symbol property-schema overrides. A present key REPLACES the category schema entirely,
@@ -581,17 +581,17 @@ PART_TAG = {
 # 按符号 id 的属性 schema 覆盖表。存在该键即「整体替换」类别 schema，
 # 因为共用的类别字段集无法表达「管口有编号与 DN」。
 SCHEMA_OVERRIDES = {
-    "DGENERAL007": [
+    "L-GENERAL-007": [
         {"key": "manhole_id", "label": "人孔编号", "kind": 0, "group": "工艺", "order": 10},
         {"key": "description", "label": "描述", "kind": 5, "group": "工艺", "order": 90},
     ],
-    "DGENERAL008": [
+    "L-GENERAL-008": [
         {"key": "nozzle_id", "label": "管口编号", "kind": 0, "group": "工艺", "order": 10},
         {"key": "nominal_size", "label": "公称通径", "kind": 2, "unit": "mm",
          "group": "工艺", "order": 20},
         {"key": "description", "label": "描述", "kind": 5, "group": "工艺", "order": 90},
     ],
-    "DGENERAL004": [
+    "L-GENERAL-004": [
         {"key": "fail_action", "label": "故障安全位", "kind": 4, "group": "仪表", "order": 10,
          "options": ["FC 故障关", "FO 故障开", "FL 故障保位", "不适用"]},
         {"key": "description", "label": "描述", "kind": 5, "group": "工艺", "order": 90},
@@ -612,7 +612,7 @@ SCHEMA_OVERRIDES = {
     #（两者随后便有漂移的自由）。**不同**的只是 schema 的呈现：保温件上该值是毫米厚度，
     # 即**数值型**（kind 2）；而管道边上的 `insulation` 是自由文本的保温等级。
     # 同键、同文件属性、两种对象类型 —— 靠标签告诉用户正在填的是哪一个。
-    "DGENERAL009": [
+    "L-GENERAL-009": [
         {"key": "insulation", "label": "保温厚度", "kind": 2, "unit": "mm",
          "group": "工艺", "order": 10},
         {"key": "description", "label": "描述", "kind": 5, "group": "工艺", "order": 90},
@@ -666,8 +666,8 @@ def _category_code(cat):
 
 
 def _assign_symbol_ids(raw_entries, source_code="L"):
-    # Give every entry its canonical id: <source><CATEGORY><3-digit seq>.
-    # 为每个条目赋予规范 id：<来源码><类别码><三位序号>。
+    # Give every entry its canonical v2 id: <source>-<CATEGORY>-<seq> (ADR-53).
+    # 为每个条目赋予规范 v2 id：<来源>-<类别码>-<序号>（ADR-53）。
     # Ordering is (category, source_key) so the numbers are stable across re-runs —
     # re-running the generator must never renumber an existing symbol, or every saved
     # *.pid.json would silently point at a different glyph.
@@ -678,7 +678,7 @@ def _assign_symbol_ids(raw_entries, source_code="L"):
         cat = e["category"]
         seq_by_cat[cat] = seq_by_cat.get(cat, 0) + 1
         e["seq"] = seq_by_cat[cat]
-        e["id"] = "%s%s%03d" % (source_code, _category_code(cat), seq_by_cat[cat])
+        e["id"] = "%s-%s-%03d" % (source_code, _category_code(cat), seq_by_cat[cat])
     return raw_entries
 
 

@@ -71,7 +71,7 @@ static func _gpGraphs() -> Dictionary:
 	gpG2.gpNodes.append(_gpConnectorNode("n2", "xlink-1"))
 	var gpVessel: GPPIDNode = GPPIDNode.new()
 	gpVessel.gpInstanceId = "v-101"
-	gpVessel.gpSymbolId = "LTANK001"
+	gpVessel.gpSymbolId = "L-TANK-001"
 	gpVessel.gpTag = "T-101"
 	gpG2.gpNodes.append(gpVessel)
 	gpG2.gpAddEdge(gpG2.gpNewEdge("e-1", "n2", "v-101"))

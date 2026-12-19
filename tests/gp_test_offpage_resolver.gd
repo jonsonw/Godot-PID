@@ -354,7 +354,7 @@ func gpTestServedCrossesMountToHost() -> void:
 	gpG2.gpAddNode(gpConnB)
 	# The nozzle: mounted on the tank (mount relation, NOT an edge), untagged.
 	# 管口：**挂载**在罐体上（挂载关系，**不是**边），无位号。
-	var gpNozzle: GPPIDNode = gpG2.gpNewNode("n-nozzle", "DGENERAL008", "", Vector2(200, 60), {})
+	var gpNozzle: GPPIDNode = gpG2.gpNewNode("n-nozzle", "L-GENERAL-008", "", Vector2(200, 60), {})
 	gpNozzle.gpParentUid = "n-dev"
 	gpG2.gpAddNode(gpNozzle)
 	# The ONLY edge: connector — nozzle. The tank hangs off the nozzle by the mount alone.
@@ -382,21 +382,21 @@ func gpTestMountedPartNeverWins() -> void:
 		"CONN-B", Vector2(60, 60), {})
 	gpConnB.gpProps[GPOffPageLink.GP_KEY_LINK_ID] = "xlink-1"
 	gpG2.gpAddNode(gpConnB)
-	var gpNozzle: GPPIDNode = gpG2.gpNewNode("n-nozzle", "DGENERAL008", "N2", Vector2(200, 60), {})
+	var gpNozzle: GPPIDNode = gpG2.gpNewNode("n-nozzle", "L-GENERAL-008", "N2", Vector2(200, 60), {})
 	gpNozzle.gpParentUid = "n-dev"
 	gpG2.gpAddNode(gpNozzle)
 	gpG2.gpAddEdge(gpG2.gpNewEdge("e-1", "n-conn-b", "n-nozzle"))
 	(gpR["link"] as GPOffPageLink).gpB = {"sheet_id": "sheet-2", "node_id": "n-conn-b",
 		"port_id": "in"}
-	# The lookup: DGENERAL008 is category "general" (the round-6 trap — it sat in the device
+	# The lookup: L-GENERAL-008 is category "general" (the round-6 trap — it sat in the device
 	# list) BUT carries the NOZZLE mount kind; PUMP001 is a plain pump.
-	# lookup：DGENERAL008 类别为 "general"（第六轮陷阱 —— 它就在设备类别表里）**但**带
+	# lookup：L-GENERAL-008 类别为 "general"（第六轮陷阱 —— 它就在设备类别表里）**但**带
 	# NOZZLE 挂载种类；PUMP001 是普通泵。
 	var gpLookup: Callable = func(gpSymId: String) -> GPSymbolDef:
 		var gpDef: GPSymbolDef = GPSymbolDef.new()
 		gpDef.gpId = gpSymId
-		gpDef.gpCategory = "general" if gpSymId == "DGENERAL008" else "pump"
-		gpDef.gpMountKind = "NOZZLE" if gpSymId == "DGENERAL008" else ""
+		gpDef.gpCategory = "general" if gpSymId == "L-GENERAL-008" else "pump"
+		gpDef.gpMountKind = "NOZZLE" if gpSymId == "L-GENERAL-008" else ""
 		return gpDef
 	var gpOut: Dictionary = GPOffPageResolver.gpResolve(gpR["link"], gpR["numbers"],
 		gpR["graphs"], gpLookup)
@@ -479,12 +479,12 @@ func gpTestNozzleLandingRefs() -> void:
 	var gpTank: GPPIDNode = gpG.gpNewNode("n-tank", "TANK001", "T-1003", Vector2(300, 100), {})
 	gpTank.gpTag = "T-1003"
 	gpG.gpAddNode(gpTank)
-	var gpNoz: GPPIDNode = gpG.gpNewNode("n-noz", "DGENERAL008", "", Vector2(300, 60),
+	var gpNoz: GPPIDNode = gpG.gpNewNode("n-noz", "L-GENERAL-008", "", Vector2(300, 60),
 		{"nozzle_id": "N2"})
 	gpNoz.gpParentUid = "n-tank"
 	gpNoz.gpMountAnchor = "pump_discharge"
 	gpG.gpAddNode(gpNoz)
-	var gpHole: GPPIDNode = gpG.gpNewNode("n-hole", "DGENERAL007", "", Vector2(320, 100), {})
+	var gpHole: GPPIDNode = gpG.gpNewNode("n-hole", "L-GENERAL-007", "", Vector2(320, 100), {})
 	gpHole.gpParentUid = "n-tank"
 	gpHole.gpMountAnchor = "manhole"
 	gpG.gpAddNode(gpHole)
@@ -492,11 +492,11 @@ func gpTestNozzleLandingRefs() -> void:
 		var gpDef: GPSymbolDef = GPSymbolDef.new()
 		gpDef.gpId = gpSymId
 		match gpSymId:
-			"DGENERAL008":
+			"L-GENERAL-008":
 				gpDef.gpCategory = "general"
 				gpDef.gpMountKind = "NOZZLE"
 				gpDef.gpPorts = [GPPort.gpMake("pipe", Vector2(1, 0.5), Vector2(1, 0))]
-			"DGENERAL007":
+			"L-GENERAL-007":
 				gpDef.gpCategory = "general"
 				gpDef.gpMountKind = "MANHOLE"
 				# A port on the manhole too — so the KIND check, not a missing port, is

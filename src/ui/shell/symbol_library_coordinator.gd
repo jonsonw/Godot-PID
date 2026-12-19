@@ -151,20 +151,19 @@ func gpOnImportSymbolRequested() -> void:
 	var gpWin: Window = gpHost.get_window()
 	if gpWin == null:
 		return
-	var gpDlg: FileDialog = FileDialog.new()
-	gpDlg.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	gpDlg.access = FileDialog.ACCESS_FILESYSTEM
-	gpDlg.add_filter("*.json", I18n.gpTr("symbol_import.filter_json"))
-	gpDlg.add_filter("*.svg", I18n.gpTr("symbol_import.filter_svg"))
-	gpDlg.file_selected.connect(_gpOnImportFilePicked)
-	# file_selected carries the picked path (1 arg); queue_free takes none — connect through a
-	# wrapper or the engine logs a signature error on every pick (2026-12-10 user report).
-	# file_selected 携带所选路径（1 参）；queue_free 无参 —— 必须经包装连接，否则每次选择
-	# 都刷一条签名错误（2026-12-10 用户报告）。
-	gpDlg.file_selected.connect(func(gpPicked: String) -> void: gpDlg.queue_free())
-	gpDlg.canceled.connect(gpDlg.queue_free)
-	gpWin.add_child(gpDlg)
-	gpDlg.popup_centered(Vector2i(720, 480))
+	# W18 T2: the FileDialog collapsed into the import wizard's single entry (sniff + route
+	# table + drag-drop inside); the wizard re-emits gpImported for BOTH the single-file
+	# hand-off and the batch path, so one connection covers everything.
+	# W18 T2：FileDialog 收敛为导入向导单一入口（嗅探 + 路由表 + 拖放均在其中）；向导对
+	# 单文件交接与批量路径统一转发 gpImported —— 一条接线覆盖全部。
+	# 刻意不写类型标注：一旦标注，编译器会在启动期解析该类，为用户可能永不打开的向导
+	# 付费（与 make_symbol_dialog 同一理由）。改为调用时解析脚本。
+	# Deliberately UNTYPED: annotating it would resolve the wizard class at startup, making
+	# every launch pay for a wizard the user may never open (same rationale as above).
+	var gpWiz = (load("res://src/ui/dialogs/import_wizard_dialog.gd") as GDScript).gpOpen(gpWin)
+	if gpWiz == null:
+		return
+	gpWiz.gpImported.connect(gpOnSymbolImported)
 
 
 # Read the picked file through io; a rejected file lands on the status line with its reason.

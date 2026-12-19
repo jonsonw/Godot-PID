@@ -45,9 +45,9 @@ func _gpLineSheet() -> GPSheet:
 	gpSheet.gpTitleBlock["company"]["value"] = {"zh": "G-PID", "en": "G-PID"}
 	var gpG: GPPIDGraph = GPPIDGraph.new()
 	gpSheet.gpGraph = gpG
-	var gpPump: GPPIDNode = _gpNode("p1", "DPUMP001", "P-101", Vector2(100, 100))
-	var gpTank: GPPIDNode = _gpNode("t1", "DTANK001", "T-201", Vector2(500, 100))
-	var gpValve: GPPIDNode = _gpNode("v1", "DVALVE002", "V-301", Vector2(300, 100))
+	var gpPump: GPPIDNode = _gpNode("p1", "L-PUMP-001", "P-101", Vector2(100, 100))
+	var gpTank: GPPIDNode = _gpNode("t1", "L-TANK-001", "T-201", Vector2(500, 100))
+	var gpValve: GPPIDNode = _gpNode("v1", "L-VALVE-002", "V-301", Vector2(300, 100))
 	gpG.gpAddNode(gpPump)
 	gpG.gpAddNode(gpTank)
 	gpG.gpAddNode(gpValve)
@@ -86,7 +86,7 @@ func _gpManySheet(gpCount: int) -> GPSheet:
 	gpSheet.gpTitleBlock["company"]["value"] = {"zh": "G-PID", "en": "G-PID"}
 	gpSheet.gpGraph = GPPIDGraph.new()
 	for gpI in range(gpCount):
-		gpSheet.gpGraph.gpAddNode(_gpNode("p%d" % gpI, "DPUMP001", "P-%d" % (gpI + 1),
+		gpSheet.gpGraph.gpAddNode(_gpNode("p%d" % gpI, "L-PUMP-001", "P-%d" % (gpI + 1),
 			Vector2(100 + gpI * 20, 100)))
 	return gpSheet
 

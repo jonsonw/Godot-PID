@@ -14,8 +14,8 @@ func _initialize() -> void:
 		"name_prefix": "W6",
 		"locale": "zh",
 		"include_empty": true,
-		"type_labels": {"DPUMP001": "离心泵", "DTANK001": "储罐", "DHEAT001": "换热器",
-			"DVALVE002": "球阀", "DINSTRUMENT001": "压力变送器"},
+		"type_labels": {"L-PUMP-001": "离心泵", "L-TANK-001": "储罐", "L-HEAT-001": "换热器",
+			"L-VALVE-002": "球阀", "L-INSTRUMENT-001": "压力变送器"},
 	}
 	var res: GPIOResult = GPXlsxExport.gpExportLists([sheet], defs, opts)
 	print("OK=", res.gpIsOk(), " CODE=", res.gpCode, " DETAIL=", res.gpDetail)
@@ -49,10 +49,10 @@ func _sheet() -> GPSheet:
 	s.gpTitleBlock["company"]["value"] = {"zh": "G-PID", "en": "G-PID"}
 	var g := GPPIDGraph.new()
 	s.gpGraph = g
-	var pump := _node("p1", "DPUMP001", "P-101", Vector2(100, 100))
-	var tank := _node("t1", "DTANK001", "T-201", Vector2(520, 100))
-	var valve := _node("v1", "DVALVE002", "V-301", Vector2(300, 100))
-	var inst := _node("i1", "DINSTRUMENT001", "PT-1001", Vector2(180, 220))
+	var pump := _node("p1", "L-PUMP-001", "P-101", Vector2(100, 100))
+	var tank := _node("t1", "L-TANK-001", "T-201", Vector2(520, 100))
+	var valve := _node("v1", "L-VALVE-002", "V-301", Vector2(300, 100))
+	var inst := _node("i1", "L-INSTRUMENT-001", "PT-1001", Vector2(180, 220))
 	g.gpAddNode(pump)
 	g.gpAddNode(tank)
 	g.gpAddNode(valve)

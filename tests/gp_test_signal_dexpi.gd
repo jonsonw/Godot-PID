@@ -38,10 +38,10 @@ static func _gpSheet() -> GPSheet:
 # 两个带稳定 uid 的节点，以及一条指定类型的边。
 static func _gpGraph(gpKind: String, gpSignalType: String) -> GPPIDGraph:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	var gpA: GPPIDNode = gpG.gpNewNode("n1", "DPUMP001", "P-1001", Vector2(100.0, 100.0))
+	var gpA: GPPIDNode = gpG.gpNewNode("n1", "L-PUMP-001", "P-1001", Vector2(100.0, 100.0))
 	gpA.gpUid = "doc-n1"
 	gpG.gpAddNode(gpA)
-	var gpB: GPPIDNode = gpG.gpNewNode("n2", "DVALVE001", "V-201", Vector2(300.0, 100.0))
+	var gpB: GPPIDNode = gpG.gpNewNode("n2", "L-VALVE-001", "V-201", Vector2(300.0, 100.0))
 	gpB.gpUid = "doc-n2"
 	gpG.gpAddNode(gpB)
 	var gpE: GPPIDEdge = gpG.gpNewEdgeEx("e1",

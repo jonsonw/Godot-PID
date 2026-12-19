@@ -199,7 +199,7 @@ func gpTestEverySocketIsFillable() -> void:
 # 泵属 A 类（规划 §16.3）：吸入 + 排出由机器决定，故图元包把它们声明为默认子件，
 # 并携带逐开孔的管口编号。
 func gpTestDefaultChildrenComeFromTheHostDefinition() -> void:
-	var gpPump: GPSymbolDef = _gpDefById("DPUMP001")
+	var gpPump: GPSymbolDef = _gpDefById("L-PUMP-001")
 	gpCheck(gpPump != null, "the built-in pump exists")
 	if gpPump == null:
 		return
@@ -210,7 +210,7 @@ func gpTestDefaultChildrenComeFromTheHostDefinition() -> void:
 	var gpNames: Array[String] = []
 	for gpK in gpKids:
 		gpNames.append(str(gpK["anchor"]))
-		gpEq(str(gpK["symbol_id"]), "DGENERAL008", "the pump's part is the nozzle symbol")
+		gpEq(str(gpK["symbol_id"]), "L-GENERAL-008", "the pump's part is the nozzle symbol")
 		gpCheck(not str(gpK["props"].get("nozzle_id", "")).is_empty(),
 			"anchor %s stamps a nozzle number onto its part" % str(gpK["anchor"]))
 	var gpWant: Array[String] = ["pump_suction", "pump_discharge"]
@@ -222,7 +222,7 @@ func gpTestDefaultChildrenComeFromTheHostDefinition() -> void:
 	# A reserved socket (the B-class "middle" for the stirrer) is declared but instantiates
 	# NOTHING: §16.6 forbids auto-creating parts the user has not asked for.
 	# 预留插座（B 类的「中间」搅拌位）只声明、不实例化任何东西：§16.6 禁止自动创建用户没要的部件。
-	var gpTank: GPSymbolDef = _gpDefById("DTANK001")
+	var gpTank: GPSymbolDef = _gpDefById("L-TANK-001")
 	if gpTank != null:
 		var gpHoles: Array[String] = []
 		for gpK in GPMountResolver.gpDefaultChildren(_gpLookup(), gpTank):
@@ -235,7 +235,7 @@ func gpTestDefaultChildrenComeFromTheHostDefinition() -> void:
 # anything — a symbol that has no socket must not grow one.
 # 无锚点的定义不是载体，查询必须如实回答而非凭空发明 —— 没有插座的图元不得长出插座。
 func gpTestNonCarrierYieldsNoChildren() -> void:
-	gpEq(GPMountResolver.gpDefaultChildren(_gpLookup(), _gpDefById("DGENERAL008")).size(), 0,
+	gpEq(GPMountResolver.gpDefaultChildren(_gpLookup(), _gpDefById("L-GENERAL-008")).size(), 0,
 		"a nozzle is a part, not a carrier")
 	gpEq(GPMountResolver.gpDefaultChildren(_gpLookup(), null).size(), 0,
 		"a null definition yields no children instead of crashing")
@@ -257,14 +257,14 @@ func gpTestPlacingAHostInstantiatesItsParts() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
 	var gpSvc: GPEditService = _gpServiceFor(gpG)
 	var gpLookup: Callable = _gpLookup()
-	var gpHost: String = gpSvc.gpPlaceNode("DPUMP001", Vector2(120.0, 90.0), "", gpLookup)
+	var gpHost: String = gpSvc.gpPlaceNode("L-PUMP-001", Vector2(120.0, 90.0), "", gpLookup)
 	gpCheck(gpHost != "", "the pump was placed")
 	gpEq(gpG.gpNodes.size(), 3,
 		"placing one pump produced three nodes (host + suction + discharge)")
 	var gpKids: Array[GPPIDNode] = GPMountResolver.gpChildrenOf(gpG, gpHost)
 	gpEq(gpKids.size(), 2, "both parts are mounted on the pump")
 	for gpK in gpKids:
-		gpEq(gpK.gpSymbolId, "DGENERAL008", "the part is the nozzle symbol")
+		gpEq(gpK.gpSymbolId, "L-GENERAL-008", "the part is the nozzle symbol")
 		gpEq(gpK.gpTag, "", "an auto-created part carries no project tag")
 		gpCheck(not str(gpK.gpProps.get("nozzle_id", "")).is_empty(),
 			"the part received its anchor's default property values")
@@ -289,7 +289,7 @@ func gpTestPlacingAHostInstantiatesItsParts() -> void:
 func gpTestPlacingIsOneUndoStep() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
 	var gpSvc: GPEditService = _gpServiceFor(gpG)
-	var gpHost: String = gpSvc.gpPlaceNode("DPUMP001", Vector2(10.0, 20.0), "", _gpLookup())
+	var gpHost: String = gpSvc.gpPlaceNode("L-PUMP-001", Vector2(10.0, 20.0), "", _gpLookup())
 	if gpHost == "":
 		return
 	gpEq(gpG.gpNodes.size(), 3, "three nodes before the undo")
@@ -320,7 +320,7 @@ func gpTestRequiredPartCannotBeDetachedOrDeleted() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
 	var gpSvc: GPEditService = _gpServiceFor(gpG)
 	var gpLookup: Callable = _gpLookup()
-	var gpHost: String = gpSvc.gpPlaceNode("DPUMP001", Vector2.ZERO, "", gpLookup)
+	var gpHost: String = gpSvc.gpPlaceNode("L-PUMP-001", Vector2.ZERO, "", gpLookup)
 	if gpHost == "":
 		return
 	var gpKids: Array[GPPIDNode] = GPMountResolver.gpChildrenOf(gpG, gpHost)
@@ -361,7 +361,7 @@ func gpTestOptionalPartCanBeDetached() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
 	var gpSvc: GPEditService = _gpServiceFor(gpG)
 	var gpLookup: Callable = _gpLookup()
-	var gpHost: String = gpSvc.gpPlaceNode("DTANK001", Vector2.ZERO, "", gpLookup)
+	var gpHost: String = gpSvc.gpPlaceNode("L-TANK-001", Vector2.ZERO, "", gpLookup)
 	if gpHost == "":
 		return
 	var gpKids: Array[GPPIDNode] = GPMountResolver.gpChildrenOf(gpG, gpHost)
@@ -422,10 +422,10 @@ func gpTestActuatorLandsUprightOnTheValveSocket() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
 	var gpSvc: GPEditService = _gpServiceFor(gpG)
 	var gpLookup: Callable = _gpLookup()
-	var gpActuator: GPSymbolDef = _gpDefById("DGENERAL004")
+	var gpActuator: GPSymbolDef = _gpDefById("L-GENERAL-004")
 	if gpActuator == null:
 		return
-	var gpValve: String = gpSvc.gpPlaceNode("DVALVE002", Vector2(200.0, 150.0), "", gpLookup)
+	var gpValve: String = gpSvc.gpPlaceNode("L-VALVE-002", Vector2(200.0, 150.0), "", gpLookup)
 	if gpValve == "":
 		return
 	var gpAnchor: String = GPMountResolver.gpFirstFreeAnchorForDef(gpG, gpLookup, gpValve,
@@ -433,7 +433,7 @@ func gpTestActuatorLandsUprightOnTheValveSocket() -> void:
 	gpEq(gpAnchor, "top_actuator", "the actuator's first free socket on a valve is the top one")
 	if gpAnchor == "":
 		return
-	var gpChild: String = gpSvc.gpAttachNode("DGENERAL004", gpValve, gpAnchor, "", Vector2.ZERO,
+	var gpChild: String = gpSvc.gpAttachNode("L-GENERAL-004", gpValve, gpAnchor, "", Vector2.ZERO,
 		0.0)
 	gpCheck(gpChild != "", "the actuator was attached")
 	var gpN: GPPIDNode = gpG.gpGetNode(gpChild)
@@ -473,7 +473,7 @@ func gpTestActuatorLandsUprightOnTheValveSocket() -> void:
 # 管口上方显示编号、下方显示公称通径。两者都挂在**定义**上（对每个管口实例都相同），
 # 而上下分区由**锚点**表达，不是一个换行符。
 func gpTestNozzleCarriesTwoTextSlots() -> void:
-	var gpNozzle: GPSymbolDef = _gpDefById("DGENERAL008")
+	var gpNozzle: GPSymbolDef = _gpDefById("L-GENERAL-008")
 	gpCheck(gpNozzle != null, "the built-in nozzle exists")
 	if gpNozzle == null:
 		return
@@ -513,9 +513,9 @@ func gpTestOnlyTheNozzleFollowsItsMountAxis() -> void:
 			gpOn.append(gpD.gpId)
 	gpEq(gpOn.size(), 1, "exactly one bundled symbol lays its slots out along the mount axis")
 	if gpOn.size() == 1:
-		gpEq(gpOn[0], "DGENERAL008", "and it is the nozzle")
+		gpEq(gpOn[0], "L-GENERAL-008", "and it is the nozzle")
 	# The flag only makes sense for a symbol that HAS slots, and the nozzle must have opted in.
-	var gpNozzle: GPSymbolDef = _gpDefById("DGENERAL008")
+	var gpNozzle: GPSymbolDef = _gpDefById("L-GENERAL-008")
 	gpCheck(gpNozzle != null and gpNozzle.gpLabelFollowsMount,
 		"the built-in nozzle opts into mount-axis layout")
 	# Round-trip: the flag must survive the archive, or a saved project would silently lose it.
@@ -527,7 +527,7 @@ func gpTestOnlyTheNozzleFollowsItsMountAxis() -> void:
 		gpEq(gpBack.gpLabelSlots.size(), 2, "and the slots survive with it")
 	# A symbol that does NOT opt in must write NO new key, keeping every archive byte-stable.
 	# 未开启的图元**绝不**写出新键，使每一份存档保持字节稳定。
-	var gpPlain: GPSymbolDef = _gpDefById("DGENERAL004")
+	var gpPlain: GPSymbolDef = _gpDefById("L-GENERAL-004")
 	gpCheck(gpPlain != null and not gpPlain.gpToDict().has("label_follows_mount"),
 		"a symbol that does not opt in writes no new key at all")
 	var gpBare: GPSymbolDef = GPSymbolDef.new()
@@ -578,7 +578,7 @@ func gpTestNormalizerInheritsCategoryAnchors() -> void:
 	}
 	var gpDef: GPSymbolDef = GPSymbolNormalizer.gpNormalizeSymbol(gpDraft, "pump")
 	gpEq(gpDef.gpAttachPoints.size(), 2, "a user pump inherits the pump anchor template")
-	var gpBuiltin: GPSymbolDef = _gpDefById("DPUMP001")
+	var gpBuiltin: GPSymbolDef = _gpDefById("L-PUMP-001")
 	if gpBuiltin != null:
 		gpEq(gpDef.gpAttachPoints.size(), gpBuiltin.gpAttachPoints.size(),
 			"the user pump offers as many sockets as the built-in one")

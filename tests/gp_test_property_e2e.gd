@@ -58,7 +58,7 @@ func gpTestPropertyE2ESaveReopenPreservesValues() -> void:
 
 	# 放置 (place): a symbol instance on the canvas (data-model placement).
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	var gpN: GPPIDNode = gpG.gpNewNode("N1", "LPUMP003", "P-1001", Vector2(10, 20))
+	var gpN: GPPIDNode = gpG.gpNewNode("N1", "L-PUMP-003", "P-1001", Vector2(10, 20))
 	gpG.gpAddNode(gpN)
 
 	# 改属性 (change attribute): through the REAL edit-service command stack (the UI entry point).
@@ -114,7 +114,7 @@ func gpTestPropertyE2ESaveReopenPreservesValues() -> void:
 func gpTestPropertySetIsUndoableToDefault() -> void:
 	var gpSchema: GPPropertySchema = _gpSchema()
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("N1", "LPUMP003", "P-1001", Vector2(0, 0)))
+	gpG.gpAddNode(gpG.gpNewNode("N1", "L-PUMP-003", "P-1001", Vector2(0, 0)))
 	var gpSvc: GPEditService = GPEditService.new()
 	gpSvc.gpBindGraph(gpG, GPIdGen.new(), GPTagRegistry.new())
 

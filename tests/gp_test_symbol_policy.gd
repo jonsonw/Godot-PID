@@ -230,13 +230,13 @@ func _gpBinderOf(gpPickMode: String) -> GPGraphBinder:
 func gpTestRenumberExcludesNonTaggable() -> void:
 	GPSymbolLibrary.gpClearRegistered()
 	var gpAnno: GPSymbolDef = _gpAnnoDef()
-	gpAnno.gpId = "CANN001"
+	gpAnno.gpId = "UC-ANN-001"
 	gpAnno.gpTaggable = false
 	var gpDefs: Array[GPSymbolDef] = [gpAnno]
 	GPSymbolLibrary.gpRegisterDefs(gpDefs)
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("t", "CANN001", "", Vector2(0, 0)))
-	gpG.gpAddNode(gpG.gpNewNode("v", "DVALVE001", "XV-1", Vector2(100, 0)))
+	gpG.gpAddNode(gpG.gpNewNode("t", "UC-ANN-001", "", Vector2(0, 0)))
+	gpG.gpAddNode(gpG.gpNewNode("v", "L-VALVE-001", "XV-1", Vector2(100, 0)))
 	var gpItems: Array[Dictionary] = GPTagRuleService.gpRenumberItems(gpG)
 	var gpUids: Array[String] = []
 	for gpIt in gpItems:

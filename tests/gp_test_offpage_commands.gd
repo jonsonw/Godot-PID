@@ -235,7 +235,7 @@ func gpTestRefusalsLeaveNothingBehind() -> void:
 func gpTestServedTwinConnectsToTheItem() -> void:
 	var gpRig: Dictionary = _gpRig()
 	var gpPeer: GPPIDGraph = gpRig["peer"]
-	var gpVessel: GPPIDNode = gpPeer.gpNewNode("v-1", "LTANK001", "T-101",
+	var gpVessel: GPPIDNode = gpPeer.gpNewNode("v-1", "L-TANK-001", "T-101",
 		Vector2(400, 300), {})
 	gpPeer.gpAddNode(gpVessel)
 	var gpCmd: GPCrossSheetCreateCommand = GPCrossSheetCreateCommand.new(
@@ -288,7 +288,7 @@ func gpTestMediumInheritsFromSourceLine() -> void:
 	gpLocal.gpAddEdge(gpLine)
 	gpLine.gpAttrs["medium"] = "NAOH 32%"
 	var gpPeer: GPPIDGraph = gpRig["peer"]
-	var gpVessel: GPPIDNode = gpPeer.gpNewNode("v-1", "LTANK001", "T-101",
+	var gpVessel: GPPIDNode = gpPeer.gpNewNode("v-1", "L-TANK-001", "T-101",
 		Vector2(400, 300), {})
 	gpPeer.gpAddNode(gpVessel)
 	var gpCmd: GPCrossSheetCreateCommand = GPCrossSheetCreateCommand.new(
@@ -324,7 +324,7 @@ func gpTestSourceEdgeIsPortDirected() -> void:
 	gpLocal.gpAddEdge(gpRef)
 	gpRef.gpAttrs["medium"] = "NAOH 32%"
 	var gpPeer: GPPIDGraph = gpRig["peer"]
-	var gpVessel: GPPIDNode = gpPeer.gpNewNode("v-1", "LTANK001", "T-101",
+	var gpVessel: GPPIDNode = gpPeer.gpNewNode("v-1", "L-TANK-001", "T-101",
 		Vector2(400, 300), {})
 	gpPeer.gpAddNode(gpVessel)
 	var gpCmd: GPCrossSheetCreateCommand = GPCrossSheetCreateCommand.new(
@@ -354,7 +354,7 @@ func gpTestPeerEdgeInheritsSourceTag() -> void:
 	gpLocal.gpAddEdge(gpLine)
 	gpLine.gpTag = "0101-PL-050-B1F-N"
 	var gpPeer: GPPIDGraph = gpRig["peer"]
-	var gpVessel: GPPIDNode = gpPeer.gpNewNode("v-1", "LTANK001", "T-101",
+	var gpVessel: GPPIDNode = gpPeer.gpNewNode("v-1", "L-TANK-001", "T-101",
 		Vector2(400, 300), {})
 	gpPeer.gpAddNode(gpVessel)
 	var gpCmd: GPCrossSheetCreateCommand = GPCrossSheetCreateCommand.new(
@@ -367,7 +367,7 @@ func gpTestPeerEdgeInheritsSourceTag() -> void:
 	# Mode A: nothing pre-exists; the peer inherits the number minted for the local segment.
 	# 模式 A：一切尚不存在；对端继承本端段刚铸出的号。
 	var gpRig2: Dictionary = _gpRig()
-	var gpVessel2: GPPIDNode = (gpRig2["peer"] as GPPIDGraph).gpNewNode("v-1", "LTANK001",
+	var gpVessel2: GPPIDNode = (gpRig2["peer"] as GPPIDGraph).gpNewNode("v-1", "L-TANK-001",
 		"T-101", Vector2(400, 300), {})
 	(gpRig2["peer"] as GPPIDGraph).gpAddNode(gpVessel2)
 	var gpCmd2: GPCrossSheetCreateCommand = GPCrossSheetCreateCommand.new(
@@ -403,7 +403,7 @@ func gpTestPresetFallsBackWhenTakenOnPeerSheet() -> void:
 	# The peer sheet ALREADY has a pipe numbered TAKEN-1.
 	# 对端图纸上**已有**一根 TAKEN-1 的管线。
 	var gpPeer: GPPIDGraph = gpRig["peer"]
-	var gpVessel: GPPIDNode = gpPeer.gpNewNode("v-1", "LTANK001", "T-101",
+	var gpVessel: GPPIDNode = gpPeer.gpNewNode("v-1", "L-TANK-001", "T-101",
 		Vector2(400, 300), {})
 	gpPeer.gpAddNode(gpVessel)
 	var gpOccupant: GPPIDEdge = gpPeer.gpNewEdge("e-x", "v-1", "v-1")
@@ -428,8 +428,8 @@ func gpTestPresetFallsBackWhenTakenOnPeerSheet() -> void:
 func gpTestPropagatedRetagKeepsFollowing() -> void:
 	var gpRig: Dictionary = _gpRig()
 	var gpLocal: GPPIDGraph = gpRig["local"]
-	var gpA: GPPIDNode = gpLocal.gpNewNode("a-1", "LTANK001", "T-1", Vector2.ZERO, {})
-	var gpB: GPPIDNode = gpLocal.gpNewNode("b-1", "LTANK001", "T-2", Vector2(90, 0), {})
+	var gpA: GPPIDNode = gpLocal.gpNewNode("a-1", "L-TANK-001", "T-1", Vector2.ZERO, {})
+	var gpB: GPPIDNode = gpLocal.gpNewNode("b-1", "L-TANK-001", "T-2", Vector2(90, 0), {})
 	gpLocal.gpAddNode(gpA)
 	gpLocal.gpAddNode(gpB)
 	var gpE: GPPIDEdge = gpLocal.gpNewEdge("e-1", "a-1", "b-1")
@@ -472,8 +472,8 @@ func gpTestPropagatedRetagKeepsFollowing() -> void:
 func gpTestAttrEraseResumesFollowing() -> void:
 	var gpRig: Dictionary = _gpRig()
 	var gpLocal: GPPIDGraph = gpRig["local"]
-	var gpA: GPPIDNode = gpLocal.gpNewNode("a-1", "LTANK001", "T-1", Vector2.ZERO, {})
-	var gpB: GPPIDNode = gpLocal.gpNewNode("b-1", "LTANK001", "T-2", Vector2(90, 0), {})
+	var gpA: GPPIDNode = gpLocal.gpNewNode("a-1", "L-TANK-001", "T-1", Vector2.ZERO, {})
+	var gpB: GPPIDNode = gpLocal.gpNewNode("b-1", "L-TANK-001", "T-2", Vector2(90, 0), {})
 	gpLocal.gpAddNode(gpA)
 	gpLocal.gpAddNode(gpB)
 	var gpE: GPPIDEdge = gpLocal.gpNewEdge("e-1", "a-1", "b-1")

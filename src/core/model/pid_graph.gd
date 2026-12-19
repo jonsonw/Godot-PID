@@ -97,7 +97,7 @@ var gpStandard: GPProjectStandard = null
 # 「取标准」这个动作本身才建立它，故从不编号的工程仍然不写出 `tag_rules` 键（ADR-36 D12 逐字节稳定）。
 var gpStandardProvider: Callable = Callable()
 
-# keyed by symbol id: {"LPUMP003": "-12093481"}.
+# keyed by symbol id: {"L-PUMP-003": "-12093481"}.
 # Comparing it against the live library on load is how a drawing can tell that a field was
 # added, renamed or deleted since it was saved — without that, "edit the library, every
 # project follows" would silently diverge from the archived values.

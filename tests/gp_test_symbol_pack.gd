@@ -93,8 +93,8 @@ func gpTestNormalizeEmptyGlyph() -> void:
 # Ids follow the project rule L/C/D + category + 3-digit sequence (see GPSymbolNaming).
 # id 遵循项目规则 L/C/D + 类别 + 三位序号（见 GPSymbolNaming）。
 const GP_LEGEND_IDS: Array[String] = [
-	"DGENERAL001", "DGENERAL002",  # 关键介质进/出口箭头 / essential-substance inlet/outlet arrows
-	"DGENERAL005", "DGENERAL006",  # 流向（主/支管段）/ direction-of-flow marks
+	"L-GENERAL-001", "L-GENERAL-002",  # 关键介质进/出口箭头 / essential-substance inlet/outlet arrows
+	"L-GENERAL-005", "L-GENERAL-006",  # 流向（主/支管段）/ direction-of-flow marks
 ]
 
 # Mountable parts that connect NOTHING. A manhole is an access opening in the wall — a person
@@ -105,7 +105,7 @@ const GP_LEGEND_IDS: Array[String] = [
 # 其标识改用自动编号的 manhole_id（「M1」「M2」……）（用户实测纠正：多出的端口圆点 +
 # 本应是「M1」处裸显 i18n 键）。
 const GP_PORTLESS_PART_IDS: Array[String] = [
-	"DGENERAL007",  # 人孔 / manhole
+	"L-GENERAL-007",  # 人孔 / manhole
 ]
 
 
@@ -131,7 +131,7 @@ func gpTestEveryBuiltinSymbolHasPorts() -> void:
 # 用户第三轮纠正，在 **pack 层**钉死：管嘴只朝**外**一个连接点；人孔显示自动编号「M1」
 # 而非其 i18n 键。
 func gpTestNozzleFacesOutwardAndAManholeIsNumberedNotKeyed() -> void:
-	var gpNoz: GPSymbolDef = _gpDefById("DGENERAL008")
+	var gpNoz: GPSymbolDef = _gpDefById("L-GENERAL-008")
 	if gpNoz == null:
 		return
 	gpEq(gpNoz.gpPorts.size(), 1, "a nozzle carries exactly ONE connection")
@@ -151,7 +151,7 @@ func gpTestNozzleFacesOutwardAndAManholeIsNumberedNotKeyed() -> void:
 	if gpDnSlot != null:
 		gpEq(gpDnSlot.gpFormat, "DN{prop:nominal_size}",
 			"the DN slot prefixes the value with DN")
-	var gpMh: GPSymbolDef = _gpDefById("DGENERAL007")
+	var gpMh: GPSymbolDef = _gpDefById("L-GENERAL-007")
 	if gpMh == null:
 		return
 	gpEq(gpMh.gpPorts.size(), 0, "a manhole carries no port at all")
@@ -191,7 +191,7 @@ func gpTestBuiltinDisplayNamesResolveBilingually() -> void:
 func gpTestMultiNozzleEquipment() -> void:
 	for gpD in _gpBuiltinDefs():
 		match gpD.gpId:
-			"DTANK001":  # 碟形封头容器 / vessel with dished heads
+			"L-TANK-001":  # 碟形封头容器 / vessel with dished heads
 				gpEq(gpD.gpPorts.size(), 4, "%s exposes four nozzles" % gpD.gpId)
 				gpEq(gpD.gpPortsOfType(GPPort.GP_NOZZLE).size(), 4,
 					"%s nozzles are all process nozzles" % gpD.gpId)
@@ -217,7 +217,7 @@ func gpTestMultiNozzleEquipment() -> void:
 # ACTUATOR 端子就再无可接之处 —— 而一个接不通的端口比没有端口更糟，因为连到它的每条信号线都合法，
 # 但模型里什么含义都没有。
 func gpTestValveActuatorTerminals() -> void:
-	var gpD: GPSymbolDef = _gpDefById("DGENERAL004")
+	var gpD: GPSymbolDef = _gpDefById("L-GENERAL-004")
 	gpCheck(gpD != null, "controlled actuator exists")
 	if gpD == null:
 		return
@@ -272,7 +272,7 @@ func gpTestValveActuatorTerminals() -> void:
 # 仪表气泡从下方取工艺信号（proc）并向外发出信号（sig）。C01 同时提供中控室与现场两种变体，
 # 两者行为必须一致。
 func gpTestInstrumentBubblesHaveProcessAndSignalPorts() -> void:
-	for gpId in ["DINSTRUMENT001", "DINSTRUMENT002"]:
+	for gpId in ["L-INSTRUMENT-001", "L-INSTRUMENT-002"]:
 		var gpD: GPSymbolDef = _gpDefById(gpId)
 		gpCheck(gpD != null, "symbol exists: %s" % gpId)
 		if gpD == null:
@@ -286,7 +286,7 @@ func gpTestInstrumentBubblesHaveProcessAndSignalPorts() -> void:
 # A tee is pierced by the main run and branches off it, so it gets three nozzles.
 # 三通被主管贯穿并向分支引出，故为三个管口。
 func gpTestTeeHasThreeNozzles() -> void:
-	var gpD: GPSymbolDef = _gpDefById("DGENERAL012")
+	var gpD: GPSymbolDef = _gpDefById("L-GENERAL-012")
 	gpCheck(gpD != null, "t-type connection exists")
 	if gpD == null:
 		return
@@ -299,7 +299,7 @@ func gpTestTeeHasThreeNozzles() -> void:
 # line can be routed through it by accident.
 # 盲板用于封堵法兰支管：它是 TERMINAL 而非管口，因此不会被误接工艺管线。
 func gpTestBlindCoverIsTerminalOnly() -> void:
-	var gpD: GPSymbolDef = _gpDefById("DGENERAL003")
+	var gpD: GPSymbolDef = _gpDefById("L-GENERAL-003")
 	gpCheck(gpD != null, "blind cover exists")
 	if gpD == null:
 		return
@@ -313,7 +313,7 @@ func gpTestBlindCoverIsTerminalOnly() -> void:
 # 人孔是设备壁上的**进出**孔 —— 过人不过管 —— 故任何类型的端口都没有，其标识是自动编号的
 # manhole_id（「M1」「M2」……）而非连接点（用户实测纠正）。
 func gpTestManholeIsTerminalOnly() -> void:
-	var gpD: GPSymbolDef = _gpDefById("DGENERAL007")
+	var gpD: GPSymbolDef = _gpDefById("L-GENERAL-007")
 	gpCheck(gpD != null, "manhole exists")
 	if gpD == null:
 		return
@@ -328,8 +328,8 @@ func gpTestManholeIsTerminalOnly() -> void:
 # 每个 C01 图元都带有从标准图实测的毫米尺寸（1 世界单位 = 1 mm）：容器 30x51 mm，
 # 而阀门仅 4x2 mm。钉住这一极端组合，可捕获「生成器把整包压成同一尺寸」的回归。
 func gpTestRealMillimetreSizesFromC01() -> void:
-	var gpTank: GPSymbolDef = _gpDefById("DTANK001")
-	var gpValve: GPSymbolDef = _gpDefById("DVALVE002")
+	var gpTank: GPSymbolDef = _gpDefById("L-TANK-001")
+	var gpValve: GPSymbolDef = _gpDefById("L-VALVE-002")
 	gpCheck(gpTank != null and gpValve != null, "vessel and ball valve exist")
 	# ⚠️ A1 REBASE (2026-10-16): the C01 real sizes were rebased ×2 in the manifest (60x102 /
 	# 8x4); the PROPORTIONS the assertions below pin are unchanged by a uniform scale.

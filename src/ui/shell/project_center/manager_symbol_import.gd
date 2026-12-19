@@ -42,50 +42,18 @@ func _gpRetranslate() -> void:
 	tooltip_text = I18n.gpTr("pc.import_symbol_tip")
 
 
-# Pick the source file, then hand the READING to io (GPSymbolPackImport) — the same
-# ui-picks / io-reads split as every other file path in the app.
-# 选择源文件，再把**读取**交给 io（GPSymbolPackImport）—— 与应用内其他文件路径相同的
-# 「ui 选 / io 读」分工。
+# Open the import wizard (W18 T2): sniff + route table with the FileDialog browse INSIDE it —
+# the host hands over the whole picking job and keeps zero import logic (ADR-52 D3 authority
+# paths run unchanged behind the wizard).
+# 打开导入向导（W18 T2）：嗅探 + 路由表，FileDialog 选择已内置其中 —— 宿主交出整个选择工作、
+# 自身零导入逻辑（ADR-52 D3 权威路径在向导背后原样运行）。
 func _gpPickFile() -> void:
 	var gpWin: Window = get_window()
 	if gpWin == null:
 		return
-	var gpDlg: FileDialog = FileDialog.new()
-	gpDlg.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	gpDlg.access = FileDialog.ACCESS_FILESYSTEM
-	gpDlg.add_filter("*.json", I18n.gpTr("symbol_import.filter_json"))
-	gpDlg.add_filter("*.svg", I18n.gpTr("symbol_import.filter_svg"))
-	gpDlg.file_selected.connect(_gpOnFilePicked)
-	# Same 1-arg vs 0-arg discipline as the coordinator host / 与项目内宿主同一条 1 参 vs 0 参纪律。
-	gpDlg.file_selected.connect(func(gpPicked: String) -> void: gpDlg.queue_free())
-	gpDlg.canceled.connect(gpDlg.queue_free)
-	gpWin.add_child(gpDlg)
-	gpDlg.popup_centered(Vector2i(720, 480))
-
-
-func _gpOnFilePicked(gpPath: String) -> void:
-	var gpRes: GPIOResult = GPSymbolPackImport.gpReadSource(gpPath)
-	if not gpRes.gpIsOk():
-		# The manager has no status line, so a rejected file gets a plain message box.
-		# 管理器没有状态行，被拒文件用普通消息框呈报。
-		_gpShowError(gpRes)
-		return
-	# 刻意不写类型标注：启动期不为可能永不打开的对话框解析符号编辑器子树（与
-	# symbol_library_coordinator 同一理由）。
-	# Deliberately UNTYPED: never resolve the dialog subtree at startup for a dialog the
-	# user may never open (same rationale as symbol_library_coordinator).
-	var gpDlg = (load("res://src/ui/dialogs/symbol_import_dialog.gd") as GDScript).gpOpen(
-		get_window(), gpRes.gpPayload as GPSymbolPackDraft, gpPath)
-	# The dialog persists and registers on its own; nothing to wire here — the manager has
-	# no palette. / 对话框自行落盘并注册；此处无需接线 —— 管理器没有图元库面板。
-
-
-func _gpShowError(gpRes: GPIOResult) -> void:
-	var gpBox: AcceptDialog = AcceptDialog.new()
-	gpBox.title = I18n.gpTr("pc.import_symbol")
-	gpBox.dialog_text = gpRes.gpText(I18n.gpTr)
-	var gpWin: Window = get_window()
-	gpWin.add_child(gpBox)
-	gpBox.popup_centered()
-	gpBox.confirmed.connect(gpBox.queue_free)
-	gpBox.canceled.connect(gpBox.queue_free)
+	# 刻意不写类型标注：启动期不为可能永不打开的向导解析子树（与 symbol_import_dialog 同一理由）。
+	# Deliberately UNTYPED: never resolve the wizard subtree at startup for a wizard the user
+	# may never open (same rationale as symbol_import_dialog).
+	(load("res://src/ui/dialogs/import_wizard_dialog.gd") as GDScript).gpOpen(gpWin)
+	# The wizard persists and registers on its own; nothing to wire here — the manager has
+	# no palette. / 向导自行落盘并注册；此处无需接线 —— 管理器没有图元库面板。

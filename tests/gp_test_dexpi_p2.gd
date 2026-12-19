@@ -26,12 +26,12 @@ static func _gpSheet() -> GPSheet:
 # 一台位于已知位置、带旋转与镜像的泵，外加一个纯呈现的箭头。
 static func _gpGraph() -> GPPIDGraph:
 	var gpGraph: GPPIDGraph = GPPIDGraph.new()
-	var gpPump: GPPIDNode = gpGraph.gpNewNode("n1", "DPUMP001", "P-1001", Vector2(150.0, 120.0))
+	var gpPump: GPPIDNode = gpGraph.gpNewNode("n1", "L-PUMP-001", "P-1001", Vector2(150.0, 120.0))
 	gpPump.gpUid = "doc-n1"
 	gpPump.gpRotationDeg = 90.0
 	gpPump.gpFlipped = true
 	gpGraph.gpAddNode(gpPump)
-	var gpArrow: GPPIDNode = gpGraph.gpNewNode("n2", "DGENERAL001", "", Vector2(40.0, 60.0))
+	var gpArrow: GPPIDNode = gpGraph.gpNewNode("n2", "L-GENERAL-001", "", Vector2(40.0, 60.0))
 	gpArrow.gpUid = "doc-n2"
 	gpGraph.gpAddNode(gpArrow)
 	return gpGraph
@@ -61,7 +61,7 @@ func gpTestGraphicsAreCollected() -> void:
 func gpTestPresentationOnlySymbolsStillGetGraphics() -> void:
 	var gpUsages: Array = _gpMid().get(GPDexpiExporter.GP_KEY_USAGES, []) as Array
 	var gpArrowUsage: Dictionary = (gpUsages[1] as Dictionary)
-	gpEq(str(gpArrowUsage.get("shape_id", "")), "DGENERAL001", "the arrow keeps its shape")
+	gpEq(str(gpArrowUsage.get("shape_id", "")), "L-GENERAL-001", "the arrow keeps its shape")
 	gpEq(str(gpArrowUsage.get("item_id", "")), "",
 		"a presentation-only usage carries NO ItemID (it has no concept object)")
 	var gpPumpUsage: Dictionary = gpUsages[0] as Dictionary
@@ -72,7 +72,7 @@ func gpTestPresentationOnlySymbolsStillGetGraphics() -> void:
 # 缩放是**推导**出来的，而非假设：单位框 0..100 拉伸到 gpDefaultSize。
 func gpTestUsageScaleIsDerivedFromTheSymbolSize() -> void:
 	var gpUsage: Dictionary = (_gpMid().get(GPDexpiExporter.GP_KEY_USAGES, []) as Array)[0] as Dictionary
-	var gpDef: GPSymbolDef = GPSymbolLibrary.gpFindById("DPUMP001")
+	var gpDef: GPSymbolDef = GPSymbolLibrary.gpFindById("L-PUMP-001")
 	if gpDef == null:
 		gpCheck(true, "library unavailable in this run; scale falls back to 1.0")
 		return
@@ -93,8 +93,8 @@ func gpTestDocumentIsReadableWithGraphics() -> void:
 func gpTestShapeCatalogueIsEmitted() -> void:
 	var gpText: String = _gpXml()
 	gpCheck(gpText.contains("<ShapeCatalogue Name=\"G-PID\">"), "the catalogue is emitted")
-	gpCheck(gpText.contains("<Shape Name=\"DPUMP001\">"), "the pump glyph is in the catalogue")
-	gpCheck(gpText.contains("<Shape Name=\"DGENERAL001\">"), "the arrow glyph is too")
+	gpCheck(gpText.contains("<Shape Name=\"L-PUMP-001\">"), "the pump glyph is in the catalogue")
+	gpCheck(gpText.contains("<Shape Name=\"L-GENERAL-001\">"), "the arrow glyph is too")
 	gpCheck(gpText.contains("</ShapeCatalogue>"), "the catalogue is closed")
 
 
@@ -167,7 +167,7 @@ func gpTestClosedPolygonsRepeatTheFirstPoint() -> void:
 func gpTestShapeUsageCarriesPose() -> void:
 	var gpText: String = _gpXml()
 	gpCheck(gpText.contains("<ShapeUsage ID="), "usages are emitted")
-	gpCheck(gpText.contains("Shape=\"DPUMP001\""), "the usage references its shape")
+	gpCheck(gpText.contains("Shape=\"L-PUMP-001\""), "the usage references its shape")
 	gpCheck(gpText.contains("ItemID=\"doc-n1\""), "the equipment usage links to the object")
 	# Position: concept (150,120) -> file (150,-120).
 	# 位置：概念 (150,120) -> 文件 (150,-120)。

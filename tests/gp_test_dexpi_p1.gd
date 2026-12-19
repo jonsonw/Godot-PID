@@ -26,12 +26,12 @@ static func _gpSampleGraph() -> GPPIDGraph:
 	# reason — worth stating explicitly because the two calls look redundant.
 	# gpNewNode() 只**构造**节点；把它放进图的是 gpAddNode()。漏掉后者会得到一个空图，
 	# 使下游每条断言都因错误的原因失败 —— 值得显式说明，因为这两次调用看起来是冗余的。
-	var gpPump: GPPIDNode = gpGraph.gpNewNode("n1", "DPUMP001", "P-1001", Vector2(100.0, 100.0))
+	var gpPump: GPPIDNode = gpGraph.gpNewNode("n1", "L-PUMP-001", "P-1001", Vector2(100.0, 100.0))
 	gpPump.gpUid = "doc-n1"
 	gpPump.gpNames = {"zh_CN": "离心泵", "en_US": "Centrifugal pump"}
 	gpPump.gpProps = {"design_pressure": 1.0, "volume": 12.5}
 	gpGraph.gpAddNode(gpPump)
-	var gpTank: GPPIDNode = gpGraph.gpNewNode("n2", "DTANK001", "T-1002", Vector2(300.0, 200.0))
+	var gpTank: GPPIDNode = gpGraph.gpNewNode("n2", "L-TANK-001", "T-1002", Vector2(300.0, 200.0))
 	gpTank.gpUid = "doc-n2"
 	gpTank.gpProps = {"design_temp": 100.0}
 	gpGraph.gpAddNode(gpTank)
@@ -131,7 +131,7 @@ func gpTestProjectionKeepsDiagramInConceptCoordinates() -> void:
 # 纯图形条目仅属呈现，不得变成概念对象。
 func gpTestAnnotationsAreSkippedNotExported() -> void:
 	var gpGraph: GPPIDGraph = _gpSampleGraph()
-	var gpArrow: GPPIDNode = gpGraph.gpNewNode("n9", "DGENERAL001", "", Vector2(10.0, 10.0))
+	var gpArrow: GPPIDNode = gpGraph.gpNewNode("n9", "L-GENERAL-001", "", Vector2(10.0, 10.0))
 	gpArrow.gpUid = "doc-n9"
 	gpGraph.gpAddNode(gpArrow)
 	var gpMid: Dictionary = GPDexpiExporter.gpFromGraph(gpGraph, _gpSampleSheet())

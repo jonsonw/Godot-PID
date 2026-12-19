@@ -9,16 +9,17 @@ extends RefCounted
 # 门禁可 headless 钉死分类数学；图纸管理预览与将来的设备表导出复用**同一组数字**。
 #
 # WHERE THE CATEGORY COMES FROM / 类别从哪里来：
-# A symbol id is <source letter><CATEGORY CODE><3-digit sequence> (GPSymbolNaming is the one
-# authority): DPUMP001 -> PUMP, CPUMP003 -> PUMP, LHEAT002 -> HEAT. The category code is ALREADY
-# in the id, so classification is a parse, not a per-symbol lookup table that would drift from
-# the packs. User decision (2026-11-10): majors = 泵 PUMP / 塔 COLUMN / 换热器 HEAT / 容器 VESSEL /
-# 储罐 TANK. Codes with no row (VALVE, GENERAL, INSTRUMENT, …) are simply not major equipment.
-# 图元 id 即 <来源码><类别码><三位序号>（GPSymbolNaming 是唯一权威）：DPUMP001 -> PUMP、
-# CPUMP003 -> PUMP、LHEAT002 -> HEAT。类别码**已存在于 id 中**，分类是解析而非一张会与
-# 图元包漂移的逐符号查找表。用户拍板（2026-11-10）：主要设备 = 泵 PUMP / 塔 COLUMN /
-# 换热器 HEAT / 容器 VESSEL / 储罐 TANK。表中无行的类别码（VALVE、GENERAL、INSTRUMENT…）
-# 就不是主要设备。
+# A symbol id is <source>-<CATEGORY CODE>-<sequence> (GPSymbolNaming is the one authority,
+# ADR-53): L-PUMP-001 -> PUMP, UC-PUMP-003 -> PUMP, L-HEAT-002 -> HEAT. The category code is
+# ALREADY in the id, so classification is a parse, not a per-symbol lookup table that would
+# drift from the packs. Pre-v2 no-separator ids ("DPUMP001") are migrated first. User
+# decision (2026-11-10): majors = 泵 PUMP / 塔 COLUMN / 换热器 HEAT / 容器 VESSEL / 储罐 TANK.
+# Codes with no row (VALVE, GENERAL, INSTRUMENT, …) are simply not major equipment.
+# 图元 id 即 <来源>-<类别码>-<序号>（GPSymbolNaming 是唯一权威，ADR-53）：L-PUMP-001 ->
+# PUMP、UC-PUMP-003 -> PUMP、L-HEAT-002 -> HEAT。类别码**已存在于 id 中**，分类是解析而非
+# 一张会与图元包漂移的逐符号查找表。v2 前无分隔符 id（"DPUMP001"）先经迁移。用户拍板
+#（2026-11-10）：主要设备 = 泵 PUMP / 塔 COLUMN / 换热器 HEAT / 容器 VESSEL / 储罐 TANK。
+# 表中无行的类别码（VALVE、GENERAL、INSTRUMENT…）就不是主要设备。
 #
 # MOUNTED CHILDREN / 挂载子件：
 # A node with a non-empty gpParentUid is an ATTACHMENT (nozzle, manhole, actuator) of some host
@@ -41,17 +42,30 @@ const GP_EQUIPMENT_CODES: Dictionary = {
 }
 
 
-# Extract the category code from a symbol id: skip the source letter, collect A-Z until a digit.
-# Tolerant of lower case (ids are canonical upper, but a hand-edited archive should still
-# classify rather than silently fall out). No letters -> "" (e.g. "D123", "").
-# 从图元 id 提取类别码：跳过来源码字母，收集 A-Z 直到遇数字。容忍小写（id 规范为大写，但
-# 手改过的存档也应被分类而不是静默落空）。无字母 -> ""（如 "D123"、""）。
+# Extract the category code from a symbol id. Authority path: upper-case, migrate (pre-v2
+# no-separator ids like "DPUMP001" first), then parse via GPSymbolNaming. Fallback for
+# non-canonical ids (e.g. "D123", "X"): skip the leading source letter, collect A-Z until a
+# digit. No letters -> "".
+# 从图元 id 提取类别码。权威路径：先大写归一，再迁移（v2 前无分隔符 id 如 "DPUMP001"），
+# 经 GPSymbolNaming 解析。非规范 id（如 "D123"、"X"）回退：跳过前导来源字母，收集 A-Z 直到
+# 遇数字。无字母 -> ""。
 static func gpCategoryCode(gpSymbolId: String) -> String:
-	if gpSymbolId.length() < 2:
+	if gpSymbolId.is_empty():
 		return ""
+	# Upper-case first: hand-edited archives may carry lower-case ids, and both the
+	# migration table and the parsers are upper-case-only by rule.
+	# 先大写归一：手改存档可能携带小写 id，而迁移表与解析器按规则均为仅大写。
+	var gpUpper: String = gpSymbolId.to_upper()
+	var gpParsed: Dictionary = GPSymbolNaming.gpParse(GPSymbolNaming.gpMigrate(gpUpper))
+	if not gpParsed.is_empty():
+		return str(gpParsed["category"])
+	# Tolerant fallback for non-canonical ids (e.g. "D123", "X", loose fixture ids): skip
+	# the leading source letter, collect A-Z until a digit — the historical semantics.
+	# 非规范 id 的宽容回退（如 "D123"、"X"、松散测试桩）：跳过前导来源字母，收集 A-Z 直到
+	# 遇数字 —— 即历史语义。
 	var gpCode: String = ""
-	for gpI: int in range(1, gpSymbolId.length()):
-		var gpCh: String = gpSymbolId[gpI].to_upper()
+	for gpI: int in range(1, gpUpper.length()):
+		var gpCh: String = gpUpper[gpI]
 		if gpCh >= "A" and gpCh <= "Z":
 			gpCode += gpCh
 		else:

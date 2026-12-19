@@ -30,8 +30,8 @@ extends RefCounted
 # follow the project's L/C/D naming rule (ADR-17) like every other built-in symbol.
 # 定义 id。「L」= 内置库来源码，「OFFPAGE」= 类别码，故二者与其他内置图元一样遵守项目 L/C/D
 # 命名规则（ADR-17）。
-const GP_ID_PIPE: String = "LOFFPAGE001"
-const GP_ID_SIGNAL: String = "LOFFPAGE002"
+const GP_ID_PIPE: String = "L-OFFPAGE-001"
+const GP_ID_SIGNAL: String = "L-OFFPAGE-002"
 
 # The category key. Drives the palette group, the nominal envelope and the tag tier table.
 # 类别键。驱动图元库分组、标称包络与字高档位表。

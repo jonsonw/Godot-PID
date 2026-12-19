@@ -403,9 +403,11 @@ def main():
         "standard_ref": "DEXPI / ISO 10628",
         "license": "CC BY 4.0 (DEXPI example drawing)",
         "upstream_author": "DEXPI initiative",
-        # Source code "D" keeps DEXPI ids out of the ISO namespace (LVALVE001 vs DVALVE001).
-        # 来源码 "D" 使 DEXPI 的 id 与 ISO 命名空间互不重叠。
-        "source_code": "D",
+        # Source code "L" (ADR-53): DEXPI is a built-in pack and lives in the Library
+        # namespace — built-ins no longer name WHICH standard they carry.
+        # 来源码 "L"（ADR-53）：DEXPI 是内置包，归入 Library 命名空间 —— 内置来源不再
+        # 标明携带的是哪套标准。
+        "source_code": "L",
         # Display names resolve through I18n as "dexpi.<id>", giving the palette a real
         # 中文 / English pair instead of a single hard-coded string.
         # 显示名经 I18n 以 "dexpi.<id>" 解析，使图元库获得真正的中英对照，而非单语硬编码。

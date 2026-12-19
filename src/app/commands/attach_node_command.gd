@@ -22,8 +22,8 @@ extends GPCommand
 # 与 GPAddNodeCommand 相同：保留所创建的对象，故重做会以相同 id 重新加入同一对象。
 # 重跑 gpExecute() 会铸造新 id 并静默破坏引用。
 
-# Symbol definition id to instantiate (e.g. "DGENERAL008").
-# 要实例化的图元定义 id（如 "DGENERAL008"）。
+# Symbol definition id to instantiate (e.g. "L-GENERAL-008").
+# 要实例化的图元定义 id（如 "L-GENERAL-008"）。
 var gpSymbolId: String = ""
 
 # Host node the new child is mounted on.

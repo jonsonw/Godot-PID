@@ -893,8 +893,8 @@ func _gpPortHostDef() -> GPSymbolDef:
 
 
 # A 4x2 NOZZLE with a port at EACH end — equip facing the host, pipe facing outboard. The real
-# DGENERAL008 in miniature, and the smallest thing that can expose the pick-radius conflict.
-# 一支 4x2 的管嘴，**两端**各一个端口 —— equip 朝向宿主、pipe 朝外。即真实 DGENERAL008 的缩微版，
+# L-GENERAL-008 in miniature, and the smallest thing that can expose the pick-radius conflict.
+# 一支 4x2 的管嘴，**两端**各一个端口 —— equip 朝向宿主、pipe 朝外。即真实 L-GENERAL-008 的缩微版，
 # 也是能暴露「拾取半径冲突」的最小构造。
 func _gpPortNozzleDef() -> GPSymbolDef:
 	var gpD: GPSymbolDef = GPSymbolDef.new()
@@ -1180,7 +1180,7 @@ func gpTestAttachMintsTheNextPartNumber() -> void:
 	var gpCtx: GPCommandContext = _gpCtx(gpG)
 	# The real pack defs carry the contract, so the real ids drive the real behaviour.
 	# 真实 pack 定义自带契约，故用真实 id 驱动真实行为。
-	var gpCmd: GPAttachNodeCommand = GPAttachNodeCommand.new("DGENERAL008", "H", "top", "")
+	var gpCmd: GPAttachNodeCommand = GPAttachNodeCommand.new("L-GENERAL-008", "H", "top", "")
 	gpCheck(gpCmd.gpExecute(gpCtx), "attaching a nozzle succeeds")
 	var gpN: GPPIDNode = gpG.gpGetNode(gpCmd.gpCreatedId)
 	gpCheck(gpN != null, "the new nozzle exists")
@@ -1189,10 +1189,10 @@ func gpTestAttachMintsTheNextPartNumber() -> void:
 			"a nozzle attached to an empty host is numbered N1 automatically")
 	# A sibling holding N4 forces the next attach past it.
 	# 占用 N4 的兄弟件迫使下一次挂载跳过它。
-	var gpSib: GPPIDNode = _gpMounted("S", "DGENERAL008", "H", "t2")
+	var gpSib: GPPIDNode = _gpMounted("S", "L-GENERAL-008", "H", "t2")
 	gpSib.gpProps["nozzle_id"] = "N4"
 	gpG.gpAddNode(gpSib)
-	var gpCmd2: GPAttachNodeCommand = GPAttachNodeCommand.new("DGENERAL008", "H", "top", "")
+	var gpCmd2: GPAttachNodeCommand = GPAttachNodeCommand.new("L-GENERAL-008", "H", "top", "")
 	gpCheck(gpCmd2.gpExecute(gpCtx), "attaching a second nozzle succeeds")
 	var gpN2: GPPIDNode = gpG.gpGetNode(gpCmd2.gpCreatedId)
 	gpCheck(gpN2 != null, "the second nozzle exists")
@@ -1201,7 +1201,7 @@ func gpTestAttachMintsTheNextPartNumber() -> void:
 			"the second nozzle skips the taken N4 — no duplicate inside the host")
 	# The manhole series is independent: M1 even though N1/N5 exist.
 	# 人孔系列独立：即便 N1/N5 已存在也拿到 M1。
-	var gpCmd3: GPAttachNodeCommand = GPAttachNodeCommand.new("DGENERAL007", "H", "side", "")
+	var gpCmd3: GPAttachNodeCommand = GPAttachNodeCommand.new("L-GENERAL-007", "H", "side", "")
 	gpCheck(gpCmd3.gpExecute(gpCtx), "attaching a manhole succeeds")
 	var gpN3: GPPIDNode = gpG.gpGetNode(gpCmd3.gpCreatedId)
 	gpCheck(gpN3 != null, "the new manhole exists")

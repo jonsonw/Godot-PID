@@ -103,6 +103,12 @@ func gpText(gpTr: Callable) -> String:
 	var gpBase: String = str(gpTr.call(gpMessageKey))
 	if gpDetail == "":
 		return gpBase
+	# A message template that carries its own %s slot gets the detail SUBSTITUTED into it
+	# ("Pack validation failed: <detail>"); anything else keeps the "key: detail" append form.
+	# 自带 %s 槽位的文案把 detail **填入**槽位（「图元包校验未通过：<detail>」）；其余保持
+	# 「键文本: detail」的追加形态。
+	if gpBase.contains("%s"):
+		return gpBase % gpDetail
 	return "%s: %s" % [gpBase, gpDetail]
 
 

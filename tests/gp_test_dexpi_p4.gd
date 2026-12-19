@@ -22,10 +22,10 @@ static func _gpSheet() -> GPSheet:
 
 static func _gpGraph() -> GPPIDGraph:
 	var gpGraph: GPPIDGraph = GPPIDGraph.new()
-	var gpPump: GPPIDNode = gpGraph.gpNewNode("n1", "DPUMP001", "P-1001", Vector2(100.0, 80.0))
+	var gpPump: GPPIDNode = gpGraph.gpNewNode("n1", "L-PUMP-001", "P-1001", Vector2(100.0, 80.0))
 	gpPump.gpUid = "doc-n1"
 	gpGraph.gpAddNode(gpPump)
-	var gpTank: GPPIDNode = gpGraph.gpNewNode("n2", "DTANK001", "T-1002", Vector2(280.0, 200.0))
+	var gpTank: GPPIDNode = gpGraph.gpNewNode("n2", "L-TANK-001", "T-1002", Vector2(280.0, 200.0))
 	gpTank.gpUid = "doc-n2"
 	gpGraph.gpAddNode(gpTank)
 	var gpEdge: GPPIDEdge = GPPIDEdge.new()

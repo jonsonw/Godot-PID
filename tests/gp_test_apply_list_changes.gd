@@ -6,7 +6,7 @@ extends "res://tests/gp_test.gd"
 func _gpNode(gpId: String, gpTag: String) -> GPPIDNode:
 	var gpN: GPPIDNode = GPPIDNode.new()
 	gpN.gpInstanceId = gpId
-	gpN.gpSymbolId = "DPUMP001"
+	gpN.gpSymbolId = "L-PUMP-001"
 	gpN.gpTag = gpTag
 	gpN.gpNames["zh"] = "泵"
 	gpN.gpProps["material"] = "碳钢"

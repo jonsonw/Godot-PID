@@ -122,7 +122,9 @@ const GP_METHOD_PREFIX: String = "gpTest"
 # T-4 自审回避 / 退回重走 / 未指派级 / 归一化 / 出图闸 flow_pending 迁移语义 / io 往返）。
 # 147 = 146 + gp_test_svg_import.gd（W17 / ADR-51 D2 SVG 解析器语义 / 归一化契约 /
 # 包草稿校验 / py-gd 抽样比对钉 / core 纯度钉）。
-const GP_EXPECTED_SUITES: int = 147
+# 148 = 147 + gp_test_dxf_parser.gd（W18 任务 4 / ADR-52 D3 DXF 解析器骨架：py-gd parity
+# 全量比对钉 / 实体语义 / 诚实失败码 / core 纯度钉）。
+const GP_EXPECTED_SUITES: int = 148
 
 # Engine errors the legacy suites are *expected* to emit. GUT fails any test that leaves an
 # error unhandled, so these are marked handled explicitly (see _gpHandleExpectedErrors).
@@ -135,6 +137,17 @@ const GP_EXPECTED_ERRORS: Array = [
 	# 时 Godot 4.7 会打印该 condition。headless 下节点从未真正收到 NOTIFICATION_DRAW，
 	# 这是测试**主动**触发的绘制路径，非产品回归；run_core_tests.gd（权威门禁）零错误。
 	'Condition "!drawing" is true.',
+	# 同一绘制路径的引擎长句措辞（4.7 实际输出）：与上一条短句属同一 condition，两个文案
+	# 并列收录以兼容引擎措辞差异（2026-12-16 措辞核查，stash 基线同样产生该错误）。
+	# The same draw path in the engine's long-sentence wording (actual 4.7 output): same
+	# condition as above; both wordings are kept so either variant is handled.
+	"Drawing is only allowed inside this node's `_draw()`, functions connected to its `draw` signal, or when it receives NOTIFICATION_DRAW.",
+	# built_in_strtod 的超大指数告警（测试夹具解析含超大指数的数值文本时引擎打印；
+	# 2026-12-16 stash 基线核查：基线同样产生 18 条，属环境漂移而非 v2 回归）。
+	# built_in_strtod huge-exponent warning (fixtures parse numeric text with huge
+	# exponents; stash-baseline check on 2026-12-16 shows the same 18 on the pre-v2 tree —
+	# environmental drift, not a v2 regression).
+	"Exponent too high",
 ]
 
 

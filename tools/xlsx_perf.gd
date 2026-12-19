@@ -17,7 +17,7 @@ func _initialize() -> void:
 		for i in range(n):
 			var node := GPPIDNode.new()
 			node.gpInstanceId = "p%d" % i
-			node.gpSymbolId = "DPUMP001"
+			node.gpSymbolId = "L-PUMP-001"
 			node.gpTag = "P-%d" % (i + 1)
 			node.gpPosition = Vector2(100 + (i % 100) * 10, 100 + (i / 100) * 10)
 			s.gpGraph.gpAddNode(node)
@@ -25,7 +25,7 @@ func _initialize() -> void:
 		var res: GPIOResult = GPXlsxExport.gpExportLists([s], GPSymbolLibrary.gpDefaultDefs(), {
 			"lists": ["equipment"], "output_dir": OUT, "name_prefix": "PERF%d" % n,
 			"locale": "zh", "include_empty": true,
-			"type_labels": {"DPUMP001": "离心泵"},
+			"type_labels": {"L-PUMP-001": "离心泵"},
 		})
 		var ms := Time.get_ticks_msec() - t0
 		print("PERF n=", n, " ok=", res.gpIsOk(), " ms=", ms,

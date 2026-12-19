@@ -16,6 +16,10 @@ extends "res://tests/gp_test.gd"
 # 重新钉值。容差说明：python 保留 3 位小数；采样段数两侧一致。
 
 const GP_PARITY_FIXTURE: String = "res://tests/fixtures/svg_parity_sample.svg"
+# DXF parity fixture shared with gp_test_dxf_parser.gd (W18 task 4 io wiring).
+# 与 gp_test_dxf_parser.gd 共用的 DXF parity 夹具（W18 任务 4 io 接线）。
+const GP_DXF_FIXTURE: String = "res://tests/fixtures/dxf_parity_sample.dxf"
+const GP_DXF_BLOCKS_FIXTURE: String = "res://tests/fixtures/dxf_parity_blocks.dxf"
 
 
 # Parser basics: a closed path through a translate+scale group survives with correct geometry.
@@ -482,9 +486,9 @@ func gpTestImportHonestFailures() -> void:
 # store 能读回该文件。user:// 跨运行持久，故测试 id 前后各清场一次。
 func gpTestImportPersistRoundTrip() -> void:
 	_gpResetCounters()
-	var gpTestId: String = "CTEST990"
+	var gpTestId: String = "UC-TEST-990"
 	gpCheck(GPSymbolPackStore.gpDelete(gpTestId), "pre-clean the test id")
-	var gpPack: Dictionary = _gpMiniPack("CTRUST000")
+	var gpPack: Dictionary = _gpMiniPack("UC-TRUST-000")
 	var gpRes: GPIOResult = GPSymbolPackImport.gpPersist(gpPack, gpTestId)
 	gpCheck(gpRes.gpIsOk(), "persist succeeds")
 	var gpFound: GPSymbolPack = null
@@ -501,24 +505,27 @@ func gpTestImportPersistRoundTrip() -> void:
 	gpCheck(GPSymbolPackStore.gpDelete(gpTestId), "post-clean the test id")
 
 
-# Window-rule pins (ADR-48 + the X-key iron law) on the import dialog, source-scanned with
-# comments stripped (the bilingual comments legitimately mention the patterns).
-# 导入对话框的窗口准则钉（ADR-48 + X 键铁律），剥注释后扫源码（双语注释合法提及这些模式）。
+# Window-rule pins (ADR-48 + the X-key iron law) on the import dialog AND the W18 import
+# wizard, source-scanned with comments stripped (the bilingual comments legitimately mention
+# the patterns).
+# 导入对话框与 W18 导入向导的窗口准则钉（ADR-48 + X 键铁律），剥注释后扫源码
+#（双语注释合法提及这些模式）。
 func gpTestImportDialogWindowPins() -> void:
 	_gpResetCounters()
-	var gpFa: FileAccess = FileAccess.open("res://src/ui/dialogs/symbol_import_dialog.gd",
-		FileAccess.READ)
-	gpCheck(gpFa != null, "dialog source readable")
-	if gpFa == null:
-		return
-	var gpCode: String = _gpStripComments(gpFa.get_as_text())
-	gpFa.close()
-	gpCheck(gpCode.find("close_requested.connect(_gpOnCancel)") != -1,
-		"X-key iron law: close_requested wired to cancel")
-	gpCheck(gpCode.find("PRESET_FULL_RECT") != -1, "content root is FULL_RECT")
-	gpCheck(gpCode.find("gpPopupContentFitted") != -1,
-		"shown through the one ADR-48 entry (unresizable=false inside)")
-	gpCheck(gpCode.find("unresizable = true") == -1, "never resizable")
+	for gpPath in ["res://src/ui/dialogs/symbol_import_dialog.gd",
+			"res://src/ui/dialogs/import_wizard_dialog.gd"]:
+		var gpFa: FileAccess = FileAccess.open(gpPath, FileAccess.READ)
+		gpCheck(gpFa != null, "dialog source readable: %s" % gpPath)
+		if gpFa == null:
+			continue
+		var gpCode: String = _gpStripComments(gpFa.get_as_text())
+		gpFa.close()
+		gpCheck(gpCode.find("close_requested.connect(_gpOnCancel)") != -1,
+			"X-key iron law: close_requested wired to cancel (%s)" % gpPath)
+		gpCheck(gpCode.find("PRESET_FULL_RECT") != -1, "content root is FULL_RECT (%s)" % gpPath)
+		gpCheck(gpCode.find("gpPopupContentFitted") != -1,
+			"shown through the one ADR-48 entry (unresizable=false inside) (%s)" % gpPath)
+		gpCheck(gpCode.find("unresizable = true") == -1, "never resizable (%s)" % gpPath)
 
 
 # io purity钉: the importer may use GPFileGateway but never autoloads or UI types.
@@ -533,6 +540,23 @@ func gpTestImportIoPurity() -> void:
 	gpFa.close()
 	for gpTok in ["I18n", "GPEventBus", "GPMainWindow", "GPShellHost", "extends Window"]:
 		gpCheck(gpCode.find(gpTok) == -1, "importer must not reference %s" % gpTok)
+
+
+# Route-table purity (W18 T2): the core router stays string-only — no FileAccess, no autoloads,
+# no widget types. It must be pinnable without any Window.
+# 路由表纯度（W18 T2）：core 路由器保持纯字符串 —— 不碰 FileAccess、不引用 autoload、
+# 不引用控件类型。必须可在无任何窗口的情况下钉测。
+func gpTestImportRoutesPurity() -> void:
+	_gpResetCounters()
+	var gpFa: FileAccess = FileAccess.open("res://src/core/service/import_routes.gd",
+		FileAccess.READ)
+	gpCheck(gpFa != null, "route source readable")
+	if gpFa == null:
+		return
+	var gpCode: String = _gpStripComments(gpFa.get_as_text())
+	gpFa.close()
+	for gpTok in ["FileAccess", "GPFileGateway", "I18n", "Control", "Window"]:
+		gpCheck(gpCode.find(gpTok) == -1, "router must not reference %s" % gpTok)
 
 
 # W17 D3 acceptance fix (2026-12-10): FileDialog.file_selected carries the picked path
@@ -566,7 +590,7 @@ func gpTestCanonicalizeEnvelope() -> void:
 	_gpResetCounters()
 	var gpRawDef: GPSymbolDef = GPSymbolDef.new()
 	gpRawDef.gpFromDict({
-		"id": "CVALVE001",
+		"id": "UC-VALVE-001",
 		"display_name": "Tiny",
 		"category": "valve",
 		"default_size": [12.0, 12.0],
@@ -580,7 +604,7 @@ func gpTestCanonicalizeEnvelope() -> void:
 	var gpEnv: Vector2 = GPSymbolCategories.gpSizeFor("valve", {})
 	var gpCanon: GPSymbolDef = GPSymbolLibrary.gpCanonicalize(gpRawDef)
 	gpEq(gpCanon.gpDefaultSize, gpEnv, "size = category envelope (never the 12x12 source square)")
-	gpEq(gpCanon.gpId, "CVALVE001", "identity kept")
+	gpEq(gpCanon.gpId, "UC-VALVE-001", "identity kept")
 	gpEq(gpCanon.gpPorts.size(), 2, "ports kept")
 	if gpCanon.gpPorts.size() == 2:
 		var gpP1: GPPort = gpCanon.gpPorts[0] as GPPort
@@ -594,6 +618,209 @@ func gpTestCanonicalizeEnvelope() -> void:
 	# EXPLICIT 尺寸是作者意图：原样直通。
 	gpRawDef.gpSizeMode = GPSymbolDef.GP_SIZE_MODE_EXPLICIT
 	gpCheck(GPSymbolLibrary.gpCanonicalize(gpRawDef) == gpRawDef, "EXPLICIT def passes through")
+
+
+# W18 T3 (DP-1): a multi-symbol batch lands as ONE pack; ids verified (valid v2, unique),
+# scalar sizes normalized, the store reads it back — and the wizard route table pins.
+# W18 T3（DP-1）：多图元批落为**单包**；id 校验（合法 v2、包内唯一）、标量尺寸归一、store
+# 可读回 —— 外加向导路由表钉。
+func gpTestImportPersistMultiRoundTrip() -> void:
+	_gpResetCounters()
+	var gpIds: Array[String] = ["UC-TEST-991", "UC-TEST-992"]
+	for gpId in gpIds:
+		gpCheck(GPSymbolPackStore.gpDelete(gpId), "pre-clean %s" % gpId)
+	var gpPack: Dictionary = _gpMiniPack("")
+	var gpSymA: Dictionary = (_gpMiniPack("UC-TEST-991")["symbols"] as Array)[0] as Dictionary
+	var gpSymB: Dictionary = (_gpMiniPack("UC-TEST-992")["symbols"] as Array)[0] as Dictionary
+	gpPack["symbols"] = [gpSymA, gpSymB]
+	var gpRes: GPIOResult = GPSymbolPackImport.gpPersistMulti(gpPack)
+	gpCheck(gpRes.gpIsOk(), "multi persist succeeds: " + gpRes.gpToString())
+	if not gpRes.gpIsOk():
+		for gpId in gpIds:
+			GPSymbolPackStore.gpDelete(gpId)
+		return
+	var gpFound: GPSymbolPack = null
+	for gpP in GPSymbolPackStore.gpReadAll():
+		if gpP.gpPackId == "user_UC-TEST-991":
+			gpFound = gpP
+	gpCheck(gpFound != null, "the batch pack is keyed by the FIRST id")
+	if gpFound != null:
+		gpCheck(gpFound.gpSymbols.size() == 2, "both symbols live in the one pack")
+		if gpFound.gpSymbols.size() == 2:
+			gpEq((gpFound.gpSymbols[0] as GPSymbolDef).gpId, "UC-TEST-991", "first id intact")
+			gpEq((gpFound.gpSymbols[1] as GPSymbolDef).gpId, "UC-TEST-992", "second id intact")
+	for gpId in gpIds:
+		gpCheck(GPSymbolPackStore.gpDelete(gpId), "post-clean %s" % gpId)
+
+
+func gpTestImportPersistMultiRejectsBadIds() -> void:
+	_gpResetCounters()
+	var gpEmpty: Dictionary = _gpMiniPack("")
+	gpEmpty["symbols"] = []
+	gpCheck(GPSymbolPackImport.gpPersistMulti(gpEmpty).gpFailedWith("import.invalid"),
+		"an empty pack must be refused")
+	# io NEVER invents ids: a symbol without a valid v2 id is refused outright.
+	# io 绝不捏造 id：缺合法 v2 id 的 symbol 直接被拒。
+	var gpNoId: Dictionary = _gpMiniPack("")
+	gpCheck(GPSymbolPackImport.gpPersistMulti(gpNoId).gpFailedWith("import.invalid"),
+		"an empty id must be refused (io never allocates)")
+	var gpDup: Dictionary = _gpMiniPack("")
+	var gpS1: Dictionary = (_gpMiniPack("UC-TEST-993")["symbols"] as Array)[0] as Dictionary
+	var gpS2: Dictionary = (_gpMiniPack("UC-TEST-993")["symbols"] as Array)[0] as Dictionary
+	gpDup["symbols"] = [gpS1, gpS2]
+	gpCheck(GPSymbolPackImport.gpPersistMulti(gpDup).gpFailedWith("import.invalid"),
+		"duplicate ids inside one pack must be refused")
+
+
+# Content sniff (W18 T2): an extension-less / disguised file with a leading { reads as a JSON
+# pack; a plain text file stays honestly unsupported.
+# 内容嗅探（W18 T2）：无扩展名/伪装文件首字符 { 按 JSON 包读取；纯文本保持诚实拒绝。
+func gpTestImportReadSourceSniffsJsonContent() -> void:
+	_gpResetCounters()
+	var gpTmp: String = "user://gp_import_sniff_test.dat"
+	var gpJson: String = JSON.stringify(_gpMiniPack(""), "", true)
+	gpCheck(GPFileGateway.gpWriteText(gpTmp, gpJson), "sniff temp written")
+	var gpRes: GPIOResult = GPSymbolPackImport.gpReadSource(gpTmp)
+	gpCheck(gpRes.gpIsOk(), "a leading { on an unknown suffix sniffs as a JSON pack")
+	gpCheck(GPFileGateway.gpDeleteFile(gpTmp), "sniff temp cleaned up")
+	var gpTxt: String = "user://gp_import_sniff_txt.dat"
+	gpCheck(GPFileGateway.gpWriteText(gpTxt, "just some text"), "plain temp written")
+	var gpRes2: GPIOResult = GPSymbolPackImport.gpReadSource(gpTxt)
+	gpCheck(gpRes2.gpFailedWith("import.unsupported"), "non-JSON content stays unsupported")
+	gpCheck(GPFileGateway.gpDeleteFile(gpTxt), "plain temp cleaned up")
+
+
+# Wizard route table (static, string-only): each input class routes exactly once and ANY
+# unsupported file blocks the batch honestly.
+# 向导路由表（静态、纯字符串）：每类输入恰好一条路由，任一不支持的文件诚实阻断整批。
+func gpTestWizardRouteTable() -> void:
+	_gpResetCounters()
+	var gpR1: Dictionary = GPSymbolImportRoutes.gpRoute(PackedStringArray(["/a/pack.json"]))
+	gpEq(str(gpR1["kind"]), "json", "a lone .json routes to the single path")
+	var gpR2: Dictionary = GPSymbolImportRoutes.gpRoute(PackedStringArray(["/a/one.SVG"]))
+	gpEq(str(gpR2["kind"]), "svg1", "a lone .svg routes to the single path")
+	var gpR3: Dictionary = GPSymbolImportRoutes.gpRoute(
+		PackedStringArray(["/a/x.svg", "/b/y.svg", "/c/z.svg"]))
+	gpEq(str(gpR3["kind"]), "svgn", "N svgs route to the batch path")
+	var gpR4: Dictionary = GPSymbolImportRoutes.gpRoute(
+		PackedStringArray(["/a/x.svg", "/b/scan.png"]))
+	gpEq(str(gpR4["kind"]), "bitmap", "one bitmap blocks the batch honestly")
+	var gpR5: Dictionary = GPSymbolImportRoutes.gpRoute(
+		PackedStringArray(["/a/x.svg", "/b/y.dwg"]))
+	gpEq(str(gpR5["kind"]), "dwg", "dwg routes to the converter guidance")
+	var gpR6: Dictionary = GPSymbolImportRoutes.gpRoute(
+		PackedStringArray(["/a/pack.json", "/b/x.svg"]))
+	gpEq(str(gpR6["kind"]), "mixed", "json+svg mix is named, not guessed")
+	var gpR7: Dictionary = GPSymbolImportRoutes.gpRoute(PackedStringArray(["/b/y.pdf"]))
+	gpEq(str(gpR7["kind"]), "pdf", "pdf routes to the refusal guidance")
+
+
+# io reads the DXF parity fixture into a valid one-symbol draft (W18 task 4 wiring): empty id
+# (naming iron law), the parsed shape, zero ports, default category.
+# io 把 DXF parity 夹具读成合法单图元草稿（W18 任务 4 接线）：id 空（命名铁律）、解析形状、
+# 零端口、缺省类别。
+func gpTestDxfReadSource() -> void:
+	_gpResetCounters()
+	var gpRes: GPIOResult = GPSymbolPackImport.gpReadSource(GP_DXF_FIXTURE)
+	gpCheck(gpRes.gpIsOk(), "io reads the dxf fixture into a draft")
+	if not gpRes.gpIsOk():
+		return
+	var gpDraft: GPSymbolPackDraft = gpRes.gpPayload as GPSymbolPackDraft
+	gpCheck(gpDraft != null and gpDraft.gpIsValid(), "dxf draft validates")
+	if gpDraft == null or not gpDraft.gpIsValid():
+		return
+	gpEq(gpDraft.gpSymbol().get("id", "?"), "", "dxf draft: id empty (naming iron law)")
+	gpEq(gpDraft.gpSymbol().get("category", "?"), "general", "dxf draft: default category")
+	gpEq((gpDraft.gpShape().get("paths", []) as Array).size(), 4, "dxf draft: 4 paths")
+	gpEq((gpDraft.gpShape().get("circles", []) as Array).size(), 1, "dxf draft: 1 circle")
+	gpEq(gpDraft.gpPorts().size(), 0, "dxf draft: zero ports (POINT->ports lands W19)")
+
+
+# Library DXF (named blocks) reads back as ONE MULTI-symbol draft: the exactly-1 store rule
+# does NOT apply to this transient batch carrier (2026-12-16 real-file bug — a 2-block valve
+# library died on "expected exactly 1 symbol"); the wizard's contact sheet re-validates each
+# row via gpRowsFromPack and a weak row shows red, never a dead end.
+# 图元库 DXF（命名块）读回为**多 symbol** 草稿：「恰好 1 个」存储契约不适用于此瞬态批量载体
+# （2026-12-16 真实文件 bug —— 双块阀门库死于「必须且仅能包含 1 个符号」）；向导联系表经
+# gpRowsFromPack 逐行重校验、弱行标红，绝不死路。
+func gpTestDxfLibraryMultiBlock() -> void:
+	_gpResetCounters()
+	var gpRes: GPIOResult = GPSymbolPackImport.gpReadSource(GP_DXF_BLOCKS_FIXTURE)
+	gpCheck(gpRes.gpIsOk(), "io reads the library dxf into a multi draft")
+	if not gpRes.gpIsOk():
+		return
+	var gpDraft: GPSymbolPackDraft = gpRes.gpPayload as GPSymbolPackDraft
+	gpCheck(gpDraft != null, "payload is a draft")
+	if gpDraft == null:
+		return
+	gpCheck(gpDraft.gpIsValid(), "multi draft validates (>= 1 symbol rule)")
+	var gpSyms: Array = gpDraft.gpPackDict.get("symbols", []) as Array
+	gpEq(gpSyms.size(), 3, "multi draft: 3 named blocks")
+	gpCheck(not gpRes.gpDetail.begins_with("skips:"), "no skips hidden for the clean fixture")
+	var gpRows: Array = GPImportBatch.gpRowsFromPack(gpDraft)
+	gpEq(gpRows.size(), 3, "rows split 1:1 with symbols")
+	for gpR in gpRows:
+		var gpRow: Dictionary = gpR as Dictionary
+		var gpSub: GPSymbolPackDraft = gpRow.get("draft") as GPSymbolPackDraft
+		gpCheck(gpSub != null and gpSub.gpIsValid(), "row '%s' validates" % str(gpRow.get("name")))
+	# Row-level honesty: a broken symbol inside the multi pack attributes its failure to
+	# symbols[N] and does NOT fail the whole draft's structure.
+	# 行级诚实：多包内的坏 symbol 把失败归因到 symbols[N]，不拖垮整包结构。
+	var gpBad: GPSymbolPackDraft = GPSymbolPackDraft.gpFromMultiDict({
+		"name": "LIB",
+		"symbols": [(_gpMiniPack("")["symbols"] as Array)[0], {"id": "", "display_name": ""}],
+	})
+	gpCheck(not gpBad.gpIsValid(), "multi draft with a broken row is invalid")
+	gpCheck(_gpHasErr(gpBad, "symbols[1]"), "failure attributed to symbols[1]")
+
+
+# Route priority — MODELSPACE FIRST (2026-12-18, user file PID_TL_2-2.dxf): a drawing with
+# DIRECT modelspace geometry is ONE symbol of that geometry even when leftover named blocks
+# exist (a CAD template's junk arrow block must not hijack the import). A pure-INSERT
+# modelspace still falls through to the block split.
+# 路由优先级 —— **模型空间优先**（2026-12-18，用户文件 PID_TL_2-2.dxf 实测）：模型空间有
+# **直接**几何时整图即一个图元，即便残留命名块存在（CAD 模板的垃圾箭头块不得劫持导入）；
+# 纯 INSERT 模型空间仍回退块拆分。
+func gpTestDxfRoutePriorityModelsFirst() -> void:
+	_gpResetCounters()
+	# Mixed: an L of two direct LINEs in modelspace (non-degenerate bbox) + a drawable named
+	# block (junk 3-line arrow). / 混合：模型空间 L 形两条直接 LINE（包围盒非退化）+ 可绘制
+	# 命名块（垃圾三线箭头）。
+	var gpMixed: String = "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0.0\n20\n0.0\n11\n100.0\n" \
+		+ "21\n0.0\n0\nLINE\n10\n0.0\n20\n0.0\n11\n0.0\n21\n80.0\n0\nENDSEC\n" \
+		+ "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nJUNKARROW\n10\n0.0\n20\n0.0\n30\n0.0\n" \
+		+ "0\nLINE\n10\n0.0\n20\n0.0\n11\n10.0\n21\n10.0\n0\nENDBLK\n0\nENDSEC\n0\nEOF\n"
+	var gpTmp: String = "user://gp_import_mixed.dxf"
+	gpCheck(GPFileGateway.gpWriteText(gpTmp, gpMixed), "mixed dxf written")
+	var gpRes: GPIOResult = GPSymbolPackImport.gpReadSource(gpTmp)
+	gpCheck(GPFileGateway.gpDeleteFile(gpTmp), "mixed dxf cleaned up")
+	gpCheck(gpRes.gpIsOk(), "mixed dxf imports")
+	if gpRes.gpIsOk():
+		var gpDraft: GPSymbolPackDraft = gpRes.gpPayload as GPSymbolPackDraft
+		gpCheck(gpDraft != null and gpDraft.gpIsValid(), "mixed draft validates")
+		if gpDraft != null:
+			var gpSyms: Array = gpDraft.gpPackDict.get("symbols", []) as Array
+			gpEq(gpSyms.size(), 1, "modelspace wins: exactly ONE symbol")
+			gpEq(str((gpSyms[0] as Dictionary).get("display_name", "")), "gp_import_mixed",
+					"symbol named after the file stem, not the junk block")
+
+
+# gpText fills a %s slot INSIDE the message template ("校验未通过：<detail>") instead of
+# appending a second "key: detail" segment — 12 failure keys carry the slot and were showing
+# a literal "%s" to users before this pin (2026-12-16 wizard screenshot).
+# gpText 把 detail 填入文案模板内的 %s 槽位（「校验未通过：<detail>」），而非追加成第二段
+# —— 12 个失败键均带槽位，此前用户会看到字面 "%s"（2026-12-16 向导截图实证）。
+func gpTestIoResultTextSlotSubstitution() -> void:
+	_gpResetCounters()
+	var gpRes: GPIOResult = GPIOResult.gpFailure("import.invalid", "symbol_import.err_invalid",
+			"pack.symbols: expected exactly 1 symbol")
+	var gpTxt: String = gpRes.gpText(func(gpKey: String) -> String:
+		return "图元包校验未通过：%s" if gpKey == "symbol_import.err_invalid" else gpKey)
+	gpCheck(not gpTxt.contains("%s"), "no literal %s survives translation")
+	gpCheck(gpTxt.contains("pack.symbols: expected exactly 1 symbol"), "detail substituted in")
+	var gpRes2: GPIOResult = GPIOResult.gpFailure("io.x", "plain.key", "the detail")
+	var gpTxt2: String = gpRes2.gpText(func(gpKey: String) -> String: return "Plain")
+	gpEq(gpTxt2, "Plain: the detail", "slotless keys keep the append form")
 
 
 # ---------------------------------------------------------------------------

@@ -921,7 +921,7 @@ func gpTestPaletteThumbKinds() -> void:
 			gpTable = gpD
 		elif gpD.gpId == "TEXT:multiline":
 			gpText = gpD
-		elif gpD.gpId == "DPUMP001":
+		elif gpD.gpId == "L-PUMP-001":
 			gpPump = gpD
 	gpCheck(gpTable != null and gpText != null and gpPump != null,
 		"探针：默认库应含表格/多行文本/离心泵定义")
@@ -962,7 +962,7 @@ func gpTestPaletteThumbKinds() -> void:
 func gpTestOffpageThumbFitsTheBodyNotTheEnvelope() -> void:
 	var gpFlag: GPSymbolDef = null
 	for gpD in GPSymbolLibrary.gpDefaultDefs():
-		if gpD.gpId == "LOFFPAGE001":
+		if gpD.gpId == "L-OFFPAGE-001":
 			gpFlag = gpD
 	gpCheck(gpFlag != null, "探针：默认库应含跨图纸连接符定义 / default library has the connector def")
 	if gpFlag == null:

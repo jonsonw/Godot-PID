@@ -40,11 +40,11 @@ func _gpNode(gpTag: String, gpSymbolId: String, gpProps: Dictionary) -> GPPIDNod
 # ---- 1. a row carries tag + name + effective values / 行含位号+名称+有效值 ----
 
 func gpTestBuildListCarriesTagAndEffectiveProps() -> void:
-	var gpPump := _gpDef("LPUMP001", "pump", [
+	var gpPump := _gpDef("L-PUMP-001", "pump", [
 		_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT, 80.0),
 		_gpField("material", GPPropertyDef.GPKind.GP_ENUM, "CS"),
 	])
-	var gpNode := _gpNode("P-1001", "LPUMP001", {})
+	var gpNode := _gpNode("P-1001", "L-PUMP-001", {})
 	gpNode.gpNames = {"zh_CN": "磨矿给料泵"}
 	var gpGraph := GPPIDGraph.new()
 	gpGraph.gpNodes.append(gpNode)
@@ -63,23 +63,23 @@ func gpTestBuildListCarriesTagAndEffectiveProps() -> void:
 # ---- 2. name falls back to the library display name / 名称回落到库显示名 ----
 
 func gpTestNameFallsBackToLibraryName() -> void:
-	var gpPump := _gpDef("LPUMP001", "pump", [])
+	var gpPump := _gpDef("L-PUMP-001", "pump", [])
 	var gpGraph := GPPIDGraph.new()
-	gpGraph.gpNodes.append(_gpNode("P-1002", "LPUMP001", {}))
+	gpGraph.gpNodes.append(_gpNode("P-1002", "L-PUMP-001", {}))
 	var gpRows := GPListBasic.gpBuildList(gpGraph, "pump", [gpPump])
-	gpEq(str(gpRows[0]["name"]), "LPUMP001",
+	gpEq(str(gpRows[0]["name"]), "L-PUMP-001",
 		"an unnamed instance falls back to the library display name")
 
 
 # ---- 3. CSV round-trip / CSV 往返 ----
 
 func gpTestCsvRoundTrip() -> void:
-	var gpPump := _gpDef("LPUMP001", "pump", [
+	var gpPump := _gpDef("L-PUMP-001", "pump", [
 		_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT, 80.0),
 	])
 	var gpGraph := GPPIDGraph.new()
-	gpGraph.gpNodes.append(_gpNode("P-1001", "LPUMP001", {}))
-	gpGraph.gpNodes.append(_gpNode("P-1002", "LPUMP001", {"rated_flow": 120.0}))
+	gpGraph.gpNodes.append(_gpNode("P-1001", "L-PUMP-001", {}))
+	gpGraph.gpNodes.append(_gpNode("P-1002", "L-PUMP-001", {"rated_flow": 120.0}))
 	var gpCsv := GPListBasic.gpListToCsv(GPListBasic.gpBuildList(gpGraph, "pump", [gpPump]))
 	gpCheck(gpCsv.begins_with("tag,name,rated_flow\n"), "header is tag,name then the schema keys")
 	var gpBack := GPListBasic.gpCsvToList(gpCsv)
@@ -93,9 +93,9 @@ func gpTestCsvRoundTrip() -> void:
 # ---- 4. commas and quotes are escaped symmetrically / 逗号与引号对称转义 ----
 
 func gpTestCsvQuotesCommasAndQuotes() -> void:
-	var gpPump := _gpDef("LPUMP001", "pump", [_gpField("note", GPPropertyDef.GPKind.GP_STRING, "")])
+	var gpPump := _gpDef("L-PUMP-001", "pump", [_gpField("note", GPPropertyDef.GPKind.GP_STRING, "")])
 	var gpGraph := GPPIDGraph.new()
-	gpGraph.gpNodes.append(_gpNode("P-1001", "LPUMP001", {"note": "a,b \"c\""}))
+	gpGraph.gpNodes.append(_gpNode("P-1001", "L-PUMP-001", {"note": "a,b \"c\""}))
 	var gpCsv := GPListBasic.gpListToCsv(GPListBasic.gpBuildList(gpGraph, "pump", [gpPump]))
 	gpCheck(gpCsv.find("\"a,b \"\"c\"\"\"") >= 0, "a comma and quotes force a quoted cell")
 	var gpBack := GPListBasic.gpCsvToList(gpCsv)
@@ -107,11 +107,11 @@ func gpTestCsvQuotesCommasAndQuotes() -> void:
 func gpTestColumnsUnionAcrossSchemas() -> void:
 	# Two symbols in the SAME category declaring DIFFERENT fields — the realistic case.
 	# 同一类别下两个图元声明了不同字段 —— 这才是真实情况。
-	var gpA := _gpDef("LVALVE001", "valve", [_gpField("dn", GPPropertyDef.GPKind.GP_INT, 50)])
-	var gpB := _gpDef("LVALVE002", "valve", [_gpField("actuator", GPPropertyDef.GPKind.GP_STRING, "")])
+	var gpA := _gpDef("L-VALVE-001", "valve", [_gpField("dn", GPPropertyDef.GPKind.GP_INT, 50)])
+	var gpB := _gpDef("L-VALVE-002", "valve", [_gpField("actuator", GPPropertyDef.GPKind.GP_STRING, "")])
 	var gpGraph := GPPIDGraph.new()
-	gpGraph.gpNodes.append(_gpNode("V-1", "LVALVE001", {}))
-	gpGraph.gpNodes.append(_gpNode("V-2", "LVALVE002", {}))
+	gpGraph.gpNodes.append(_gpNode("V-1", "L-VALVE-001", {}))
+	gpGraph.gpNodes.append(_gpNode("V-2", "L-VALVE-002", {}))
 	var gpRows := GPListBasic.gpBuildList(gpGraph, "valve", [gpA, gpB])
 	var gpCols := GPListBasic.gpColumns(gpRows)
 	gpEq(gpCols.size(), 4, "tag + name + the union of both schemas")
@@ -130,10 +130,10 @@ func gpTestColumnsUnionAcrossSchemas() -> void:
 # ---- 6. re-import writes what changed / 回灌写入改动 ----
 
 func gpTestApplyListWritesChangedProps() -> void:
-	var gpPump := _gpDef("LPUMP001", "pump", [
+	var gpPump := _gpDef("L-PUMP-001", "pump", [
 		_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT, 80.0),
 	])
-	var gpNode := _gpNode("P-1001", "LPUMP001", {})
+	var gpNode := _gpNode("P-1001", "L-PUMP-001", {})
 	var gpGraph := GPPIDGraph.new()
 	gpGraph.gpNodes.append(gpNode)
 	var gpRows: Array[Dictionary] = [{"tag": "P-1001", "name": "磨矿给料泵", "rated_flow": "120.5"}]
@@ -146,10 +146,10 @@ func gpTestApplyListWritesChangedProps() -> void:
 # ---- 7. 往返不变式：未改动的导出必须不产生任何变化 ----
 
 func gpTestReimportOfUntouchedExportWritesNothing() -> void:
-	var gpPump := _gpDef("LPUMP001", "pump", [
+	var gpPump := _gpDef("L-PUMP-001", "pump", [
 		_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT, 80.0),
 	])
-	var gpNode := _gpNode("P-1001", "LPUMP001", {})
+	var gpNode := _gpNode("P-1001", "L-PUMP-001", {})
 	var gpGraph := GPPIDGraph.new()
 	gpGraph.gpNodes.append(gpNode)
 	var gpRows := GPListBasic.gpBuildList(gpGraph, "pump", [gpPump])
@@ -166,10 +166,10 @@ func gpTestReimportOfUntouchedExportWritesNothing() -> void:
 # ---- 8. a blank cell means "follow the library default again" / 空单元格=重新跟随默认 ----
 
 func gpTestBlankCellRestoresLibraryDefault() -> void:
-	var gpPump := _gpDef("LPUMP001", "pump", [
+	var gpPump := _gpDef("L-PUMP-001", "pump", [
 		_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT, 80.0),
 	])
-	var gpNode := _gpNode("P-1001", "LPUMP001", {"rated_flow": 120.0})
+	var gpNode := _gpNode("P-1001", "L-PUMP-001", {"rated_flow": 120.0})
 	var gpGraph := GPPIDGraph.new()
 	gpGraph.gpNodes.append(gpNode)
 	var gpRows: Array[Dictionary] = [{"tag": "P-1001", "name": "x", "rated_flow": ""}]
@@ -182,11 +182,11 @@ func gpTestBlankCellRestoresLibraryDefault() -> void:
 # ---- 9. safety: unknown tags and stray columns / 安全：未知位号与多余列 ----
 
 func gpTestUnmatchedTagsAreReported() -> void:
-	var gpPump := _gpDef("LPUMP001", "pump", [
+	var gpPump := _gpDef("L-PUMP-001", "pump", [
 		_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT, 80.0),
 	])
 	var gpGraph := GPPIDGraph.new()
-	gpGraph.gpNodes.append(_gpNode("P-1001", "LPUMP001", {}))
+	gpGraph.gpNodes.append(_gpNode("P-1001", "L-PUMP-001", {}))
 	var gpRows: Array[Dictionary] = [{"tag": "P-9999", "name": "ghost", "rated_flow": "1"}]
 	gpEq(GPListBasic.gpApplyList(gpGraph, gpRows, [gpPump]), 0,
 		"a row whose tag matches nothing changes nothing")
@@ -196,10 +196,10 @@ func gpTestUnmatchedTagsAreReported() -> void:
 
 
 func gpTestStrayColumnNeverInventsProperty() -> void:
-	var gpPump := _gpDef("LPUMP001", "pump", [
+	var gpPump := _gpDef("L-PUMP-001", "pump", [
 		_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT, 80.0),
 	])
-	var gpNode := _gpNode("P-1001", "LPUMP001", {})
+	var gpNode := _gpNode("P-1001", "L-PUMP-001", {})
 	var gpGraph := GPPIDGraph.new()
 	gpGraph.gpNodes.append(gpNode)
 	var gpRows: Array[Dictionary] = [{"tag": "P-1001", "name": "x", "bogus_column": "42"}]
@@ -211,11 +211,11 @@ func gpTestStrayColumnNeverInventsProperty() -> void:
 # ---- 10. categories + real file export / 类别与真实落盘 ----
 
 func gpTestCategoriesSortedAndExportWritesFiles() -> void:
-	var gpPump := _gpDef("LPUMP001", "pump", [])
-	var gpValve := _gpDef("LVALVE001", "valve", [])
+	var gpPump := _gpDef("L-PUMP-001", "pump", [])
+	var gpValve := _gpDef("L-VALVE-001", "valve", [])
 	var gpGraph := GPPIDGraph.new()
-	gpGraph.gpNodes.append(_gpNode("P-1", "LPUMP001", {}))
-	gpGraph.gpNodes.append(_gpNode("V-1", "LVALVE001", {}))
+	gpGraph.gpNodes.append(_gpNode("P-1", "L-PUMP-001", {}))
+	gpGraph.gpNodes.append(_gpNode("V-1", "L-VALVE-001", {}))
 	var gpCats := GPListBasic.gpCategories(gpGraph, [gpPump, gpValve])
 	gpEq(gpCats.size(), 2, "both categories present")
 	gpEq(gpCats[0], "pump", "categories sorted ascending")

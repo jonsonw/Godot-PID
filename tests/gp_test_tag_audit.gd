@@ -27,11 +27,11 @@ const GP_EXPORT_DIR: String = "user://gp_test_export_gate"
 
 
 func _gpPumpDef() -> GPSymbolDef:
-	var gpD: GPSymbolDef = GPSymbolLibrary.gpFindById("DPUMP001")
+	var gpD: GPSymbolDef = GPSymbolLibrary.gpFindById("L-PUMP-001")
 	if gpD != null:
 		return gpD
 	var gpF: GPSymbolDef = GPSymbolDef.new()
-	gpF.gpId = "DPUMP001"
+	gpF.gpId = "L-PUMP-001"
 	gpF.gpCategory = "pump"
 	gpF.gpTagPrefix = "P"
 	return gpF
@@ -72,8 +72,8 @@ func gpTestCrossSheetDuplicateIsAnError() -> void:
 	var gpA: GPSheet = _gpSheet("给料", 0)
 	var gpStd: GPProjectStandard = _gpStdOf(gpA)
 	var gpB: GPSheet = _gpSheet("磨矿", 1, gpStd)
-	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "DPUMP001", "P-1001"))
-	gpB.gpGraph.gpAddNode(gpB.gpGraph.gpNewNode("b1", "DPUMP001", "P-1001"))
+	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "L-PUMP-001", "P-1001"))
+	gpB.gpGraph.gpAddNode(gpB.gpGraph.gpNewNode("b1", "L-PUMP-001", "P-1001"))
 	var gpFindings: Array[GPFinding] = GPTagAudit.gpRun([gpA, gpB], [_gpPumpDef()], gpStd)
 	gpCheck(GPTagAudit.gpHasBlocking(gpFindings), "a cross-sheet duplicate blocks")
 	gpEq(str(gpFindings[0].gpMessageKey), "drc.tag_duplicate", "and says it is a duplicate")
@@ -83,7 +83,7 @@ func gpTestCrossSheetDuplicateIsAnError() -> void:
 func gpTestTagViolatingItsRuleIsAnError() -> void:
 	var gpA: GPSheet = _gpSheet("首页", 0)
 	var gpStd: GPProjectStandard = _gpStdOf(gpA)
-	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "DPUMP001", "P-abc"))
+	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "L-PUMP-001", "P-abc"))
 	var gpFindings: Array[GPFinding] = GPTagAudit.gpRun([gpA], [_gpPumpDef()], gpStd)
 	gpCheck(GPTagAudit.gpHasBlocking(gpFindings), "a non-compliant tag is an error")
 	gpEq(str(gpFindings[0].gpMessageKey), "drc.tag_invalid", "reported as a rule violation")
@@ -146,9 +146,9 @@ func gpTestUnmappedSymbolIsInfo() -> void:
 	var gpA: GPSheet = _gpSheet("首页", 0)
 	var gpStd: GPProjectStandard = _gpStdOf(gpA)
 	var gpDef: GPSymbolDef = GPSymbolDef.new()
-	gpDef.gpId = "DGENERAL500"
+	gpDef.gpId = "L-GENERAL-500"
 	gpDef.gpCategory = "general"
-	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "DGENERAL500", "G-1001"))
+	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "L-GENERAL-500", "G-1001"))
 	var gpFindings: Array[GPFinding] = GPTagAudit.gpRun([gpA], [gpDef], gpStd)
 	gpEq(gpFindings.size(), 1, "only the unmapped-class info fires")
 	gpEq(str(gpFindings[0].gpMessageKey), "drc.tag_class_unmapped", "and it is the mapping gap")
@@ -158,7 +158,7 @@ func gpTestUnmappedSymbolIsInfo() -> void:
 func gpTestCleanProjectHasNoFindings() -> void:
 	var gpA: GPSheet = _gpSheet("首页", 0)
 	var gpStd: GPProjectStandard = _gpStdOf(gpA)
-	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "DPUMP001", "P-1001"))
+	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "L-PUMP-001", "P-1001"))
 	var gpEdge: GPPIDEdge = gpA.gpGraph.gpNewEdgeEx("e1", {"node_id": "", "port_id": ""},
 		{"node_id": "", "port_id": ""}, GPPIDEdge.GP_PROCESS, "",
 		_gpLineTag(gpStd, _gpLineAttrs()))
@@ -174,8 +174,8 @@ func gpTestExportIsBlockedByDuplicateTags() -> void:
 	var gpA: GPSheet = _gpSheet("给料", 0)
 	var gpStd: GPProjectStandard = _gpStdOf(gpA)
 	var gpB: GPSheet = _gpSheet("磨矿", 1, gpStd)
-	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "DPUMP001", "P-1001"))
-	gpB.gpGraph.gpAddNode(gpB.gpGraph.gpNewNode("b1", "DPUMP001", "P-1001"))
+	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "L-PUMP-001", "P-1001"))
+	gpB.gpGraph.gpAddNode(gpB.gpGraph.gpNewNode("b1", "L-PUMP-001", "P-1001"))
 	var gpSheets: Array = [gpA, gpB]
 	var gpRes: GPIOResult = GPXlsxExport.gpExportLists(gpSheets, [_gpPumpDef()], {
 		"output_dir": GP_EXPORT_DIR, "locale": "zh"})
@@ -188,7 +188,7 @@ func gpTestExportIsBlockedByDuplicateTags() -> void:
 
 func gpTestImportMatchesNormalisedTags() -> void:
 	var gpA: GPSheet = _gpSheet("首页", 0)
-	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "DPUMP001", "P-1001"))
+	gpA.gpGraph.gpAddNode(gpA.gpGraph.gpNewNode("a1", "L-PUMP-001", "P-1001"))
 	var gpTargets: Array[Dictionary] = GPXlsxImport.gpMatchTargets([gpA],
 		GPDeliverableFields.GP_LIST_EQUIPMENT, "P 1001", [])
 	gpEq(gpTargets.size(), 1, "a differently spelled but identical tag still matches")

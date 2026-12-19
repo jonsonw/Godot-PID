@@ -74,8 +74,22 @@ class Ctx:
 
 
 def _arc_to_path(c, cx, cy, r, a0, a1):
-    """Emit an ARC as an SVG path segment; Y-flip turns CCW into CW (sweep=1).
-    把 ARC 输出为 SVG 路径段；Y 翻转使逆时针变顺时针（sweep=1）。"""
+    """Emit an ARC as an SVG path segment.
+    把 ARC 输出为 SVG 路径段。
+
+    Sweep flag / 扫描旗标 —— 2026-12-16 修正（W18 parity 钉抓出）：
+    A DXF ARC is CCW (a0 -> a1, Y-up). After the y-flip the RENDERED image is unchanged
+    (flip + y-down display cancel out), so it still sweeps counterclockwise on screen --
+    SVG sweep=0. The old hardcoded sweep=1 made svg_to_gpsym's endpoint-parameterization
+    recover the MIRRORED arc (verified against ezdxf path.flattening ground truth:
+    recovered mid (28.93, -77.41) vs true mid (34.59, -91.09) in flipped space). Zero
+    shipped impact: the DEXPI pack's source blocks contain no ARC entities.
+    DXF 的 ARC 逆时针（a0 -> a1，Y 轴向上）。Y 翻转后**渲染图像不变**（翻转与 y-down
+    显示相消），屏幕上仍为逆时针 —— SVG sweep=0。旧代码硬编码 sweep=1，使 svg_to_gpsym
+    的端点参数化恢复出**镜像弧**（经 ezdxf path.flattening 地面真值验证：恢复弧中点
+    (28.93, -77.41) vs 真弧 (34.59, -91.09)，翻转空间）。零发布影响：DEXPI 包源块不含
+    ARC 实体。
+    """
     p0 = (c.fx(cx + r * math.cos(math.radians(a0))), c.fy(cy + r * math.sin(math.radians(a0))))
     p1 = (c.fx(cx + r * math.cos(math.radians(a1))), c.fy(cy + r * math.sin(math.radians(a1))))
     delta = (a1 - a0) % 360.0
@@ -87,7 +101,47 @@ def _arc_to_path(c, cx, cy, r, a0, a1):
     am = math.radians(a0 + delta / 2.0)
     c.sample(cx + r * math.cos(am), cy + r * math.sin(am))
     return (f'<path d="M {c.n(p0[0])} {c.n(p0[1])} '
-            f'A {c.n(r)} {c.n(r)} 0 {large} 1 {c.n(p1[0])} {c.n(p1[1])}"/>')
+            f'A {c.n(r)} {c.n(r)} 0 {large} 0 {c.n(p1[0])} {c.n(p1[1])}"/>')
+
+
+def _ellipse_to_path(c, e, n: int = 20):
+    """ELLIPSE as a polyline path: uniform parameter sampling, CCW in DXF y-up.
+
+    center (10/20), major-axis ENDPOINT relative to center (11/21), ratio (40), start/end
+    param (41/42, radians). End param below start wraps +2π; a full ellipse (span == 2π)
+    closes with Z (first sample == last by construction). Mirrored in GD at
+    GPDxfSymbolParser._gpEllipse — keep the formula and n in sync.
+    ELLIPSE 折线路径：均匀参数采样，DXF y-up 逆时针。中心（10/20）、长轴**端点**（相对
+    中心，11/21）、比率（40）、起止参数（41/42，弧度）。终参低于起参 +2π 续圈；整椭圆
+    （跨 == 2π）以 Z 闭合（构造上末样本 == 首样本）。GD 侧镜像见
+    GPDxfSymbolParser._gpEllipse —— 公式与 n 必须同步。
+    """
+    cx, cy = e.dxf.center.x, e.dxf.center.y
+    ax, ay = e.dxf.major_axis.x, e.dxf.major_axis.y
+    a = math.hypot(ax, ay)
+    if a <= 1e-9:
+        return None
+    b = a * max(1e-9, min(1.0, e.dxf.ratio))
+    th = math.atan2(ay, ax)
+    t0 = e.dxf.start_param
+    t1 = e.dxf.end_param
+    while t1 < t0:
+        t1 += 2.0 * math.pi
+    span = t1 - t0
+    if span <= 1e-9:
+        return None
+    verts = []
+    for i in range(n):
+        tt = t0 + span * i / (n - 1)
+        x = cx + a * math.cos(tt) * math.cos(th) - b * math.sin(tt) * math.sin(th)
+        y = cy + a * math.cos(tt) * math.sin(th) + b * math.sin(tt) * math.cos(th)
+        c.sample(x, y)
+        verts.append((c.n(c.fx(x)), c.n(c.fy(y))))
+    d = "M " + verts[0][0] + " " + verts[0][1] + " " + " ".join(
+        f"L {x} {y}" for x, y in verts[1:])
+    if abs(span - 2.0 * math.pi) < 1e-6:
+        d += " Z"
+    return f'<path d="{d}"/>'
 
 
 def _flatten_to_path(c, e, seg: int = 24):
@@ -176,7 +230,18 @@ def _add_entity(c, e):
                 sweep = 1 if (-b) > 0 else 0
                 d.append(f"A {c.n(r)} {c.n(r)} 0 {large} {sweep} {c.n(ex)} {c.n(ey)}")
                 c.sample(x1, y1)
-                c.sample((x0 + x1) / 2.0, (y0 + y1) / 2.0 + (r if b > 0 else -r) * (1 - math.cos(ang / 2.0)))
+                # 2026-12-16 fix (was: y-axis-only offset — correct only for x-aligned chords,
+                # and with the SIGN inverted): arc apex = chord midpoint + chord-normal *
+                # sagitta. DXF b>0 (CCW) bulges to the RIGHT of travel direction (center on
+                # the left); b<0 (CW) bulges left.
+                # 修正（原为仅沿 y 轴偏移，仅对水平弦正确且**符号相反**）：弧顶 = 弦中点 +
+                # 弦法向 × 矢高。DXF b>0（逆时针）向行进方向**右侧**鼓出（圆心在左）；
+                # b<0（顺时针）向左。
+                nx, ny = (y1 - y0) / chord, -(x1 - x0) / chord
+                sag = r * (1.0 - math.cos(abs(ang) / 2.0))
+                sgn = 1.0 if b > 0 else -1.0
+                c.sample((x0 + x1) / 2.0 + sgn * sag * nx,
+                         (y0 + y1) / 2.0 + sgn * sag * ny)
         if closed:
             d.append("Z")
         if d:
@@ -190,6 +255,15 @@ def _add_entity(c, e):
                 c.sample(v.x, v.y)
         if len(vs) >= 3:
             c.parts.append('<polygon points="' + " ".join(f"{x},{y}" for x, y in vs) + '"/>')
+    elif t == "ELLIPSE":
+        # 2026-12-18: explicit branch (was the ezdxf flatten fallback). The fallback samples
+        # by absolute distance (0.02), which the GD-side parser cannot reproduce; uniform
+        # parameter sampling (n=20) is deterministic and mirrored 1:1 in
+        # GPDxfSymbolParser._gpEllipse (const GP_ELLIPSE_SAMPLES).
+        # 2026-12-18：显式分支（原走 ezdxf flatten 兜底）。兜底按绝对距离（0.02）采样，GD 侧
+        # 解析器无法复现；均匀参数采样（n=20）确定性强，并在 GPDxfSymbolParser._gpEllipse
+        #（常量 GP_ELLIPSE_SAMPLES）中 1:1 镜像。
+        c.parts.append(_ellipse_to_path(c, e))
     else:
         f = _flatten_to_path(c, e)
         if f:
@@ -206,19 +280,33 @@ def _unit_map(minx, maxx, miny, maxy, size):
     return s, offx, offy
 
 
-def convert(dxf_path, out_dir, size=100.0, pad=0.06):
+def convert(dxf_path, out_dir, size=100.0, pad=0.06, modelspace=False):
     doc = ezdxf.readfile(dxf_path)
     os.makedirs(out_dir, exist_ok=True)
     index = []
-    for blk in doc.blocks:
-        name = blk.name
-        if name.startswith("*"):
-            continue
-        if any(name.startswith(p) for p in SKIP_PREFIXES):
-            continue
-        # Flatten nested INSERTs (e.g. VALVE_GATE references the empty PROTO_2016).
-        # 展平嵌套 INSERT（如 VALVE_GATE 引用空的 PROTO_2016）。
-        ents = list(disassemble.recursive_decompose(blk))
+    # Two split modes / 两种拆分模式:
+    # - default: one symbol per named BLOCK (library DXFs) / 缺省：按命名块拆（图元库 DXF）。
+    # - --modelspace: the whole modelspace ENTITIES section as ONE pseudo-block named after
+    #   the file stem. Added for W18 py/GD parity: GPDxfSymbolParser's skeleton scope is the
+    #   modelspace ENTITIES section (ADR-53-era plan task 4), so the py-side authority must be
+    #   able to consume the same section of the same fixture.
+    #   --modelspace：整个模型空间 ENTITIES 段作为**一个**以文件名主干命名的伪块。为 W18
+    #   py/GD parity 而加：GPDxfSymbolParser 骨架范围即模型空间 ENTITIES 段（W18 方案任务 4），
+    #   py 侧权威因此须能消费同一夹具的同一段。
+    if modelspace:
+        targets = [(os.path.splitext(os.path.basename(dxf_path))[0], list(doc.modelspace()))]
+    else:
+        targets = []
+        for blk in doc.blocks:
+            name = blk.name
+            if name.startswith("*"):
+                continue
+            if any(name.startswith(p) for p in SKIP_PREFIXES):
+                continue
+            # Flatten nested INSERTs (e.g. VALVE_GATE references the empty PROTO_2016).
+            # 展平嵌套 INSERT（如 VALVE_GATE 引用空的 PROTO_2016）。
+            targets.append((name, list(disassemble.recursive_decompose(blk))))
+    for name, ents in targets:
         c = Ctx()
         for e in ents:
             t = e.dxftype()
@@ -319,9 +407,11 @@ def main():
     ap.add_argument("--out", default=None, help="output directory / 输出目录")
     ap.add_argument("--size", type=float, default=100.0)
     ap.add_argument("--pad", type=float, default=0.06)
+    ap.add_argument("--modelspace", action="store_true",
+                    help="treat the whole modelspace as one symbol / 把整个模型空间作为一个图元")
     a = ap.parse_args()
     out = a.out or (os.path.splitext(a.dxf)[0] + "_svg")
-    idx = convert(a.dxf, out, a.size, a.pad)
+    idx = convert(a.dxf, out, a.size, a.pad, a.modelspace)
     print(f"{len(idx)} symbols -> {out}")
     for m in idx:
         print(f"  {m['name']:28s} {m['entity_count']:3d} prim  "

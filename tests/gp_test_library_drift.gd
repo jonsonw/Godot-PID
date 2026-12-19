@@ -37,35 +37,35 @@ func _gpNode(gpSymbolIdVal: String, gpProps: Dictionary) -> GPPIDNode:
 # ---- 1. fingerprints reflect the field set / 指纹随字段集合变化 ----
 
 func gpTestFingerprintReflectsFieldSet() -> void:
-	var pumpA := _gpDef("LPUMP001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT)])
+	var pumpA := _gpDef("L-PUMP-001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT)])
 	var fps := GPPropertyResolver.gpFingerprintsFor([pumpA])
-	gpCheck(fps.has("LPUMP001"), "fingerprint keyed by symbol id")
+	gpCheck(fps.has("L-PUMP-001"), "fingerprint keyed by symbol id")
 	# Adding a field to the library must change the fingerprint.
 	# 给库加一个字段，指纹必须改变。
-	var pumpB := _gpDef("LPUMP001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT),
+	var pumpB := _gpDef("L-PUMP-001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT),
 			_gpField("material", GPPropertyDef.GPKind.GP_ENUM)])
 	var fps2 := GPPropertyResolver.gpFingerprintsFor([pumpB])
-	gpCheck(str(fps2["LPUMP001"]) != str(fps["LPUMP001"]),
+	gpCheck(str(fps2["L-PUMP-001"]) != str(fps["L-PUMP-001"]),
 		"adding a field changes the fingerprint")
 
 
 # ---- 2. drift = changed fields + vanished symbols / 变更=改字段+消失图元 ----
 
 func gpTestDriftDetectsChangedAndVanished() -> void:
-	var pumpOld := _gpDef("LPUMP001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT)])
-	var valveOld := _gpDef("LVALVE001", [_gpField("dn", GPPropertyDef.GPKind.GP_INT)])
+	var pumpOld := _gpDef("L-PUMP-001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT)])
+	var valveOld := _gpDef("L-VALVE-001", [_gpField("dn", GPPropertyDef.GPKind.GP_INT)])
 	var gpStored := GPPropertyResolver.gpFingerprintsFor([pumpOld, valveOld])
 	# New library: pump gained a field (changed), valve removed entirely (vanished).
 	# 新库：pump 多了字段（变更），valve 彻底被删（消失）。
-	var pumpNew := _gpDef("LPUMP001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT),
+	var pumpNew := _gpDef("L-PUMP-001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT),
 			_gpField("material", GPPropertyDef.GPKind.GP_ENUM)])
 	var gpLive := GPPropertyResolver.gpFingerprintsFor([pumpNew])
 	var gpDrift := GPPropertyResolver.gpDriftedSymbols(gpLive, gpStored)
 	gpEq(gpDrift.size(), 2, "pump changed + valve vanished = 2 drifted symbols")
-	# Sorted ascending as plain strings: "LPUMP001" (P…) precedes "LVALVE001" (V…).
-	# 按字符串升序排序：「LPUMP001」(P…) 在「LVALVE001」(V…) 之前。
-	gpEq(gpDrift[0], "LPUMP001", "changed symbol reported first (alphabetical)")
-	gpEq(gpDrift[1], "LVALVE001", "vanished symbol reported second (alphabetical)")
+	# Sorted ascending as plain strings: "L-PUMP-001" (P…) precedes "L-VALVE-001" (V…).
+	# 按字符串升序排序：「L-PUMP-001」(P…) 在「L-VALVE-001」(V…) 之前。
+	gpEq(gpDrift[0], "L-PUMP-001", "changed symbol reported first (alphabetical)")
+	gpEq(gpDrift[1], "L-VALVE-001", "vanished symbol reported second (alphabetical)")
 
 
 # ---- 3. migration carries the value across a rename / 迁移把取值带过改名 ----
@@ -73,8 +73,8 @@ func gpTestDriftDetectsChangedAndVanished() -> void:
 func gpTestMigrateRenamedField() -> void:
 	# Old library stored the value under "flow"; the new library renamed it to "rated_flow".
 	# 旧库把值存在 "flow"，新库改名为 "rated_flow"。
-	var newDef := _gpDef("LPUMP001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT, "flow")])
-	var gpNode := _gpNode("LPUMP001", {"flow": 100.0, "material": "CS"})
+	var newDef := _gpDef("L-PUMP-001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT, "flow")])
+	var gpNode := _gpNode("L-PUMP-001", {"flow": 100.0, "material": "CS"})
 	var gpGraph := GPPIDGraph.new()
 	gpGraph.gpNodes.append(gpNode)
 	var gpChanged := GPPropertyResolver.gpMigrateGraph(gpGraph, [newDef])
@@ -87,8 +87,8 @@ func gpTestMigrateRenamedField() -> void:
 # ---- 4. orphans are counted, then removed only on request / 孤儿先计数、再按需清除 ----
 
 func gpTestOrphanCountAndClean() -> void:
-	var gpDef := _gpDef("LPUMP001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT)])
-	var gpNode := _gpNode("LPUMP001", {"rated_flow": 80.0, "legacy_field": "x", "obsolete": 1})
+	var gpDef := _gpDef("L-PUMP-001", [_gpField("rated_flow", GPPropertyDef.GPKind.GP_FLOAT)])
+	var gpNode := _gpNode("L-PUMP-001", {"rated_flow": 80.0, "legacy_field": "x", "obsolete": 1})
 	var gpGraph := GPPIDGraph.new()
 	gpGraph.gpNodes.append(gpNode)
 	gpEq(GPPropertyResolver.gpOrphanCount(gpGraph, [gpDef]), 2,
@@ -108,14 +108,14 @@ func gpTestOrphanCountAndClean() -> void:
 func gpTestFingerprintRoundTrip() -> void:
 	var gpGraph := GPPIDGraph.new()
 	gpGraph.gpMeta = {}
-	gpGraph.gpSchemaFingerprints = {"LPUMP001": "fp-abc"}
+	gpGraph.gpSchemaFingerprints = {"L-PUMP-001": "fp-abc"}
 	var gpDict := gpGraph.gpToDict()
 	gpCheck(gpDict["meta"].has("schema_fingerprints"),
 		"fingerprint snapshot embedded inside meta (v1 readers ignore it)")
-	gpEq(str(gpDict["meta"]["schema_fingerprints"].get("LPUMP001")), "fp-abc",
+	gpEq(str(gpDict["meta"]["schema_fingerprints"].get("L-PUMP-001")), "fp-abc",
 		"fingerprint value preserved in the dictionary")
 	var gpRestored := GPPIDGraph.gpFromDict(gpDict)
-	gpEq(str(gpRestored.gpSchemaFingerprints.get("LPUMP001")), "fp-abc",
+	gpEq(str(gpRestored.gpSchemaFingerprints.get("L-PUMP-001")), "fp-abc",
 		"fingerprint restored on load")
 
 

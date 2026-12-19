@@ -11,8 +11,8 @@ extends "res://tests/gp_test.gd"
 # 编码规范：所有变量均显式声明类型。
 
 
-const GP_ID_PIPE: String = "LOFFPAGE001"
-const GP_ID_SIGNAL: String = "LOFFPAGE002"
+const GP_ID_PIPE: String = "L-OFFPAGE-001"
+const GP_ID_SIGNAL: String = "L-OFFPAGE-002"
 
 
 # ------------------------------------------------------------------ rig

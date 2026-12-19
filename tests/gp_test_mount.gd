@@ -117,7 +117,7 @@ func _gpChildNode(gpParent: String = "host", gpAnchor: String = "top_actuator",
 func gpTestAttachPointRoundTrip() -> void:
 	var gpA: GPAttachPoint = GPAttachPoint.gpMake(
 		"ves_bottom_nozzle", Vector2(0.5, 1.0), Vector2(0.0, 1.0),
-		_gpStr("NOZZLE"), "DGENERAL008")
+		_gpStr("NOZZLE"), "L-GENERAL-008")
 	gpA.gpMaxOccupancy = 1
 	gpA.gpRequired = true
 	var gpBack: GPAttachPoint = GPAttachPoint.new()
@@ -128,7 +128,7 @@ func gpTestAttachPointRoundTrip() -> void:
 	gpApprox(gpBack.gpDir.y, 1.0, GP_EPS, "the outward normal survives")
 	gpEq(gpBack.gpAccepts.size(), 1, "the accept list survives")
 	gpEq(gpBack.gpAccepts[0], "NOZZLE", "the accepted kind survives")
-	gpEq(gpBack.gpDefaultChild, "DGENERAL008", "the default child survives")
+	gpEq(gpBack.gpDefaultChild, "L-GENERAL-008", "the default child survives")
 	gpEq(gpBack.gpMaxOccupancy, 1, "the occupancy cap survives")
 	gpEq(gpBack.gpRequired, true, "the required flag survives")
 

@@ -120,12 +120,12 @@ const GP_PORT_OVERRIDES: Dictionary = {
 	# Mirrors the per-symbol ports in assets/symbol_packs/dexpi/manifest.json: the pack
 	# carries its own; this table keeps user symbols created from a category behaving like
 	# their built-in twins, and gp_test_symbol_pack pins the two sides together.
-	"DVALVE001": [
+	"L-VALVE-001": [
 		{"name": "in", "pos": [0.33, 1.0], "dir": [0, 1], "type": "NOZZLE"},
 		{"name": "out", "pos": [1.0, 0.14], "dir": [1, 0], "type": "NOZZLE"},
 	],
 	# 盲板：单侧法兰端点 / blind cover: a single terminal on the flanged side
-	"DGENERAL003": [
+	"L-GENERAL-003": [
 		{"name": "end", "pos": [0.5, 0.0], "dir": [0, -1], "type": "TERMINAL"},
 	],
 	# 控制执行机构：**仅**顶部一个信号口（规划 §14）。
@@ -137,59 +137,59 @@ const GP_PORT_OVERRIDES: Dictionary = {
 	# valve's top_actuator anchor — so it no longer needs a "stem" ACTUATOR terminal of its own.
 	# If this table drifts from the manifest, gpTestCategoryTableMatchesGeneratedPack goes red:
 	# the two MUST list the same ports.
-	"DGENERAL004": [
+	"L-GENERAL-004": [
 		{"name": "sig", "pos": [0.5, 0.0], "dir": [0, -1], "type": "SIGNAL"},
 	],
 	# 换热器：壳程左右两管口 / exchanger: two shell-side nozzles
-	"DHEAT001": [
+	"L-HEAT-001": [
 		{"name": "shell_in", "pos": [0.0, 0.5], "dir": [-1, 0], "type": "NOZZLE"},
 		{"name": "shell_out", "pos": [1.0, 0.5], "dir": [1, 0], "type": "NOZZLE"},
 	],
-	"DHEAT002": [
+	"L-HEAT-002": [
 		{"name": "shell_in", "pos": [0.0, 0.5], "dir": [-1, 0], "type": "NOZZLE"},
 		{"name": "shell_out", "pos": [1.0, 0.5], "dir": [1, 0], "type": "NOZZLE"},
 	],
 	# 仪表气泡：下方取自工艺、上方发出信号 / bubble: taps the process below, signals above
-	"DINSTRUMENT001": [
+	"L-INSTRUMENT-001": [
 		{"name": "proc", "pos": [0.5, 1.0], "dir": [0, 1], "type": "NOZZLE"},
 		{"name": "sig", "pos": [0.5, 0.0], "dir": [0, -1], "type": "SIGNAL"},
 	],
-	"DINSTRUMENT002": [
+	"L-INSTRUMENT-002": [
 		{"name": "proc", "pos": [0.5, 1.0], "dir": [0, 1], "type": "NOZZLE"},
 		{"name": "sig", "pos": [0.5, 0.0], "dir": [0, -1], "type": "SIGNAL"},
 	],
 	# 人孔：设备壁上的进出孔 —— **不是**工艺连接，没有任何端口。
 	# manhole: an access opening, NOT a process connection — it carries no port at all.
-	"DGENERAL007": [],
+	"L-GENERAL-007": [],
 	# 接管嘴：只有一条朝**外**的连接（内端与设备的接合面是挂载，不是端口）。
 	# nozzle: ONE outward connection — the inboard end where it meets the vessel is a mount,
 	# not a port.
-	"DGENERAL008": [
+	"L-GENERAL-008": [
 		{"name": "pipe", "pos": [1.0, 0.5], "dir": [1, 0], "type": "NOZZLE"},
 	],
 	# 保温管道：穿过的管段两端 / insulated piping: the run passes straight through
-	"DGENERAL009": [
+	"L-GENERAL-009": [
 		{"name": "in", "pos": [0.0, 0.5], "dir": [-1, 0], "type": "NOZZLE"},
 		{"name": "out", "pos": [1.0, 0.5], "dir": [1, 0], "type": "NOZZLE"},
 	],
 	# 异径管 / reducer
-	"DGENERAL010": [
+	"L-GENERAL-010": [
 		{"name": "in", "pos": [0.0, 0.5], "dir": [-1, 0], "type": "NOZZLE"},
 		{"name": "out", "pos": [1.0, 0.5], "dir": [1, 0], "type": "NOZZLE"},
 	],
 	# 管道坡度 / slope
-	"DGENERAL011": [
+	"L-GENERAL-011": [
 		{"name": "in", "pos": [0.0, 0.5], "dir": [-1, 0], "type": "NOZZLE"},
 		{"name": "out", "pos": [1.0, 0.5], "dir": [1, 0], "type": "NOZZLE"},
 	],
 	# T 型三通：主管左右贯通 + 下方支管 / tee: main run left-right plus a branch downward
-	"DGENERAL012": [
+	"L-GENERAL-012": [
 		{"name": "in", "pos": [0.0, 0.0], "dir": [-1, 0], "type": "NOZZLE"},
 		{"name": "out", "pos": [1.0, 0.0], "dir": [1, 0], "type": "NOZZLE"},
 		{"name": "branch", "pos": [0.5, 1.0], "dir": [0, 1], "type": "NOZZLE"},
 	],
 	# 容器：顶 / 底 / 两侧 / vessel: top, bottom and two side nozzles
-	"DTANK001": [
+	"L-TANK-001": [
 		{"name": "top", "pos": [0.5, 0.0], "dir": [0, -1], "type": "NOZZLE"},
 		{"name": "bottom", "pos": [0.5, 1.0], "dir": [0, 1], "type": "NOZZLE"},
 		{"name": "left", "pos": [0.0, 0.5], "dir": [-1, 0], "type": "NOZZLE"},
@@ -202,11 +202,11 @@ const GP_PORT_OVERRIDES: Dictionary = {
 	# Mirrors GPSymbolPackOffpage. The pack carries its own ports; this table keeps a user
 	# connector created from the category behaving like its built-in twin (NOZZLE takes pipes,
 	# SIGNAL takes signal lines only).
-	"LOFFPAGE001": [
+	"L-OFFPAGE-001": [
 		{"name": "ref", "pos": [0.0, 0.5], "dir": [-1, 0], "type": "NOZZLE"},
 		{"name": "cont", "pos": [1.0, 0.5], "dir": [1, 0], "type": "NOZZLE"},
 	],
-	"LOFFPAGE002": [
+	"L-OFFPAGE-002": [
 		{"name": "ref", "pos": [0.0, 0.5], "dir": [-1, 0], "type": "SIGNAL"},
 		{"name": "cont", "pos": [1.0, 0.5], "dir": [1, 0], "type": "SIGNAL"},
 	],
@@ -246,26 +246,26 @@ const GP_STD_ATTACH: Dictionary = {
 	# pump (class A, §16.3): suction + discharge, both built in and non-removable.
 	"pump": [
 		{"name": "pump_suction", "pos": [0.0, 0.5], "dir": [-1, 0], "accepts": ["NOZZLE"],
-			"default_child": "DGENERAL008", "required": true,
+			"default_child": "L-GENERAL-008", "required": true,
 			"default_props": {"nozzle_id": "N1"}},
 		{"name": "pump_discharge", "pos": [0.5, 0.0], "dir": [0, -1], "accepts": ["NOZZLE"],
-			"default_child": "DGENERAL008", "required": true,
+			"default_child": "L-GENERAL-008", "required": true,
 			"default_props": {"nozzle_id": "N2"}},
 	],
 	# 换热器（A 类，§16.3）：N1..N4 四个内置管口，编号按参照图。
 	# heat exchanger (class A, §16.3): four built-in nozzles N1..N4.
 	"heat": [
 		{"name": "hx_n3", "pos": [0.0, 0.25], "dir": [-1, 0], "accepts": ["NOZZLE"],
-			"default_child": "DGENERAL008", "required": true,
+			"default_child": "L-GENERAL-008", "required": true,
 			"default_props": {"nozzle_id": "N3"}},
 		{"name": "hx_n2", "pos": [1.0, 0.25], "dir": [1, 0], "accepts": ["NOZZLE"],
-			"default_child": "DGENERAL008", "required": true,
+			"default_child": "L-GENERAL-008", "required": true,
 			"default_props": {"nozzle_id": "N2"}},
 		{"name": "hx_n1", "pos": [0.0, 0.75], "dir": [-1, 0], "accepts": ["NOZZLE"],
-			"default_child": "DGENERAL008", "required": true,
+			"default_child": "L-GENERAL-008", "required": true,
 			"default_props": {"nozzle_id": "N1"}},
 		{"name": "hx_n4", "pos": [1.0, 0.75], "dir": [1, 0], "accepts": ["NOZZLE"],
-			"default_child": "DGENERAL008", "required": true,
+			"default_child": "L-GENERAL-008", "required": true,
 			"default_props": {"nozzle_id": "N4"}},
 	],
 	# 塔 / 罐 / 反应器（B 类，§16.4）：默认 4 管口 + 1 人孔，中间预留搅拌位。全部可增删
@@ -273,19 +273,19 @@ const GP_STD_ATTACH: Dictionary = {
 	# column / tank / reactor (class B, §16.4): 4 nozzles + 1 manhole, stirrer socket RESERVED.
 	"tank": [
 		{"name": "ves_bottom_nozzle", "pos": [0.5, 1.0], "dir": [0, 1],
-			"accepts": ["NOZZLE"], "default_child": "DGENERAL008",
+			"accepts": ["NOZZLE"], "default_child": "L-GENERAL-008",
 			"default_props": {"nozzle_id": "N1"}},
 		{"name": "ves_left_manhole", "pos": [0.0, 0.5], "dir": [-1, 0],
-			"accepts": ["MANHOLE"], "default_child": "DGENERAL007",
+			"accepts": ["MANHOLE"], "default_child": "L-GENERAL-007",
 			"default_props": {"manhole_id": "M1"}},
 		{"name": "ves_right_nozzle", "pos": [1.0, 0.5], "dir": [1, 0],
-			"accepts": ["NOZZLE"], "default_child": "DGENERAL008",
+			"accepts": ["NOZZLE"], "default_child": "L-GENERAL-008",
 			"default_props": {"nozzle_id": "N2"}},
 		{"name": "ves_top_left_nozzle", "pos": [0.3, 0.0], "dir": [0, -1],
-			"accepts": ["NOZZLE"], "default_child": "DGENERAL008",
+			"accepts": ["NOZZLE"], "default_child": "L-GENERAL-008",
 			"default_props": {"nozzle_id": "N3"}},
 		{"name": "ves_top_right_nozzle", "pos": [0.7, 0.0], "dir": [0, -1],
-			"accepts": ["NOZZLE"], "default_child": "DGENERAL008",
+			"accepts": ["NOZZLE"], "default_child": "L-GENERAL-008",
 			"default_props": {"nozzle_id": "N4"}},
 		# "中间"取顶部正中：搅拌电机在顶、轴居中下伸，与上左/上右两管口天然不冲突。
 		# The middle is the TOP CENTRE, which cannot collide with the two top corner nozzles.
@@ -304,14 +304,14 @@ const GP_STD_ATTACH: Dictionary = {
 # Mirrors ATTACH_OVERRIDES in tools/gen_symbol_packs.py.
 # 与 tools/gen_symbol_packs.py 的 ATTACH_OVERRIDES 互为镜像。
 const GP_ATTACH_OVERRIDES: Dictionary = {
-	"DGENERAL003": [],   # 盲板 / blind cover
-	"DGENERAL004": [],   # 执行机构 / controlled actuator
-	"DGENERAL007": [],   # 人孔 / manhole
-	"DGENERAL008": [],   # 接管嘴（管口）/ nozzle
-	"DGENERAL009": [],   # 保温管道 / insulated piping
+	"L-GENERAL-003": [],   # 盲板 / blind cover
+	"L-GENERAL-004": [],   # 执行机构 / controlled actuator
+	"L-GENERAL-007": [],   # 人孔 / manhole
+	"L-GENERAL-008": [],   # 接管嘴（管口）/ nozzle
+	"L-GENERAL-009": [],   # 保温管道 / insulated piping
 	# 止回阀无执行机构：启闭由介质流向决定。
 	# A check valve takes no actuator — its disc is driven by flow, not by a fail action.
-	"DVALVE005": [],
+	"L-VALVE-005": [],
 }
 
 

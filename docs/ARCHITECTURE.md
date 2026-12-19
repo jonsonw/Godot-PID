@@ -3,8 +3,8 @@
 > English: a quick read for GitHub visitors. Authoritative full version: `G-PID_项目架构说明_20260908.html` (workspace `架构/交付/`).
 > 中文：供 GitHub 访客速读。权威完整版见工作区 `架构/交付/G-PID_项目架构说明_20260908.html`。
 >
-> **基线 2026-12-11（W17 收口：CLI 裁剪为 DXF-only（ADR-52）+ 符号编辑器属性模板对话框）**：`src/**/*.gd` **362 文件 / 95,936 行**，门 2 **12,226 断言 / 0 失败**（147 套，GUT 5/5），Godot 4.7。
-> 门禁：导入 0 错 · GPGTest **147 套 / 12,189 断言 / 0 失败** · GUT 5/5 passing · 编译与冒烟 `SCRIPT ERROR` 基线 2（open_end / popup_helper）。
+> **基线 2026-12-19（本周收尾修复：图元面板类目预览 20 + 展开/收起（GPPaletteCategory 迁出可见性菜单）、属性模板首添 bug（脏表单×原封自动字段转换））**：`src/**/*.gd` **368 文件 / 97,804 行**，门 2 **12,775 断言 / 0 失败**（148 套，GUT 5/5），Godot 4.7。
+> 门禁：导入 0 错 · GPGTest **148 套 / 12,775 断言 / 0 失败** · GUT 5/5 passing · 编译与冒烟 `SCRIPT ERROR` 基线 2（open_end / popup_helper）。
 > **本文件是基线数字的唯一出处** —— 其它文档引用它，不复制（复制来的数字第二次修改就会变成谎）。
 > 与代码冲突之处，一律以代码为准。
 
@@ -12,12 +12,12 @@
 
 | 层 | 路径 | 规模 | 职责 | 说明 |
 |---|---|---|---|---|
-| UI | `src/ui` | 92 文件 / 32,122 行 | shell（组合根 `GPMainWindow` + 外壳契约 `GPShellHost` + 7 协调者 + 跨图纸控制器 + DRC 呈现器）、canvas（`GPCanvas2D` + 16 个协作者）、tools、panels、dialogs（含 `symbol_editor/`） | 唯一依赖 Godot 控件与 autoload 的层 |
-| App | `src/app` | 62 / 8,726 | 用例编排：命令栈 + **51 条命令** + `GPEditService` + `GPAppDocumentManager` + `GPEventBus` + 自动保存 + `rules/` 实时 DRC 调度 | 纯 `RefCounted`，无 UI 引用 |
-| Core | `src/core` | 87 / 23,912 | model（`GPPIDGraph` 聚合根）· geometry · validation（DRC 快照/规则/豁免）· view · service · symbol · text · platform · constants | **87 个类无一个是 `Node`** → 可 headless 测试 |
-| IO | `src/io` | 35 / 10,812 | `*.pid.json` 读写（`GPProjectIO`）+ 原子写 + schema 迁移 + **DEXPI（Proteus XML）** + **DXF R12 / PDF 1.4** + 导出注册表 | 唯一允许碰 `FileAccess` 的层；DXF/PDF 消费 `GPPrintModel`，自身不做几何 |
+| UI | `src/ui` | 137 文件 / 42,384 行 | shell（组合根 `GPMainWindow` + 外壳契约 `GPShellHost` + 7 协调者 + 跨图纸控制器 + DRC 呈现器）、canvas（`GPCanvas2D` + 16 个协作者）、tools、panels（含 `GPPIDToolbar` + `GPPaletteCategory` 类目可见性策略）、dialogs（含 `symbol_editor/`） | 唯一依赖 Godot 控件与 autoload 的层 |
+| App | `src/app` | 64 / 9,184 | 用例编排：命令栈 + **51 条命令** + `GPEditService` + `GPAppDocumentManager` + `GPEventBus` + 自动保存 + `rules/` 实时 DRC 调度 | 纯 `RefCounted`，无 UI 引用 |
+| Core | `src/core` | 107 / 28,260 | model（`GPPIDGraph` 聚合根）· geometry · validation（DRC 快照/规则/豁免）· view · service · symbol · text · platform · constants | **107 个类无一个是 `Node`** → 可 headless 测试 |
+| IO | `src/io` | 46 / 13,449 | `*.pid.json` 读写（`GPProjectIO`）+ 原子写 + schema 迁移 + **DEXPI（Proteus XML）** + **DXF R12 / PDF 1.4** + 导出注册表 | 唯一允许碰 `FileAccess` 的层；DXF/PDF 消费 `GPPrintModel`，自身不做几何 |
 | Render | `src/render` | 9 / 2,224 | `GPSymbolView` / `GPEdgeView` 视图节点与绘制器、`GPFrameView`（图框）/ `GPBackgroundView`（底图） | 只读模型；3D 构建为空桩 |
-| Autoload | `src/autoload` | 3 / 1,576 | `I18n`（zh/en）、`Settings`（`user://settings.cfg`）、`SnapState`（CAD 开关） | 3 个全局单例，**仅 ui 可依赖** |
+| Autoload | `src/autoload` | 3 / 2,075 | `I18n`（zh/en）、`Settings`（`user://settings.cfg`）、`SnapState`（CAD 开关） | 3 个全局单例，**仅 ui 可依赖** |
 | Addons | `src/addons` | 2 / 228 | `GPIPIDAddon` 商业化插件契约（**契约 v3，12 个钩子**）+ `GPAddonLoader` | 外挂能力不进入 core；⚠️ 加载器尚未被外壳挂载，见下 |
 
 依赖方向严格自上而下：`ui → {app, io, render} → core`，`autoload` 只有 `ui` 可以碰。

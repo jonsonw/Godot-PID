@@ -121,7 +121,7 @@ func gpTestReadFailureTaxonomy() -> void:
 func gpTestProjectSaveIsAtomic() -> void:
 	_gpCleanup()
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "LPUMP003", "P-1001", Vector2(10, 20)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-003", "P-1001", Vector2(10, 20)))
 
 	var gpFirst: GPIOResult = GPProjectIO.gpWriteProjectResult(gpG, GP_TMP_PATH)
 	gpCheck(gpFirst.gpIsOk(), "the first project save should succeed: " + gpFirst.gpToString())

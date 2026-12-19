@@ -26,8 +26,8 @@ const GP_EPS: float = 0.001
 # 一张图：一条两端都接上的管线，一条起点悬空的管线（那个开口端）。
 func _gpGraph() -> GPPIDGraph:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1001", Vector2(100.0, 100.0)))
-	gpG.gpAddNode(gpG.gpNewNode("n2", "DVALVE001", "V-201", Vector2(300.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1001", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n2", "L-VALVE-001", "V-201", Vector2(300.0, 100.0)))
 	# The factory only CONSTRUCTS the edge — gpAddEdge() is what puts it in the graph. Looking it
 	# up before adding returns null, which then poisons the graph with a null edge.
 	# 工厂只**构造**边 —— 把它放进图的是 gpAddEdge()。在加入之前查找会返回 null，
@@ -273,7 +273,7 @@ func _gpToolFixture() -> Array:
 		gpCv._gpBuildDelegates()
 		gpCv._gpBuildInputTools()
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0)))
 	gpCv.gpGraph = gpG
 	var gpCtx: GPCanvasToolContext = GPCanvasToolContext.new(gpCv)
 	var gpTool: GPPipeTool = GPPipeTool.new()
@@ -332,7 +332,7 @@ func gpTestFinishRefusedKeepsNothingHalfDone() -> void:
 
 func gpTestFinishOpenEndCommandIsOneUndoStep() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0)))
 	var gpCtx: GPCommandContext = GPCommandContext.new(gpG, GPIdGen.new(), null)
 	var gpCmd: GPFinishOpenEndCommand = GPFinishOpenEndCommand.new(
 		{"node_id": "n1", "port_id": ""}, {"node_id": "", "point": [300.0, 100.0]},
@@ -468,7 +468,7 @@ func gpTestDwellResetsWhenLineIsNoLongerPending() -> void:
 
 func gpTestFinishAttachesToExistingNote() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0)))
 	var gpNote: GPShape = GPShape.gpTextNote(Vector2(300.0, 100.0), "TO ATM")
 	gpNote.gpUid = "t-shared"
 	gpG.gpAddShape(gpNote)
@@ -514,7 +514,7 @@ func gpTestEdgeMenuOffersNoteForDanglingEdge() -> void:
 		gpCv._gpBuildDelegates()
 		gpCv._gpBuildInputTools()
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0)))
 	var gpE: GPPIDEdge = gpG.gpNewEdgeEx("e1",
 		{"node_id": "n1", "port_id": ""}, {"node_id": "", "point": [300.0, 100.0]},
 		GPPIDEdge.GP_PROCESS, "", "PL-1")
@@ -553,7 +553,7 @@ func _gpPortOpsCanvas() -> GPCanvas2D:
 		gpCv._gpBuildDelegates()
 		gpCv._gpBuildInputTools()
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0)))
 	gpCv.gpGraph = gpG
 	return gpCv
 
@@ -629,8 +629,8 @@ func gpTestDragKindFollowsPortType() -> void:
 
 func gpTestNoteDropOnPortConvertsToOneConnection() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1", Vector2(100.0, 100.0)))
-	gpG.gpAddNode(gpG.gpNewNode("n2", "DVALVE001", "V-2", Vector2(400.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n2", "L-VALVE-001", "V-2", Vector2(400.0, 100.0)))
 	var gpNote: GPShape = GPShape.gpTextNote(Vector2(300.0, 100.0), "TO ATM")
 	gpNote.gpUid = "t-open"
 	gpG.gpAddShape(gpNote)
@@ -656,8 +656,8 @@ func gpTestNoteDropOnPortConvertsToOneConnection() -> void:
 
 func gpTestSharedNoteConvertsBothLines() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1", Vector2(100.0, 100.0)))
-	gpG.gpAddNode(gpG.gpNewNode("n2", "DVALVE001", "V-2", Vector2(400.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n2", "L-VALVE-001", "V-2", Vector2(400.0, 100.0)))
 	var gpNote: GPShape = GPShape.gpTextNote(Vector2(300.0, 100.0), "TO ATM")
 	gpNote.gpUid = "t-shared"
 	gpG.gpAddShape(gpNote)
@@ -683,7 +683,7 @@ func gpTestSharedNoteConvertsBothLines() -> void:
 
 func gpTestDropOnNoPortChangesNothing() -> void:
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0)))
 	var gpNote: GPShape = GPShape.gpTextNote(Vector2(300.0, 100.0), "VENT")
 	gpNote.gpUid = "t-lonely"
 	gpG.gpAddShape(gpNote)
@@ -724,7 +724,7 @@ func _gpNoteDragCanvas() -> GPCanvas2D:
 		gpCv._gpBuildDelegates()
 		gpCv._gpBuildInputTools()
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0)))
 	var gpNote: GPShape = GPShape.gpTextNote(Vector2(300.0, 100.0), "TO ATM")
 	gpNote.gpUid = "t-move"
 	gpG.gpAddShape(gpNote)
@@ -908,8 +908,8 @@ func _gpEdgeViewCanvas() -> GPCanvas2D:
 		gpCv._gpBuildDelegates()
 		gpCv._gpBuildInputTools()
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("n1", "DPUMP001", "P-1", Vector2(100.0, 100.0)))
-	gpG.gpAddNode(gpG.gpNewNode("n2", "DVALVE001", "V-2", Vector2(400.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("n2", "L-VALVE-001", "V-2", Vector2(400.0, 100.0)))
 	var gpE: GPPIDEdge = gpG.gpNewEdgeEx("e1",
 		{"node_id": "n1", "port_id": ""}, {"node_id": "n2", "port_id": ""},
 		GPPIDEdge.GP_PROCESS, "", "PL-1")
@@ -969,12 +969,12 @@ func gpTestEdgeRefreshFollowsChildNozzles() -> void:
 		gpCv._gpBuildWorldRoot()
 		gpCv._gpBuildBinder()
 	var gpG: GPPIDGraph = GPPIDGraph.new()
-	gpG.gpAddNode(gpG.gpNewNode("host", "DVESSEL001", "V-1", Vector2(100.0, 100.0)))
-	var gpChild: GPPIDNode = gpG.gpNewNode("nozzle", "DNOZZLE001", "", Vector2(130.0, 100.0))
+	gpG.gpAddNode(gpG.gpNewNode("host", "L-VESSEL-001", "V-1", Vector2(100.0, 100.0)))
+	var gpChild: GPPIDNode = gpG.gpNewNode("nozzle", "L-NOZZLE-001", "", Vector2(130.0, 100.0))
 	gpChild.gpParentUid = "host"
 	gpChild.gpMountAnchor = "top"
 	gpG.gpAddNode(gpChild)
-	gpG.gpAddNode(gpG.gpNewNode("tank", "DVESSEL001", "T-2", Vector2(400.0, 100.0)))
+	gpG.gpAddNode(gpG.gpNewNode("tank", "L-VESSEL-001", "T-2", Vector2(400.0, 100.0)))
 	var gpE: GPPIDEdge = gpG.gpNewEdgeEx("e1",
 		{"node_id": "nozzle", "port_id": ""}, {"node_id": "tank", "port_id": ""},
 		GPPIDEdge.GP_PROCESS, "", "PL-1")

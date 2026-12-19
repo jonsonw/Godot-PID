@@ -43,6 +43,20 @@ static func gpFromDict(gpDict: Dictionary) -> GPSymbolPackDraft:
 	return gpDraft
 
 
+# Parse + validate a MULTI-symbol pack (the library-split DXF source). The exactly-1 store
+# rule does NOT apply: this draft is a transient carrier for the wizard's batch contact
+# sheet, where each block lands as its own row and row validity is judged per-row there —
+# a weak row shows red, it never dead-ends the whole sheet (same semantics as the SVG batch).
+# 解析并校验**多 symbol** 包（图元库 DXF 块拆分源）。「恰好 1 个」的存储契约**不适用**：
+# 本草稿是向导批量联系表的瞬态载体，每块自成一行、行合法性在行级裁决 —— 弱行标红，
+# 绝不让整表死路（与 SVG 批量同语义）。
+static func gpFromMultiDict(gpDict: Dictionary) -> GPSymbolPackDraft:
+	var gpDraft: GPSymbolPackDraft = GPSymbolPackDraft.new()
+	gpDraft.gpPackDict = gpDict
+	gpDraft.gpValidateMulti()
+	return gpDraft
+
+
 # True when the draft carries zero validation failures.
 # 草稿无任何校验失败时为真。
 func gpIsValid() -> bool:
@@ -100,9 +114,7 @@ func gpValidate() -> void:
 	if gpPackDict.is_empty():
 		gpErrors.append("pack.empty: top-level dict is empty / 顶层字典为空")
 		return
-	var gpName: Variant = gpPackDict.get("name", "")
-	if not (gpName is String) or str(gpName).strip_edges() == "":
-		gpErrors.append("pack.name: missing or blank / 包名缺失或为空")
+	_gpValidateName()
 	var gpArr: Variant = gpPackDict.get("symbols", null)
 	if not (gpArr is Array) or (gpArr as Array).size() != 1:
 		# Store contract: one file = one pack = one symbol (symbol_pack_store keying).
@@ -110,6 +122,33 @@ func gpValidate() -> void:
 		gpErrors.append("pack.symbols: expected exactly 1 symbol / 必须且仅能包含 1 个符号")
 		return
 	_gpValidateSymbol(gpArr[0] as Dictionary)
+
+
+# Multi-symbol validation: pack name + EVERY symbol row validated individually, each failure
+# attributed to its row via a symbols[N] prefix (row-level honesty, contact-sheet semantics).
+# 多 symbol 校验：包名 + 逐行校验每个 symbol，失败以 symbols[N] 前缀归因到行
+# （行级诚实 —— 联系表语义）。
+func gpValidateMulti() -> void:
+	gpErrors = PackedStringArray()
+	if gpPackDict.is_empty():
+		gpErrors.append("pack.empty: top-level dict is empty / 顶层字典为空")
+		return
+	_gpValidateName()
+	var gpArr: Variant = gpPackDict.get("symbols", null)
+	if not (gpArr is Array) or (gpArr as Array).is_empty():
+		gpErrors.append("pack.symbols: expected >= 1 symbol / 至少需要 1 个符号")
+		return
+	for gpI in range((gpArr as Array).size()):
+		var gpBefore: int = gpErrors.size()
+		_gpValidateSymbol((gpArr as Array)[gpI] as Dictionary)
+		for gpJ in range(gpBefore, gpErrors.size()):
+			gpErrors[gpJ] = "symbols[%d]: %s" % [gpI, gpErrors[gpJ]]
+
+
+func _gpValidateName() -> void:
+	var gpName: Variant = gpPackDict.get("name", "")
+	if not (gpName is String) or str(gpName).strip_edges() == "":
+		gpErrors.append("pack.name: missing or blank / 包名缺失或为空")
 
 
 func _gpValidateSymbol(gpSym: Dictionary) -> void:

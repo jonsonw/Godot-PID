@@ -6,9 +6,9 @@ extends "res://tests/gp_test.gd"
 # 附件排除）、图纸扫描输出形态，以及面板的行模型。
 # WHY / 为何要这些测试：
 # The preview and any future equipment-table export share ONE classification; a silent
-# mis-parse (say, "DGENERAL008" counted as equipment) would put a manhole on the equipment
+# mis-parse (say, "L-GENERAL-008" counted as equipment) would put a manhole on the equipment
 # list. Everything here is pure, so the gate pins it exactly.
-# 预览与将来的设备表导出共用**同一套**分类；一次静默误解析（比如把 "DGENERAL008" 算成
+# 预览与将来的设备表导出共用**同一套**分类；一次静默误解析（比如把 "L-GENERAL-008" 算成
 # 设备）就会让人孔出现在设备清单上。这里全是纯函数，门禁可以逐一钉死。
 
 # Helper: a sheet with a fresh graph and one node. / 辅助：一张带新图与单节点的图纸。
@@ -32,13 +32,13 @@ func _gpNode(gpSheet: GPSheet, gpUid: String, gpSymbolId: String, gpTag: String)
 # The code lives between the source letter and the digits; sources L/C/D share it.
 # 类别码位于来源码与数字之间；L/C/D 三来源共用。
 func gpTestCategoryCodeParsing() -> void:
-	gpEq(GPEquipmentScan.gpCategoryCode("DPUMP001"), "PUMP", "DEXPI pump id -> PUMP")
-	gpEq(GPEquipmentScan.gpCategoryCode("CPUMP003"), "PUMP", "custom pump id -> PUMP")
-	gpEq(GPEquipmentScan.gpCategoryCode("LHEAT002"), "HEAT", "library exchanger id -> HEAT")
-	gpEq(GPEquipmentScan.gpCategoryCode("DTANK001"), "TANK", "DEXPI tank id -> TANK")
+	gpEq(GPEquipmentScan.gpCategoryCode("L-PUMP-001"), "PUMP", "DEXPI pump id -> PUMP")
+	gpEq(GPEquipmentScan.gpCategoryCode("UC-PUMP-003"), "PUMP", "custom pump id -> PUMP")
+	gpEq(GPEquipmentScan.gpCategoryCode("L-HEAT-002"), "HEAT", "library exchanger id -> HEAT")
+	gpEq(GPEquipmentScan.gpCategoryCode("L-TANK-001"), "TANK", "DEXPI tank id -> TANK")
 	gpEq(GPEquipmentScan.gpCategoryCode("dpump001"), "PUMP",
 		"lower case must classify too (hand-edited archives)")
-	gpEq(GPEquipmentScan.gpCategoryCode("DVALVE002"), "VALVE",
+	gpEq(GPEquipmentScan.gpCategoryCode("L-VALVE-002"), "VALVE",
 		"a non-major code must still parse (it is just not equipment)")
 	gpEq(GPEquipmentScan.gpCategoryCode(""), "", "an empty id must yield an empty code")
 	gpEq(GPEquipmentScan.gpCategoryCode("D123"), "", "digits right after the source -> empty")
@@ -70,15 +70,15 @@ func gpTestScanSheetShape() -> void:
 	var gpSheet: GPSheet = _gpNodeSheet("s1", "A")
 	gpSheet.gpNumber = "01"
 	# Pump = major. / 泵 = 主要设备。
-	_gpNode(gpSheet, "n1", "DPUMP001", "P-101")
+	_gpNode(gpSheet, "n1", "L-PUMP-001", "P-101")
 	# Valve = other. / 阀 = 其他。
-	_gpNode(gpSheet, "n2", "DVALVE002", "V-1")
+	_gpNode(gpSheet, "n2", "L-VALVE-002", "V-1")
 	# Tank = major. / 储罐 = 主要设备。
-	_gpNode(gpSheet, "n3", "DTANK001", "TK-01")
+	_gpNode(gpSheet, "n3", "L-TANK-001", "TK-01")
 	# Manhole MOUNTED on the tank: attachment, never major even though the role would be
 	# equipment in DEXPI terms.
 	# 挂在储罐上的人孔：附件 —— 即使在 DEXPI 语义里算 equipment 也绝不进主要设备清单。
-	var gpMh: GPPIDNode = gpSheet.gpGraph.gpNewNode("n4", "DGENERAL007", "", Vector2(200, 80))
+	var gpMh: GPPIDNode = gpSheet.gpGraph.gpNewNode("n4", "L-GENERAL-007", "", Vector2(200, 80))
 	gpMh.gpParentUid = "n3"
 	gpSheet.gpGraph.gpAddNode(gpMh)
 	# One edge (same factory+add split). / 一条边（同样先工厂后入图）。
@@ -120,7 +120,7 @@ func gpTestScanEmptyGraph() -> void:
 # Order follows the input; null sheets are skipped. / 顺序跟随输入；null 图纸被跳过。
 func gpTestScanSheetsList() -> void:
 	var gpS1: GPSheet = _gpNodeSheet("s1", "A")
-	_gpNode(gpS1, "n1", "DPUMP001", "P-101")
+	_gpNode(gpS1, "n1", "L-PUMP-001", "P-101")
 	var gpS2: GPSheet = _gpNodeSheet("s2", "B")
 	var gpOut: Array[Dictionary] = GPEquipmentScan.gpScanSheets([gpS1, null, gpS2])
 	gpEq(gpOut.size(), 2, "null sheets must be skipped")
@@ -158,8 +158,8 @@ func gpTestPanelRows() -> void:
 # 投影出 EQUIPMENT 层的字形实体 —— 抽象圆点不带任何图层。
 func gpTestThumbnailEntityProjection() -> void:
 	var gpSheet: GPSheet = _gpNodeSheet("s1", "A")
-	_gpNode(gpSheet, "n1", "DPUMP001", "P-101")
-	_gpNode(gpSheet, "n3", "DTANK001", "TK-01")
+	_gpNode(gpSheet, "n1", "L-PUMP-001", "P-101")
+	_gpNode(gpSheet, "n3", "L-TANK-001", "TK-01")
 	var gpDefs: Array[GPSymbolDef] = GPSymbolLibrary.gpDefaultDefs()
 	gpCheck(gpDefs.size() > 0, "the default library must be non-empty for the projection")
 	var gpEntities: Array[Dictionary] = GPPrintModel.gpProject(gpSheet, gpDefs, Callable())

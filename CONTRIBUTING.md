@@ -112,11 +112,13 @@ A **lambda must never be stored into another script's static variable** (directl
 - Enforced by detector 7 in `tests/gp_test_architecture.gd` (`gpTestNoLambdaIntoForeignStatic` + injection self-test). A new site fails the gate with its exact text.
 
 ### Symbol id rule（强制 / mandatory）
-Every symbol definition carries an id of the form **`<source><CATEGORY><3-digit sequence>`**:
-- `L` = **library** symbol (ships with the release, read-only) — `LVALVE001`, `LPUMP003`.
-- `C` = **custom** symbol (user-authored, or derived from a built-in) — `CVALVE001`.
+Every symbol definition carries a v2 id of the form **`<source>-<CATEGORY>-<sequence>`** (ADR-53):
+- `L` = **library** symbol (ships with the release, read-only; the DEXPI standard pack lives here) — `L-VALVE-001`, `L-PUMP-003`.
+- `D` = **development** pack symbol (community contributions / author-made packs) — `D-PUMP-002`.
+- `UC` = **user custom** symbol (end-user authored, imported, or derived) — `UC-VALVE-001`.
 - The category code is `gpCategory` with non-letters dropped and upper-cased (`valve` → `VALVE`).
-- The sequence counts **within** a category and is **never recycled**: allocation is
+- The sequence counts **within** a (source, category) family, has a minimum width of 3 digits and
+  grows elastically beyond 999 (`UC-VALVE-1000`) — and is **never recycled**: allocation is
   `max(existing) + 1`, so a retired number is never handed out again — reusing one would make
   an old `*.pid.json` silently resolve to a different symbol.
 
@@ -238,12 +240,13 @@ file budget exceeded — extract a module, do not raise the cap:
   新位点会带着精确文本在门禁转红。
 
 ### 图元标识 id 命名规则（强制）
-每个图元定义的 id 形如 **`<来源码><类别码><三位序号>`**：
-- `L` = **内置库**图元（随发行版自带、只读）—— `LVALVE001`、`LPUMP003`。
-- `C` = **自定义**图元（用户自建，或由内置图元派生）—— `CVALVE001`。
+每个图元定义的 id 为 **v2 形态 `<来源>-<类别码>-<序号>`**（ADR-53）：
+- `L` = **内置库**图元（随发行版自带、只读；DEXPI 标准包归入此来源）—— `L-VALVE-001`、`L-PUMP-003`。
+- `D` = **开发者包**图元（社区贡献包 / 作者自制包）—— `D-PUMP-002`。
+- `UC` = **终端用户自定义**图元（用户自建、导入或派生）—— `UC-VALVE-001`。
 - 类别码由 `gpCategory` 去掉非字母字符并大写得到（`valve` → `VALVE`）。
-- 序号在**类别内部**计数，且**永不复用**：分配取 `max(已有) + 1`，已退役的号码绝不再次发放 ——
-  复用会让旧 `*.pid.json` 静默解析到另一个图元。
+- 序号在**（来源×类别）族内部**计数，最小 3 位、超 999 弹性升宽（`UC-VALVE-1000`），且**永不复用**：
+  分配取 `max(已有) + 1`，已退役的号码绝不再次发放 —— 复用会让旧 `*.pid.json` 静默解析到另一个图元。
 
 禁止手写 id，一律经 `GPSymbolNaming.gpAllocate` 或 `GPSymbolLibrary.gpAllocateCustomId` 分配。
 `src/core/service/symbol_naming.gd` 是唯一权威定义，由 `tests/gp_test_symbol_naming.gd` 守护。

@@ -51,8 +51,8 @@ func _gpAttrs() -> Dictionary:
 # Place two pumps and draw the pipe between them; returns [edgeId, pumpA, pumpB].
 # 放两台泵并在它们之间画一条管线；返回 [边 id, 泵A, 泵B]。
 func _gpPipe(gpSvc: GPEditService, gpG: GPPIDGraph) -> Array:
-	var gpA: String = gpSvc.gpPlaceNode("DPUMP001", Vector2(0, 0))
-	var gpB: String = gpSvc.gpPlaceNode("DPUMP001", Vector2(120, 0))
+	var gpA: String = gpSvc.gpPlaceNode("L-PUMP-001", Vector2(0, 0))
+	var gpB: String = gpSvc.gpPlaceNode("L-PUMP-001", Vector2(120, 0))
 	var gpE: String = gpSvc.gpConnectEdge({"node_id": gpA, "port_id": "out"},
 		{"node_id": gpB, "port_id": "in"}, GPPIDEdge.GP_PROCESS)
 	return [gpE, gpA, gpB]
@@ -64,7 +64,7 @@ func gpTestManualValveIsNotNumbered() -> void:
 	var gpS: Dictionary = _gpSetup()
 	var gpSvc: GPEditService = gpS["svc"] as GPEditService
 	var gpG: GPPIDGraph = gpS["graph"] as GPPIDGraph
-	var gpId: String = gpSvc.gpPlaceNode("DVALVE002", Vector2.ZERO)
+	var gpId: String = gpSvc.gpPlaceNode("L-VALVE-002", Vector2.ZERO)
 	gpCheck(gpId != "", "the valve was placed")
 	gpEq(gpG.gpGetNode(gpId).gpTag, "", "a hand valve carries no number by default (D5)")
 
@@ -73,7 +73,7 @@ func gpTestActuatedValveGetsAnInstrumentNumber() -> void:
 	var gpS: Dictionary = _gpSetup()
 	var gpSvc: GPEditService = gpS["svc"] as GPEditService
 	var gpG: GPPIDGraph = gpS["graph"] as GPPIDGraph
-	var gpId: String = gpSvc.gpPlaceNode("DVALVE002", Vector2.ZERO)
+	var gpId: String = gpSvc.gpPlaceNode("L-VALVE-002", Vector2.ZERO)
 	gpEq(gpG.gpGetNode(gpId).gpTag, "", "starts unnumbered")
 	gpCheck(gpSvc.gpSetProperty(gpId, "actuator_type", "气动"), "the actuator is set")
 	gpEq(gpG.gpGetNode(gpId).gpTag, "I-1001",
@@ -169,9 +169,9 @@ func gpTestPastedPipeIsRenumberedByTheLineRule() -> void:
 		_gpAttrs())
 	gpEq(gpSourceTag, "150-CWR-0001-A1A-P", "the source line owns 0001")
 	var gpNodes: Array = [
-		{"instance_id": "n1", "symbol_id": "DPUMP001", "tag": "P-1001", "position": [0, 0],
+		{"instance_id": "n1", "symbol_id": "L-PUMP-001", "tag": "P-1001", "position": [0, 0],
 			"props": {}},
-		{"instance_id": "n2", "symbol_id": "DPUMP001", "tag": "P-1002", "position": [100, 0],
+		{"instance_id": "n2", "symbol_id": "L-PUMP-001", "tag": "P-1002", "position": [100, 0],
 			"props": {}},
 	]
 	var gpEdges: Array = [{
@@ -279,7 +279,7 @@ func gpTestNodeTagMustMatchItsPrefix() -> void:
 	var gpS: Dictionary = _gpSetup()
 	var gpSvc: GPEditService = gpS["svc"] as GPEditService
 	var gpG: GPPIDGraph = gpS["graph"] as GPPIDGraph
-	var gpId: String = gpSvc.gpPlaceNode("DPUMP001", Vector2.ZERO)
+	var gpId: String = gpSvc.gpPlaceNode("L-PUMP-001", Vector2.ZERO)
 	gpCheck(not gpSvc.gpSetTag(gpId, "P-abc"), "a pump tag must end in digits")
 	gpEq(gpSvc.gpLastRefusal, "tag.err_rule", "reported as a rule violation")
 	gpCheck(gpSvc.gpSetTag(gpId, "P-2001"), "a well-formed tag is accepted")

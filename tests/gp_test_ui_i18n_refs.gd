@@ -163,3 +163,65 @@ func _gpAssertKey(gpKey: String, gpWhere: String) -> void:
 	gpCheck(not gpMap.is_empty(), "i18n key present in GP_STRINGS (" + gpWhere + "): " + gpKey)
 	gpCheck(str(gpMap.get("zh", "")) != "", "zh non-empty for " + gpKey)
 	gpCheck(str(gpMap.get("en", "")) != "", "en non-empty for " + gpKey)
+
+
+# The category preview's expand / collapse caption keys (GPPaletteCategory).
+# 类目预览的展开 / 收起文案键（GPPaletteCategory）。
+func gpTestPalettePreviewKeysBilingual() -> void:
+	_gpAssertKey("symbol_lib.expand_all", "palette preview toggle")
+	_gpAssertKey("symbol_lib.collapse_all", "palette preview toggle")
+
+
+# Behavioral pin (2026-12-19): a category grid shows at most GP_PREVIEW_COUNT tiles by
+# default, the expand toggle reveals ALL non-hidden tiles, and a gear-hidden symbol never
+# counts toward — nor occupies a slot in — the preview. Exercises gpApplyPreview /
+# gpTogglePreview / gpButtonText on REAL grid + palette items (no windowing needed).
+# 行为钉（2026-12-19）：类目网格默认最多显示 GP_PREVIEW_COUNT 个图块，展开开关显示
+# 全部未隐藏图块，且齿轮隐藏的图元既不计入、也不占用预览名额。
+# 用真实网格 + 图元条目演练 gpApplyPreview / gpTogglePreview / gpButtonText（无需窗口）。
+func gpTestPalettePreviewCap() -> void:
+	var gpGrid: GPSymbolGrid = GPSymbolGrid.new()
+	for gpI in range(25):
+		var gpItem: GPSymbolPaletteItem = GPSymbolPaletteItem.new()
+		gpItem.gpDef = GPSymbolDef.new()
+		gpItem.gpDef.gpId = "sym_%02d" % gpI
+		gpGrid.add_child(gpItem)
+	var gpExpanded: Dictionary = {}
+	# Folded: exactly the first 20 visible, the tail hidden; the total is still 25.
+	# 折叠态：恰好前 20 个可见，尾部隐藏；总数仍为 25。
+	var gpTotal: int = GPPaletteCategory.gpApplyPreview(gpGrid, "valve", gpExpanded)
+	gpEq(gpTotal, 25, "预览总数含全部未隐藏图元 / the preview total counts every non-hidden tile")
+	for gpI in range(25):
+		var gpItem: GPSymbolPaletteItem = gpGrid.get_child(gpI) as GPSymbolPaletteItem
+		gpEq(int(gpItem.visible), 1 if gpI < GPPaletteCategory.GP_PREVIEW_COUNT else 0,
+			"折叠态可见性 sym_%02d / folded visibility sym_%02d" % [gpI, gpI])
+	# Expand: every tile visible. / 展开态：全部图块可见。
+	gpExpanded["valve"] = true
+	GPPaletteCategory.gpApplyPreview(gpGrid, "valve", gpExpanded)
+	var gpAllVis: bool = true
+	for gpI in range(25):
+		var gpItem2: GPSymbolPaletteItem = gpGrid.get_child(gpI) as GPSymbolPaletteItem
+		gpAllVis = gpAllVis and gpItem2.visible
+	gpCheck(gpAllVis, "展开后全部可见 / expand reveals every tile")
+	# Toggle flips the state and the caption follows it (▾ folded / ▸ expanded).
+	# 开关翻转状态，文案随之（▾ 折叠 / ▸ 展开）。
+	var gpBtn: Button = Button.new()
+	GPPaletteCategory.gpTogglePreview(gpGrid, "valve", gpExpanded, gpBtn)
+	gpEq(int(gpExpanded["valve"]), 0, "开关翻转回折叠 / toggle flips back to folded")
+	gpCheck(gpBtn.text.begins_with("▾ "), "折叠态文案以 ▾ 开头 / folded caption starts with ▾")
+	GPPaletteCategory.gpTogglePreview(gpGrid, "valve", gpExpanded, gpBtn)
+	gpCheck(gpBtn.text.begins_with("▸ "), "展开态文案以 ▸ 开头 / expanded caption starts with ▸")
+	# A gear-hidden symbol neither counts nor takes a preview slot: hiding sym_03 pulls
+	# sym_20 (the 21st allowed tile) INTO the visible preview.
+	# 齿轮隐藏的图元既不计入也不占名额：隐藏 sym_03 会把第 21 个未隐藏的 sym_20
+	# 拉进可见预览。
+	Settings.gpPaletteHidden["sym_03"] = true
+	var gpTotalHidden: int = GPPaletteCategory.gpApplyPreview(gpGrid, "valve", gpExpanded)
+	gpEq(gpTotalHidden, 24, "隐藏后总数减一 / hiding one tile drops the total to 24")
+	var gpHid: GPSymbolPaletteItem = gpGrid.get_child(3) as GPSymbolPaletteItem
+	var gpPulled: GPSymbolPaletteItem = gpGrid.get_child(20) as GPSymbolPaletteItem
+	gpEq(int(gpHid.visible), 0, "隐藏图元保持不可见 / a gear-hidden tile stays invisible")
+	gpEq(int(gpPulled.visible), 1, "第 21 个未隐藏图元顶入预览 / the 21st allowed tile fills the slot")
+	# Cleanup: restore the shared Settings dictionary WITHOUT persisting (gpSave untouched).
+	# 清理：恢复共享的 Settings 字典且**不**持久化（不触碰 gpSave）。
+	Settings.gpPaletteHidden.erase("sym_03")

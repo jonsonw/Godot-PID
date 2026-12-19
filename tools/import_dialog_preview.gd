@@ -75,13 +75,13 @@ func _seed_graph() -> void:
 	sheet.gpTitleBlock = GPSheet.gpDefaultTitleBlock()
 	sheet.gpTitleBlock["project"]["value"] = {"zh": "W6 煤制氢项目", "en": "W6"}
 	var g: GPPIDGraph = sheet.gpGraph
-	var pump := _node("p1", "DPUMP001", "P-101", Vector2(160, 180))
+	var pump := _node("p1", "L-PUMP-001", "P-101", Vector2(160, 180))
 	pump.gpNames["zh"] = "离心泵"
 	pump.gpProps["design_temp"] = 120.0
 	pump.gpProps["remark"] = "原备注"
 	pump.gpProps["design_pressure"] = 1.6
-	var tank := _node("t1", "DTANK001", "T-201", Vector2(620, 180))
-	var valve := _node("v1", "DVALVE002", "V-301", Vector2(380, 180))
+	var tank := _node("t1", "L-TANK-001", "T-201", Vector2(620, 180))
+	var valve := _node("v1", "L-VALVE-002", "V-301", Vector2(380, 180))
 	g.gpAddNode(pump)
 	g.gpAddNode(tank)
 	g.gpAddNode(valve)

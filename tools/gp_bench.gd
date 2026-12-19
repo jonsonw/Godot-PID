@@ -24,7 +24,7 @@ func _gpRun() -> void:
 	var gpIds: Array[String] = []
 	for gpI in range(NODE_COUNT):
 		var gpId: String = "N%04d" % gpI
-		var gpN: GPPIDNode = gpG.gpNewNode(gpId, "DPUMP001", "P-%04d" % gpI,
+		var gpN: GPPIDNode = gpG.gpNewNode(gpId, "L-PUMP-001", "P-%04d" % gpI,
 			Vector2(float(gpI % 60) * 14.0, float(gpI / 60) * 12.0))
 		gpG.gpAddNode(gpN)
 		gpIds.append(gpId)

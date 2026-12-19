@@ -206,7 +206,7 @@ func gpTestSchemaRidesNormalization() -> void:
 	var gpSc: GPPropertySchema = GPPropertySchema.new()
 	gpSc.gpFields = gpArr
 	var gpRaw: Dictionary = {
-		"id": "CVAL900", "display_name": "SchemaProbe", "category": "valve",
+		"id": "UC-VAL-900", "display_name": "SchemaProbe", "category": "valve",
 		"shapes": {}, "ports": [], "attrs_schema": {},
 		"schema": gpSc.gpToDict()["fields"],
 	}
@@ -217,7 +217,7 @@ func gpTestSchemaRidesNormalization() -> void:
 	gpEq(gpDef.gpSchema.gpFieldByKey("size").gpKind, GPPropertyDef.GPKind.GP_INT,
 		"类型保留 / the kind is preserved")
 	# Empty / absent schema stays null — legacy symbols unchanged. / 空/缺 schema 保持 null —— 旧图元不变。
-	var gpRaw2: Dictionary = {"id": "CVAL901", "display_name": "Bare", "category": "valve",
+	var gpRaw2: Dictionary = {"id": "UC-VAL-901", "display_name": "Bare", "category": "valve",
 		"shapes": {}, "ports": [], "attrs_schema": {}}
 	gpCheck(GPSymbolNormalizer.gpNormalizeSymbol(gpRaw2, "valve", {}).gpSchema == null,
 		"无模板时仍为 null / no template stays null")
@@ -263,3 +263,49 @@ func gpTestSchemaDialogKeysBilingual() -> void:
 		gpCheck(not gpPair.is_empty(), "键存在 / key present: " + gpKey)
 		gpCheck(str(gpPair.get("zh", "")) != "" and str(gpPair.get("en", "")) != "",
 			"双语非空 / zh+en non-empty: " + gpKey)
+
+
+# Regression pin (2026-12-19, first-add bug): the add flow distinguishes "edit the selected
+# field" from "type a NEW field into the form, THEN press 添加". The discriminator is
+# gpIsPristineAuto — a bare auto key (field_N) with every other attribute at its default.
+# If the pristine rule ever loosens, the conversion branch would clobber real fields; if
+# it tightens, the first typed add would be discarded again. Pin BOTH directions.
+# 回归钉（2026-12-19，首添 bug）：添加流程须区分「编辑选中字段」与「先在表单输入新字段、
+# 再按添加」。判别式即 gpIsPristineAuto —— 裸自动键（field_N）且其余属性全为默认。
+# 该规则一旦放宽，转换分支会覆盖真实字段；一旦收紧，首添输入又会遭丢弃。两个方向都钉住。
+func gpTestSchemaPristineAutoPin() -> void:
+	# A fresh auto field is pristine → its form content may be CONVERTED on 添加.
+	# 新造的自动字段是「原封」→ 其表单内容可在点「添加」时被转换。
+	var gpFresh: GPPropertyDef = GPPropertyDef.new()
+	gpFresh.gpKey = "field_1"
+	gpCheck(GPSymbolSchemaDialog.gpIsPristineAuto(gpFresh),
+		"裸 field_N 是原封 / a bare field_N is pristine")
+	# Typing ANY attribute disarms pristine → the default path (apply + append) must run.
+	# 任何属性一旦被输入即失「原封」→ 必须走默认路径（回写 + 追加）。
+	var gpTyped: GPPropertyDef = GPPropertyDef.new()
+	gpTyped.gpKey = "field_1"
+	gpTyped.gpLabel = "Pressure"
+	gpCheck(not GPSymbolSchemaDialog.gpIsPristineAuto(gpTyped),
+		"已填显示名即失原封 / a typed label disarms pristine")
+	var gpDefaulted: GPPropertyDef = GPPropertyDef.new()
+	gpDefaulted.gpKey = "field_2"
+	gpDefaulted.gpDefault = "1.0"
+	gpCheck(not GPSymbolSchemaDialog.gpIsPristineAuto(gpDefaulted),
+		"已填默认值即失原封 / a typed default disarms pristine")
+	var gpKinded: GPPropertyDef = GPPropertyDef.new()
+	gpKinded.gpKey = "field_3"
+	gpKinded.gpKind = GPPropertyDef.GPKind.GP_ENUM
+	gpCheck(not GPSymbolSchemaDialog.gpIsPristineAuto(gpKinded),
+		"已改类型即失原封 / a changed kind disarms pristine")
+	# A REAL (renamed) field is never pristine → 添加 applies the form and appends a fresh
+	# default, never converting the user's existing field.
+	# 真实（已改名）字段永非原封 → 点「添加」只回写表单并追加新默认字段，
+	# 绝不转换用户既有字段。
+	var gpReal: GPPropertyDef = GPPropertyDef.new()
+	gpReal.gpKey = "rated_flow"
+	gpCheck(not GPSymbolSchemaDialog.gpIsPristineAuto(gpReal),
+		"真实字段非原封 / a real renamed field is not pristine")
+	var gpFakeAuto: GPPropertyDef = GPPropertyDef.new()
+	gpFakeAuto.gpKey = "field_pressure"
+	gpCheck(not GPSymbolSchemaDialog.gpIsPristineAuto(gpFakeAuto),
+		"field_ 前缀但非数字键非原封 / a field_ prefix with a non-numeric tail is not pristine")

@@ -15,7 +15,7 @@ extends "res://tests/gp_test.gd"
 # 编码规范：所有变量均显式声明类型。
 
 
-const GP_ID_PIPE: String = "LOFFPAGE001"
+const GP_ID_PIPE: String = "L-OFFPAGE-001"
 
 
 static func _gpConnectorDef() -> GPSymbolDef:

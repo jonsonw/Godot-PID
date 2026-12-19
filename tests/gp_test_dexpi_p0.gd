@@ -203,7 +203,7 @@ func gpTestAttributeNamesRoundTripThroughTheTable() -> void:
 # Unknown ids must degrade, never vanish (§7.5 降级 ③).
 # 未知 id 必须降级，绝不消失（§7.5 降级 ③）。
 func gpTestUnknownFallbacks() -> void:
-	var gpC: Dictionary = GPDexpiMapping.gpComponentFor("DNOTREAL999")
+	var gpC: Dictionary = GPDexpiMapping.gpComponentFor("L-NOTREAL-999")
 	gpCheck(str(gpC.get("class", "")).begins_with("Custom"), "unknown symbol falls back to Custom*")
 	gpCheck(bool(gpC.get("unknown", false)), "unknown row is flagged")
 	gpEq(str(gpC.get("uri", "")), "", "unknown row has no invented URI")

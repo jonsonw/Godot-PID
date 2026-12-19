@@ -30,13 +30,13 @@ func _gpDefs() -> Array[GPSymbolDef]:
 # UI 的 I18n 解析在 headless 的替身；模型本身不得调用 I18n。
 func _gpTypeLabels() -> Dictionary:
 	return {
-		"DPUMP001": "离心泵",
-		"DTANK001": "储罐",
-		"DHEAT001": "换热器",
-		"DVALVE002": "球阀",
-		"DINSTRUMENT001": "变送器",
-		"DGENERAL010": "异径管",
-		"DGENERAL008": "管口",
+		"L-PUMP-001": "离心泵",
+		"L-TANK-001": "储罐",
+		"L-HEAT-001": "换热器",
+		"L-VALVE-002": "球阀",
+		"L-INSTRUMENT-001": "变送器",
+		"L-GENERAL-010": "异径管",
+		"L-GENERAL-008": "管口",
 	}
 
 
@@ -90,13 +90,13 @@ func _gpEdge(gpGraph: GPPIDGraph, gpId: String, gpFromId: String, gpFromPort: St
 func _gpTwoSheets() -> Array[GPSheet]:
 	var gpSheet1: GPSheet = _gpSheet("s1", "P&ID 1", 0)
 	var gpGraph1: GPPIDGraph = gpSheet1.gpGraph
-	var gpPump: GPPIDNode = _gpNode(gpGraph1, "n1", "DPUMP001", "P-101", Vector2(100.0, 100.0))
-	var gpTank: GPPIDNode = _gpNode(gpGraph1, "n2", "DTANK001", "T-201", Vector2(500.0, 100.0))
-	var gpValve: GPPIDNode = _gpNode(gpGraph1, "n3", "DVALVE002", "V-301", Vector2(300.0, 100.0))
-	_gpNode(gpGraph1, "n4", "DGENERAL010", "R-401", Vector2(300.0, 300.0))
-	var gpNozzle: GPPIDNode = _gpMounted(gpGraph1, "n5", "DGENERAL008", "N1",
+	var gpPump: GPPIDNode = _gpNode(gpGraph1, "n1", "L-PUMP-001", "P-101", Vector2(100.0, 100.0))
+	var gpTank: GPPIDNode = _gpNode(gpGraph1, "n2", "L-TANK-001", "T-201", Vector2(500.0, 100.0))
+	var gpValve: GPPIDNode = _gpNode(gpGraph1, "n3", "L-VALVE-002", "V-301", Vector2(300.0, 100.0))
+	_gpNode(gpGraph1, "n4", "L-GENERAL-010", "R-401", Vector2(300.0, 300.0))
+	var gpNozzle: GPPIDNode = _gpMounted(gpGraph1, "n5", "L-GENERAL-008", "N1",
 		Vector2(460.0, 100.0), "n2", "ves_right_nozzle")
-	var gpInstr: GPPIDNode = _gpNode(gpGraph1, "n6", "DINSTRUMENT001", "PT-1001",
+	var gpInstr: GPPIDNode = _gpNode(gpGraph1, "n6", "L-INSTRUMENT-001", "PT-1001",
 		Vector2(300.0, 300.0))
 
 	var gpAttrs: Dictionary = {"dn": "DN80", "spec": "A1A", "medium": "矿浆", "insulation": "50"}
@@ -116,9 +116,9 @@ func _gpTwoSheets() -> Array[GPSheet]:
 
 	var gpSheet2: GPSheet = _gpSheet("s2", "P&ID 2", 1)
 	var gpGraph2: GPPIDGraph = gpSheet2.gpGraph
-	var gpHeat: GPPIDNode = _gpNode(gpGraph2, "n21", "DHEAT001", "E-301", Vector2(100.0, 100.0))
-	var gpValve2: GPPIDNode = _gpNode(gpGraph2, "n22", "DVALVE002", "V-302", Vector2(300.0, 100.0))
-	var gpInstr2: GPPIDNode = _gpNode(gpGraph2, "n23", "DINSTRUMENT001", "TI-1002",
+	var gpHeat: GPPIDNode = _gpNode(gpGraph2, "n21", "L-HEAT-001", "E-301", Vector2(100.0, 100.0))
+	var gpValve2: GPPIDNode = _gpNode(gpGraph2, "n22", "L-VALVE-002", "V-302", Vector2(300.0, 100.0))
+	var gpInstr2: GPPIDNode = _gpNode(gpGraph2, "n23", "L-INSTRUMENT-001", "TI-1002",
 		Vector2(300.0, 300.0))
 	_gpEdge(gpGraph2, "e21", gpHeat.gpInstanceId, "shell_out", gpValve2.gpInstanceId, "in",
 		GPPIDEdge.GP_PROCESS, "L-4", {"dn": "DN100"})
@@ -282,8 +282,8 @@ func gpTestClassificationCoverageOfBuiltins() -> void:
 func gpTestNaturalSorting() -> void:
 	var gpSheet: GPSheet = _gpSheet("s-sort", "P&ID Sort", 0)
 	var gpGraph: GPPIDGraph = gpSheet.gpGraph
-	var gpPump: GPPIDNode = _gpNode(gpGraph, "n1", "DPUMP001", "P-10", Vector2(100.0, 100.0))
-	var gpTank: GPPIDNode = _gpNode(gpGraph, "n2", "DTANK001", "P-2", Vector2(500.0, 100.0))
+	var gpPump: GPPIDNode = _gpNode(gpGraph, "n1", "L-PUMP-001", "P-10", Vector2(100.0, 100.0))
+	var gpTank: GPPIDNode = _gpNode(gpGraph, "n2", "L-TANK-001", "P-2", Vector2(500.0, 100.0))
 	_gpEdge(gpGraph, "e1", gpPump.gpInstanceId, "out", gpTank.gpInstanceId, "bottom",
 		GPPIDEdge.GP_PROCESS, "L-10")
 	_gpEdge(gpGraph, "e2", gpPump.gpInstanceId, "out", gpTank.gpInstanceId, "bottom",
@@ -312,12 +312,12 @@ func gpTestDeterministicRows() -> void:
 func gpTestIssuesAreReportedNotDropped() -> void:
 	var gpSheet: GPSheet = _gpSheet("s-issues", "Issues", 0)
 	var gpGraph: GPPIDGraph = gpSheet.gpGraph
-	var gpPumpA: GPPIDNode = _gpNode(gpGraph, "i1", "DPUMP001", "P-1", Vector2(100.0, 100.0))
-	var gpPumpB: GPPIDNode = _gpNode(gpGraph, "i2", "DPUMP001", "P-1", Vector2(200.0, 100.0))
-	_gpNode(gpGraph, "i3", "DPUMP001", "", Vector2(300.0, 100.0))
-	_gpNode(gpGraph, "i4", "DTANK001", "T-1", Vector2(500.0, 100.0))
-	_gpNode(gpGraph, "i5", "DVALVE002", "V-1", Vector2(300.0, 300.0))
-	_gpNode(gpGraph, "i6", "DINSTRUMENT001", "PT-2", Vector2(400.0, 300.0))
+	var gpPumpA: GPPIDNode = _gpNode(gpGraph, "i1", "L-PUMP-001", "P-1", Vector2(100.0, 100.0))
+	var gpPumpB: GPPIDNode = _gpNode(gpGraph, "i2", "L-PUMP-001", "P-1", Vector2(200.0, 100.0))
+	_gpNode(gpGraph, "i3", "L-PUMP-001", "", Vector2(300.0, 100.0))
+	_gpNode(gpGraph, "i4", "L-TANK-001", "T-1", Vector2(500.0, 100.0))
+	_gpNode(gpGraph, "i5", "L-VALVE-002", "V-1", Vector2(300.0, 300.0))
+	_gpNode(gpGraph, "i6", "L-INSTRUMENT-001", "PT-2", Vector2(400.0, 300.0))
 	_gpNode(gpGraph, "i7", "MISSING_SYMBOL", "X-1", Vector2(600.0, 100.0))
 	_gpNode(gpGraph, "i8", "X-USER", "U-1", Vector2(700.0, 100.0))
 	# An empty line number + a dangling end. / 空管线号 + 悬空端。
@@ -357,13 +357,13 @@ func gpTestIssuesAreReportedNotDropped() -> void:
 func gpTestSameLineNumberAcrossSheetsMerges() -> void:
 	var gpSheet1: GPSheet = _gpSheet("m1", "P&ID A", 0)
 	var gpSheet2: GPSheet = _gpSheet("m2", "P&ID B", 1)
-	var gpPump1: GPPIDNode = _gpNode(gpSheet1.gpGraph, "n1", "DPUMP001", "P-1",
+	var gpPump1: GPPIDNode = _gpNode(gpSheet1.gpGraph, "n1", "L-PUMP-001", "P-1",
 		Vector2(100.0, 100.0))
-	var gpTank1: GPPIDNode = _gpNode(gpSheet1.gpGraph, "n2", "DTANK001", "T-1",
+	var gpTank1: GPPIDNode = _gpNode(gpSheet1.gpGraph, "n2", "L-TANK-001", "T-1",
 		Vector2(500.0, 100.0))
-	var gpPump2: GPPIDNode = _gpNode(gpSheet2.gpGraph, "n3", "DPUMP001", "P-2",
+	var gpPump2: GPPIDNode = _gpNode(gpSheet2.gpGraph, "n3", "L-PUMP-001", "P-2",
 		Vector2(100.0, 100.0))
-	var gpTank2: GPPIDNode = _gpNode(gpSheet2.gpGraph, "n4", "DTANK001", "T-2",
+	var gpTank2: GPPIDNode = _gpNode(gpSheet2.gpGraph, "n4", "L-TANK-001", "T-2",
 		Vector2(500.0, 100.0))
 	_gpEdge(gpSheet1.gpGraph, "e1", gpPump1.gpInstanceId, "out", gpTank1.gpInstanceId, "bottom",
 		GPPIDEdge.GP_PROCESS, "L-9")

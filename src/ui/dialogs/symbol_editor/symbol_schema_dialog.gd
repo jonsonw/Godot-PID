@@ -66,6 +66,13 @@ var _gpRequired: CheckBox = null
 var _gpHint: Label = null
 var _gpSel: int = -1
 
+# True once the user typed ANYTHING into the form since the last populate. The add flow
+# needs this to tell "edit the selected field" apart from "type a brand-new field first,
+# THEN press 添加" — the latter must convert, not discard (the first-add bug).
+# 自上次填充后用户是否在表单里输入过任何内容。「添加」流程据此区分「编辑选中字段」与
+# 「先输入新字段内容、再按添加」—— 后者必须**转换**而不是丢弃（即首添 bug）。
+var _gpDirty: bool = false
+
 
 # Validate a candidate key against the OTHER declared keys. Returns "" when acceptable,
 # else the i18n key of the refusal (empty / reserved / duplicate) — static so tests can
@@ -174,6 +181,13 @@ func _gpNewForm() -> GridContainer:
 	_gpRequired = CheckBox.new()
 	_gpRequired.text = I18n.gpTr("schema_dialog.required")
 	_gpGridAdd(gpGrid, "", _gpRequired)
+	# Dirty tracking: any user edit arms the form, populate disarms it (see _gpOnAdd).
+	# 脏标记：任何用户输入即置位，填充即复位（见 _gpOnAdd）。
+	for gpE: LineEdit in [_gpKeyEdit, _gpLabelEdit, _gpDefaultEdit, _gpGroupEdit,
+			_gpUnitEdit, _gpOptionsEdit]:
+		gpE.text_changed.connect(func(_gpT: String) -> void: _gpDirty = true)
+	_gpKindBtn.item_selected.connect(func(_gpI: int) -> void: _gpDirty = true)
+	_gpRequired.toggled.connect(func(_gpOn: bool) -> void: _gpDirty = true)
 	return gpGrid
 
 
@@ -250,8 +264,11 @@ func _gpReloadList() -> void:
 
 
 # Push the selected field's values into the form (empty form when nothing is selected).
-# 把选中字段的值填进表单（无选中时清空表单）。
+# Populating DISARMS the dirty flag: whatever is in the form now mirrors the model.
+# 把选中字段的值填进表单（无选中时清空表单）。填充**复位**脏标记：
+# 此刻表单内容与模型一致。
 func _gpPopulateForm() -> void:
+	_gpDirty = false
 	if _gpSel < 0 or _gpSel >= _gpWork.gpFields.size():
 		_gpKeyEdit.text = ""
 		_gpLabelEdit.text = ""
@@ -300,16 +317,43 @@ func _gpOnSelect(gpIdx: int) -> void:
 	_gpPopulateForm()
 
 
+# Whether a working field is an UNTOUCHED auto key (field_N with EVERY attribute — kind
+# included — at its default). Static + pure so tests can pin the rule without any UI.
+# 工作字段是否为「原封未动」的自动键（field_N 且**所有**属性 —— 含类型 —— 全为默认）。
+# 静态纯函数，测试无需任何 UI 即可钉住规则。
+static func gpIsPristineAuto(gpF: GPPropertyDef) -> bool:
+	if not gpF.gpKey.begins_with("field_") or not gpF.gpKey.substr(6).is_valid_int():
+		return false
+	return gpF.gpLabel == "" and str(gpF.gpDefault) == "" and gpF.gpGroup == "" \
+			and gpF.gpUnit == "" and gpF.gpOptions.is_empty() and not gpF.gpRequired \
+			and gpF.gpKind == GPPropertyDef.GPKind.GP_STRING
+
+
 func _gpOnAdd() -> void:
+	# A DIRTY form over a PRISTINE auto field (or over no selection at all) means the user
+	# typed the NEW field's content BEFORE pressing 添加 — CONVERT it instead of discarding.
+	# This is the first-add bug fix: previously the typed values were wiped by the populate
+	# below and only a bare field_N survived; the second attempt worked because the values
+	# then landed on an already-selected field via _gpApplyForm.
+	# 「已编辑的表单」覆盖在「原封未动的自动字段」（或无选中）上，意味着用户在按「添加」
+	# **之前**就已输入新字段内容 —— 转换它而不是丢弃。这正是首添 bug 的修复：
+	# 此前输入被下方填充清空、只剩裸 field_N；第二次「成功」只是因为内容经 _gpApplyForm
+	# 落在了已选中的字段上。
+	var gpConv: bool = _gpSel >= 0 and _gpSel < _gpWork.gpFields.size() \
+			and gpIsPristineAuto(_gpWork.gpFields[_gpSel])
+	if _gpDirty and (gpConv or _gpSel < 0):
+		if _gpSel < 0:
+			_gpAppendAutoField()
+			_gpSel = _gpWork.gpFields.size() - 1
+		_gpApplyForm()
+		_gpDirty = false
+		_gpReloadList()
+		return
+	# Default path: commit pending edits onto the selected field, then append a fresh
+	# default field and jump to it.
+	# 默认路径：把未提交的编辑写回选中字段，再追加一个新默认字段并跳过去。
 	_gpApplyForm()
-	# Find a free auto key: field_1, field_2, ... / 找一个空闲的自动键：field_1、field_2、…
-	var gpN: int = _gpWork.gpFields.size() + 1
-	while _gpWork.gpFieldByKey("field_%d" % gpN) != null:
-		gpN += 1
-	var gpF: GPPropertyDef = GPPropertyDef.new()
-	gpF.gpKey = "field_%d" % gpN
-	gpF.gpLabel = ""
-	_gpWork.gpFields.append(gpF)
+	_gpAppendAutoField()
 	_gpReloadList()
 	# Jump to the NEW field directly (populate, not apply): _gpOnSelect would first apply the
 	# still-shown PREVIOUS field's form values onto the fresh field and clobber it.
@@ -318,6 +362,17 @@ func _gpOnAdd() -> void:
 	_gpSel = _gpWork.gpFields.size() - 1
 	_gpList.select(_gpSel)
 	_gpPopulateForm()
+
+
+# Append one fresh auto-keyed field: field_1, field_2, ... first free.
+# 追加一个新自动键字段：field_1、field_2、… 取首个空闲键。
+func _gpAppendAutoField() -> void:
+	var gpN: int = _gpWork.gpFields.size() + 1
+	while _gpWork.gpFieldByKey("field_%d" % gpN) != null:
+		gpN += 1
+	var gpF: GPPropertyDef = GPPropertyDef.new()
+	gpF.gpKey = "field_%d" % gpN
+	_gpWork.gpFields.append(gpF)
 
 
 func _gpOnDelete() -> void:

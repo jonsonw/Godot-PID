@@ -51,7 +51,7 @@ func gpTestPackageCarriesConventionNotMarks() -> void:
 func gpTestPackageRoundTripsClassesTablesAndClassification() -> void:
 	var gpStd: GPProjectStandard = _gpStdWithMarks()
 	gpStd.gpRulesOf(GPProjectStandard.GP_CLASS_LINE).gpDefault.gpStart = 5
-	gpStd.gpClassification["by_symbol"] = {"DGENERAL009": GPProjectStandard.GP_CLASS_SPECIAL_ITEM}
+	gpStd.gpClassification["by_symbol"] = {"L-GENERAL-009": GPProjectStandard.GP_CLASS_SPECIAL_ITEM}
 	var gpBack: GPProjectStandard = GPTagRuleService.gpStandardFromJson(
 		GPTagRuleService.gpStandardToJson(gpStd))
 	gpCheck(gpBack != null, "round trip parses")
@@ -63,7 +63,7 @@ func gpTestPackageRoundTripsClassesTablesAndClassification() -> void:
 		"the code table survives")
 	gpEq(gpBack.gpRulesOf(GPProjectStandard.GP_CLASS_LINE).gpDefault.gpStart, 5,
 		"the line rule survives")
-	gpEq(str(gpBack.gpClassification.get("by_symbol", {}).get("DGENERAL009", "")),
+	gpEq(str(gpBack.gpClassification.get("by_symbol", {}).get("L-GENERAL-009", "")),
 		GPProjectStandard.GP_CLASS_SPECIAL_ITEM, "the classification survives")
 	gpEq(str(gpBack.gpRevision.get("name", "")), "某项目编号标准", "the revision block survives")
 
@@ -111,7 +111,7 @@ func gpTestLegacyStandardExportsAsV2() -> void:
 func gpTestDiffReportsWhatWouldChange() -> void:
 	var gpBefore: GPProjectStandard = GPProjectStandard.gpDefaultStandard()
 	var gpAfter: GPProjectStandard = _gpStdWithMarks()
-	gpAfter.gpClassification["by_symbol"] = {"DGENERAL009": GPProjectStandard.GP_CLASS_SPECIAL_ITEM}
+	gpAfter.gpClassification["by_symbol"] = {"L-GENERAL-009": GPProjectStandard.GP_CLASS_SPECIAL_ITEM}
 	var gpRows: Array[Dictionary] = GPTagRuleService.gpStandardDiff(gpBefore, gpAfter)
 	gpCheck(gpRows.size() >= 3, "enable flag, code table and classification are all reported")
 	var gpText: String = ""
@@ -120,7 +120,7 @@ func gpTestDiffReportsWhatWouldChange() -> void:
 	gpCheck(gpText.find("手动阀门") >= 0, "the class change names the class")
 	gpCheck(gpText.find("medium") >= 0 or gpText.find("material") >= 0,
 		"the code-table change names the table")
-	gpCheck(gpText.find("DGENERAL009") >= 0, "the classification change names the symbol")
+	gpCheck(gpText.find("L-GENERAL-009") >= 0, "the classification change names the symbol")
 
 
 func gpTestDiffIsEmptyWhenNothingChanges() -> void:

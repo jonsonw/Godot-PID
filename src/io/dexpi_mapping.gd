@@ -39,39 +39,39 @@ const GP_ROLE_INTERNAL: String = "internal"
 # 下表中的类名是据各图元中文显示名作出的工程判断，作为**名称**可安全输出，
 # 但并不构成某个 URI 的证据。
 const GP_SYMBOLS: Dictionary = {
-	"DPUMP001": {"class": "CentrifugalPump", "uri": GPDexpiSchema.GP_URI_CENTRIFUGAL_PUMP, "role": GP_ROLE_EQUIPMENT},
-	"DPUMP002": {"class": "ReciprocatingPump", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DTANK001": {"class": "Vessel", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DVALVE001": {"class": "PressureReliefValve", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DVALVE002": {"class": "BallValve", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DVALVE003": {"class": "ButterflyValve", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DVALVE004": {"class": "GlobeValve", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DVALVE005": {"class": "SwingCheckValve", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DHEAT001": {"class": "ShellAndTubeHeatExchanger", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DHEAT002": {"class": "PlateHeatExchanger", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DINSTRUMENT001": {"class": "InstrumentationUnit", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DINSTRUMENT002": {"class": "InstrumentationUnit", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-PUMP-001": {"class": "CentrifugalPump", "uri": GPDexpiSchema.GP_URI_CENTRIFUGAL_PUMP, "role": GP_ROLE_EQUIPMENT},
+	"L-PUMP-002": {"class": "ReciprocatingPump", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-TANK-001": {"class": "Vessel", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-VALVE-001": {"class": "PressureReliefValve", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-VALVE-002": {"class": "BallValve", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-VALVE-003": {"class": "ButterflyValve", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-VALVE-004": {"class": "GlobeValve", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-VALVE-005": {"class": "SwingCheckValve", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-HEAT-001": {"class": "ShellAndTubeHeatExchanger", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-HEAT-002": {"class": "PlateHeatExchanger", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-INSTRUMENT-001": {"class": "InstrumentationUnit", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-INSTRUMENT-002": {"class": "InstrumentationUnit", "uri": "", "role": GP_ROLE_EQUIPMENT},
 	# Piping components: fittings belong to the SEGMENT, not to <Equipment> (§4.3).
 	# 管件：管件属于**管段**，而非 <Equipment>（§4.3）。
-	"DGENERAL003": {"class": "Blind", "uri": "", "role": GP_ROLE_PIPING},
-	"DGENERAL010": {"class": "Reducer", "uri": "", "role": GP_ROLE_PIPING},
-	"DGENERAL012": {"class": "Tee", "uri": "", "role": GP_ROLE_PIPING},
+	"L-GENERAL-003": {"class": "Blind", "uri": "", "role": GP_ROLE_PIPING},
+	"L-GENERAL-010": {"class": "Reducer", "uri": "", "role": GP_ROLE_PIPING},
+	"L-GENERAL-012": {"class": "Tee", "uri": "", "role": GP_ROLE_PIPING},
 	# Equipment attachments / 设备附件。
-	"DGENERAL007": {"class": "Manhole", "uri": "", "role": GP_ROLE_EQUIPMENT},
-	"DGENERAL008": {"class": "Nozzle", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-GENERAL-007": {"class": "Manhole", "uri": "", "role": GP_ROLE_EQUIPMENT},
+	"L-GENERAL-008": {"class": "Nozzle", "uri": "", "role": GP_ROLE_EQUIPMENT},
 	# Actuating system lives in the SANDBOX domain (§4.3 易错点②).
 	# 执行机构位于 sandbox 域（§4.3 易错点②）。
-	"DGENERAL004": {"class": "ActuatingSystem", "uri": "", "role": GP_ROLE_ACTUATING},
+	"L-GENERAL-004": {"class": "ActuatingSystem", "uri": "", "role": GP_ROLE_ACTUATING},
 	# Pure graphics: flow arrows, slope marks, insulation hatch. These carry NO concept and
 	# must never become an <Equipment> — they are presentation only (P2 exports them as shapes).
 	# 纯图形：流向箭头、坡度标记、保温剖面线。它们不含任何概念对象，
 	# 绝不可变成 <Equipment> —— 仅属呈现（P2 阶段作为图形导出）。
-	"DGENERAL001": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
-	"DGENERAL002": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
-	"DGENERAL005": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
-	"DGENERAL006": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
-	"DGENERAL009": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
-	"DGENERAL011": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
+	"L-GENERAL-001": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
+	"L-GENERAL-002": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
+	"L-GENERAL-005": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
+	"L-GENERAL-006": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
+	"L-GENERAL-009": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
+	"L-GENERAL-011": {"class": "", "uri": "", "role": GP_ROLE_ANNOTATION},
 }
 
 # G-PID property key (snake_case) -> {name, uri, format, units, units_uri}
@@ -229,7 +229,14 @@ static func gpSymbolIdFor(gpClass: String) -> String:
 		if str((GP_SYMBOLS.get(gpId) as Dictionary).get("class", "")) == gpClass:
 			return str(gpId)
 	if gpClass.begins_with("Custom"):
-		return gpClass.substr("Custom".length())
+		# The Custom convention recovers the id verbatim, then migrates it: archives written
+		# before ADR-53 carry pre-v2 ids in their class names, and the round-trip stays
+		# closed only if the recovery lands on the v2 spelling. Unknown ids pass through
+		# gpMigrate untouched, so non-symbol Custom names are not harmed.
+		# Custom 约定先原样恢复 id，再迁移：ADR-53 之前的存档在类名里携带 v2 前 id，只有让
+		# 恢复结果落到 v2 拼写上，往返才继续闭合。未知 id 经 gpMigrate 原样通过，非图元的
+		# Custom 名称不受影响。
+		return GPSymbolNaming.gpMigrate(gpClass.substr("Custom".length()))
 	return ""
 
 

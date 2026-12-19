@@ -229,7 +229,7 @@ func gpTestNodeRoundTripV2() -> void:
 	var gpN: GPPIDNode = GPPIDNode.new()
 	gpN.gpUid = "a3f9k2m1-n17"
 	gpN.gpInstanceId = "u-1"
-	gpN.gpSymbolId = "LPUMP003"
+	gpN.gpSymbolId = "L-PUMP-003"
 	gpN.gpTag = "P-1001"
 	gpN.gpNames = {"zh_CN": "磨矿给料泵", "en_US": "Mill Feed Pump"}
 	gpN.gpProps = {"rated_flow": 80.0}
@@ -251,7 +251,7 @@ func gpTestNodeRoundTripV2() -> void:
 # v1 存档：无 uid，"label" 里可能是位号也可能是名称，"attrs" 存属性。
 func gpTestNodeLegacyV1Loads() -> void:
 	var gpTagged: GPPIDNode = GPPIDNode.new()
-	gpTagged.gpFromDict({"id": "u-1", "type": "LPUMP003", "label": "P-1001",
+	gpTagged.gpFromDict({"id": "u-1", "type": "L-PUMP-003", "label": "P-1001",
 		"pos": [10.0, 20.0], "attrs": {"k": "v"}})
 	gpEq(gpTagged.gpTag, "P-1001", "a tag-shaped legacy label becomes the tag")
 	gpEq(gpTagged.gpNames.has("zh_CN"), false, "a tag-shaped label does not seed the name")
@@ -259,7 +259,7 @@ func gpTestNodeLegacyV1Loads() -> void:
 	gpEq(gpTagged.gpRefId(), "u-1", "a pre-M8 archive references by instance id")
 
 	var gpNamed: GPPIDNode = GPPIDNode.new()
-	gpNamed.gpFromDict({"id": "u-2", "type": "LPUMP003", "label": "磨矿给料泵"})
+	gpNamed.gpFromDict({"id": "u-2", "type": "L-PUMP-003", "label": "磨矿给料泵"})
 	gpEq(gpNamed.gpNames.get("zh_CN", ""), "磨矿给料泵",
 		"a name-shaped legacy label seeds names.zh_CN instead of the tag")
 
@@ -286,7 +286,7 @@ func gpTestShapeNewFieldsRoundTrip() -> void:
 
 func gpTestSymbolDefSchemaRoundTrip() -> void:
 	var gpDef: GPSymbolDef = GPSymbolDef.new()
-	gpDef.gpId = "LPUMP003"
+	gpDef.gpId = "L-PUMP-003"
 	gpDef.gpDisplayName = "离心泵"
 	gpDef.gpSchema = _gpSchema()
 	gpDef.gpTagPrefix = "P"

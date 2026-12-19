@@ -663,8 +663,8 @@ func _gpOnOk() -> void:
 	else:
 		gpId = GPSymbolLibrary.gpAllocateCustomId(gpCat)
 	if gpId == "":
- # The category used up all 999 slots: refuse instead of emitting a malformed id.
- # 该类别已用满 999 个号位：拒绝，而不是产出一个非法 id。
+ # Unknown source, not exhaustion — the sequence widens elastically now (ADR-53).
+ # 未知来源，而非类别用尽 —— 序号已弹性升宽（ADR-53）。
 		_gpHint.text = I18n.gpTr("make_symbol.category_full",
 			"Category %s has no free id left (999 used)") % GPSymbolNaming.gpCategoryCode(gpCat)
 		return

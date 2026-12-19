@@ -26,12 +26,12 @@ static func _gpSheet() -> GPSheet:
 
 static func _gpGraph() -> GPPIDGraph:
 	var gpGraph: GPPIDGraph = GPPIDGraph.new()
-	var gpPump: GPPIDNode = gpGraph.gpNewNode("n1", "DPUMP001", "P-1001", Vector2(120.0, 90.0))
+	var gpPump: GPPIDNode = gpGraph.gpNewNode("n1", "L-PUMP-001", "P-1001", Vector2(120.0, 90.0))
 	gpPump.gpUid = "doc-n1"
 	gpPump.gpNames = {"zh_CN": "离心泵"}
 	gpPump.gpProps = {"design_pressure": 1.5}
 	gpGraph.gpAddNode(gpPump)
-	var gpTank: GPPIDNode = gpGraph.gpNewNode("n2", "DTANK001", "T-1002", Vector2(320.0, 210.0))
+	var gpTank: GPPIDNode = gpGraph.gpNewNode("n2", "L-TANK-001", "T-1002", Vector2(320.0, 210.0))
 	gpTank.gpUid = "doc-n2"
 	gpGraph.gpAddNode(gpTank)
 	var gpEdge: GPPIDEdge = GPPIDEdge.new()
@@ -229,7 +229,7 @@ func gpTestContainerCarriesIdentityAndTopology() -> void:
 	gpEq(gpEdges.size(), 1, "one edge")
 	var gpN0: Dictionary = gpNodes[0] as Dictionary
 	gpEq(str(gpN0.get("uid", "")), "doc-n1", "the node keeps its stable uid")
-	gpEq(str(gpN0.get("symbol_id", "")), "DPUMP001",
+	gpEq(str(gpN0.get("symbol_id", "")), "L-PUMP-001",
 		"the ComponentClass was reverse-mapped back to a local symbol")
 	gpEq(str(gpN0.get("tag", "")), "P-1001", "the tag came through")
 	var gpE0: Dictionary = gpEdges[0] as Dictionary
@@ -258,7 +258,7 @@ func gpTestUnknownClassStillProducesANode() -> void:
 	((gpMid.get(GPDexpiExporter.GP_KEY_EQUIPMENT, []) as Array)[0] as Dictionary)["class"] = "CustomDPUMP001"
 	var gpV3: Dictionary = GPDexpiImporter.gpToV3(gpMid)
 	var gpNodes: Array = ((gpV3.get("sheets", []) as Array)[0] as Dictionary).get("nodes", []) as Array
-	gpEq(str((gpNodes[0] as Dictionary).get("symbol_id", "")), "DPUMP001",
+	gpEq(str((gpNodes[0] as Dictionary).get("symbol_id", "")), "L-PUMP-001",
 		"the CustomDPUMP001 convention recovers the original symbol id")
 
 
