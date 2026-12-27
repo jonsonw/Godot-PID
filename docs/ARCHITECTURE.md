@@ -3,21 +3,24 @@
 > English: a quick read for GitHub visitors. Authoritative full version: `G-PID_项目架构说明_20260908.html` (workspace `架构/交付/`).
 > 中文：供 GitHub 访客速读。权威完整版见工作区 `架构/交付/G-PID_项目架构说明_20260908.html`。
 >
-> **基线 2026-12-19（本周收尾修复：图元面板类目预览 20 + 展开/收起（GPPaletteCategory 迁出可见性菜单）、属性模板首添 bug（脏表单×原封自动字段转换））**：`src/**/*.gd` **368 文件 / 97,804 行**，门 2 **12,775 断言 / 0 失败**（148 套，GUT 5/5），Godot 4.7。
-> 门禁：导入 0 错 · GPGTest **148 套 / 12,775 断言 / 0 失败** · GUT 5/5 passing · 编译与冒烟 `SCRIPT ERROR` 基线 2（open_end / popup_helper）。
-> **本文件是基线数字的唯一出处** —— 其它文档引用它，不复制（复制来的数字第二次修改就会变成谎）。
-> 与代码冲突之处，一律以代码为准。
+> **基线 2026-12-25（图鉴卡片 P0 批次 C / ADR-54 收口 + 用户审查修订 + ADR-55 图元工坊批次 1A —— 两段演进）**：
+> **第一段（ADR-54 收口）**——零冻结文件改动的合规落法：预算核查证实 inspector/main_window/canvas_2d 等全部钉在冻结行，接线改走「新文件 + 场景注入 + 类级静态注册表」：`GPCommandStack` 增 `gpCommandApplied` 信号与**类级**静态监听器注册表；`GPKnowledgeUnlockService`（app，纯静态解析器 + 冻结窄命令 id）；**修订（2026-12-25 用户裁定：知识卡必须是独立标签 + 独立视图）**：`GPKnowledgeCardPanel`（ui，main.tscn 注入 InspectorTabs 第 4 个 tab）——渲染三态（空/锁/开）并兼任图鉴**启动注册点**；`GPKnowledgePackCore` 内置卡包（6 张核心工艺卡）；`GPSymbolDef` 落 `gpKnowledge` 显式绑定字段；图鉴 gpOpenForRef 预选 + tier 宝石（◆/◇）+ 「在当前图纸定位图元」窄漏斗；帮助菜单红点徽标。
+> **第二段（ADR-55 批次 1A）**——单二进制 N 屏路由：`GPBootRoot` 从 manager↔editor 两屏扩为三屏互斥（+`gpEnterAtelier`，152→183 行，不在预算表）；**图元工坊** = `src/ui/shell/atelier/` 三新文件（`GPAtelierShell` 顶栏+三标签外壳 / `GPAtelierCodexView` 全幅嵌入图鉴 / `GPAtelierPlaceholderView` 诚实占位）+ `GPManagerAtelierEntry` 项目中心一行挂载；图鉴增**嵌入面** `gpBuildContent`（内容根无 Window 包装，弹窗面照旧）与公开 `gpMarkSeen`——零逻辑复制；i18n 增 pc.atelier / atelier.* 12 键。**教训入册：① headless _initialize 期入树不触发 _ready → 幂等 `gpBuild()` 由测试显式驱动（大纲面板先例）；② Godot 4.7 `TabContainer` 无 `tab_count` 属性（仅 `get_tab_count()`），属性形态＝脚本错误静默中断方法＋假绿。**
+> **第三段（ADR-55 批次 1B+1C）**——工坊三视图落成四标签（图鉴 / 图元编辑 / 卡牌制作 / 图元库占位）：**1B** `GPAtelierEditorView` 全屏编辑宿主（GPSymbolEditor 直接承载，零逻辑复制）+ **保存权威抽取** `GPSymbolSaveService`（查重/内置保护/id 分配/schema 闸/归一化/注册/持久化单点，`make_symbol_dialog._gpOnOk` 改为委托、726→660 行净减）；草稿打开按项目中心 FileDialog 范式（惰性单实例、file_selected 单参直连）；**1C** `GPAtelierCardView` 卡牌制作（JSON 编辑器骑 schema v1 唯一校验器——绝不做第二权威表单；逐行诚实点名；写盘 user://knowledge_packs 以最近校验通过为闸、path_join 防三斜杠）；`GPAtelierCodexView.gpRebuild` 确定性重建（立即 free 非 queue_free——headless 无帧），写包即时刷新图鉴；外壳 gpSaved→图鉴即时互通接线。**教训入册：③ ui 层禁 `FileAccess.file_exists`——架构守卫当场抓获，改走 `GPFileGateway.gpFileExists`（io 唯一边界）；④ 源码钉跟随权威迁移：gpCanEditSchema 闸与 gpRaw schema 透传两钉从对话框改钉服务。**
+> **第四段（ADR-55 批次 1D · 图元编辑入口全面迁出绘图应用）**——**互通**：窄命令 `gp_open_atelier_for_symbol` 落地——`GPAtelierHandoff`（ui/shell/atelier，纯静态移交权威：DTO 载荷构建**纯字典过界** + 分组定位 boot 路由器换屏）+ 契约薄中继 `gpOpenAtelierForSymbol`/`gpOpenAtelierForDraft`（shell_host 496 行≤500 软上限，注释压缩腾位）；boot `gpEnterAtelier(payload)` 携载荷、工坊 `gpOpenEditorWith` 选编辑标签预载；编辑视图 `gpLoadEditPayload` 单一格式服务两种入口（def 编辑：自定义预填 id 走覆盖规则、**内置以空名到达**——D3 只读，副本由用户命名保存即分配新 id，绝不在背后注册；图形提升：画布草稿 spec 原样透传）；**迁移**：绘图菜单删 新建图元/导入图元 两项（menu.insert 只留图框）、协调者删 9 个图元编辑方法（353→173 行）、**`make_symbol_dialog.gd` 删除**（660 行零调用者，职责已全部由工坊编辑宿主 + 保存权威承接；预算表两行随之移除）、`gpAttachButton` 死代码随之删除；导入入口落进**图元库真实视图** `GPAtelierLibraryView`（惰性向导 + 实时计数，占位视图删除）；i18n 删 7 死键增 8 键。**教训入册：⑤ GUT 桥接下视图真实在树——按压会真的打开独占弹窗（exclusive 冲突被记为 unexpected errors），开窗行为只由真实门禁验证；⑥ headless 下不入树的 TabContainer `current_tab` 赋值无操作（探针实证）——选签行为以源码钉 + 真实门禁双保险。**
+> **本文件是基线数字的唯一出处** —— 其它文档引用它，不复制（复制来的数字第二次修改就会变成谎）。与代码冲突之处，一律以代码为准。
+> 门禁：导入 0 错 · GPGTest **155 套 / 13,378 断言 / 0 失败** · GUT 17/17 passing · 编译与冒烟 `SCRIPT ERROR` 实测 **0**（2026-12-25 批次 3B 复核；旧基线 2 项 open_end / popup_helper 在当前树已不再出现）。`src/**/*.gd` **395 文件 / 103,690 行**，Godot 4.7。
 
 ## Layers · 分层
 
 | 层 | 路径 | 规模 | 职责 | 说明 |
 |---|---|---|---|---|
-| UI | `src/ui` | 137 文件 / 42,384 行 | shell（组合根 `GPMainWindow` + 外壳契约 `GPShellHost` + 7 协调者 + 跨图纸控制器 + DRC 呈现器）、canvas（`GPCanvas2D` + 16 个协作者）、tools、panels（含 `GPPIDToolbar` + `GPPaletteCategory` 类目可见性策略）、dialogs（含 `symbol_editor/`） | 唯一依赖 Godot 控件与 autoload 的层 |
-| App | `src/app` | 64 / 9,184 | 用例编排：命令栈 + **51 条命令** + `GPEditService` + `GPAppDocumentManager` + `GPEventBus` + 自动保存 + `rules/` 实时 DRC 调度 | 纯 `RefCounted`，无 UI 引用 |
-| Core | `src/core` | 107 / 28,260 | model（`GPPIDGraph` 聚合根）· geometry · validation（DRC 快照/规则/豁免）· view · service · symbol · text · platform · constants | **107 个类无一个是 `Node`** → 可 headless 测试 |
-| IO | `src/io` | 46 / 13,449 | `*.pid.json` 读写（`GPProjectIO`）+ 原子写 + schema 迁移 + **DEXPI（Proteus XML）** + **DXF R12 / PDF 1.4** + 导出注册表 | 唯一允许碰 `FileAccess` 的层；DXF/PDF 消费 `GPPrintModel`，自身不做几何 |
+| UI | `src/ui` | 158 文件 / 46,853 行 | shell（组合根 `GPMainWindow` + 外壳契约 `GPShellHost` + 7 协调者 + 跨图纸控制器 + DRC 呈现器 + **`atelier/` 图元工坊应用（ADR-55）：外壳四标签 = 图鉴 / 全屏编辑宿主 / 卡牌制作 / 图元库（导入入口宿主）+ `GPAtelierHandoff` 1D 移交权威**）、canvas（`GPCanvas2D` + 16 个协作者 + `GPMinimap` 导航小地图含离页出口标记与视口夹取 + `GPStreamTraceLayer` 流程追踪高亮）、tools、panels（含 `GPPIDToolbar` + `GPPaletteCategory` 类目可见性策略 + `GPKnowledgeCardPanel` 知识卡标签页/图鉴启动注册点）、dialogs（含 `symbol_editor/`（含 `GPSymbolSaveService` 保存权威）+ `GPKnowledgeCodex` 图鉴·含嵌入面 gpBuildContent + **卡牌动效/材质权威 `GPCodexCardMotion`/`GPCodexCardMaterials`（批次 3A/3B/3C：动效 + shader + 解锁庆祝）+ 运转原理动画 `GPCodexAnimArchetypes`（原型注册表·六原型·归一化绘制权威）/`GPCodexAnimView`（详情栏播放器）/`GPCodexAnimExport`（一键导出面·传播卡合成·批次 4A/4B/4C）**）、command（`GPCommandPalette` 命令面板）、review | 唯一依赖 Godot 控件与 autoload 的层 |
+| App | `src/app` | 65 / 9,345 | 用例编排：命令栈 + **51 条命令** + `GPEditService` + `GPAppDocumentManager` + `GPEventBus` + `GPKnowledgeUnlockService` 放置→解锁纯解析器 + 自动保存 + `rules/` 实时 DRC 调度 | 纯 `RefCounted`，无 UI 引用 |
+| Core | `src/core` | 110 / 29,060 | model（`GPPIDGraph` 聚合根）· geometry · validation（DRC 快照/规则/豁免）· view · service（含 `GPStreamTrace` 流程追踪遍历、`GPKnowledgePack` 图鉴卡片校验/匹配、`GPKnowledgePackCore` 内置卡包）· symbol · text · platform · constants | **110 个类无一个是 `Node`** → 可 headless 测试 |
+| IO | `src/io` | 47 / 13,572 | `*.pid.json` 读写（`GPProjectIO`）+ 原子写 + schema 迁移 + **DEXPI（Proteus XML）** + **DXF R12 / PDF 1.4** + 导出注册表 + 知识卡包双通道（`GPKnowledgeStore`） | 唯一允许碰 `FileAccess` 的层；DXF/PDF 消费 `GPPrintModel`，自身不做几何 |
 | Render | `src/render` | 9 / 2,224 | `GPSymbolView` / `GPEdgeView` 视图节点与绘制器、`GPFrameView`（图框）/ `GPBackgroundView`（底图） | 只读模型；3D 构建为空桩 |
-| Autoload | `src/autoload` | 3 / 2,075 | `I18n`（zh/en）、`Settings`（`user://settings.cfg`）、`SnapState`（CAD 开关） | 3 个全局单例，**仅 ui 可依赖** |
+| Autoload | `src/autoload` | 3 / 2,185 | `I18n`（zh/en）、`Settings`（`user://settings.cfg`）、`SnapState`（CAD 开关） | 3 个全局单例，**仅 ui 可依赖** |
 | Addons | `src/addons` | 2 / 228 | `GPIPIDAddon` 商业化插件契约（**契约 v3，12 个钩子**）+ `GPAddonLoader` | 外挂能力不进入 core；⚠️ 加载器尚未被外壳挂载，见下 |
 
 依赖方向严格自上而下：`ui → {app, io, render} → core`，`autoload` 只有 `ui` 可以碰。

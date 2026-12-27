@@ -471,17 +471,17 @@ func _gpOnCanvasReady(gpCanvas: GPCanvas2D) -> void:
 	# project tree) bind to the correct graph in one place, and the dirty flag resets.
 	# 通告本画布已载入的文档，使总线订阅者（标题栏、工程树）在一处绑定到正确的图，并重置脏标记。
 	gpDocManager.gpSetGraph(gpCanvas.gpGraph)
-	# Double click / context menu on a symbol asks the host to open the symbol editor
-	# dialog (seeded with that symbol's geometry) — not in-place editing.
-	# 图元上的双击 / 右键菜单请求宿主打开图元编辑对话框（预填该图元几何），非就地编辑。
-	gpCanvas.gpSymbolEditRequested.connect(gpSymbolLibCoord.gpOnSymbolEditRequested)
+	# Double click / ctx menu on a symbol hands the ATELIER a DTO snapshot (ADR-55 1D) —
+	# the drawing app hosts no symbol editing any more (menus moved in 1D). 图元上的双击 /
+	# 右键菜单把 DTO 快照移交**工坊**（ADR-55 1D）：绘图应用不再承载图元编辑。
+	gpCanvas.gpSymbolEditRequested.connect(gpOpenAtelierForSymbol)
 	# Double click on the TITLE BLOCK opens the same frame / title-block dialog the menu uses
 	# (2026-10-16: the block had no editable path on the canvas at all).
 	# **双击图签**打开与菜单相同的图框 / 图签对话框（2026-10-16：此前图签在画布上完全没有可编辑路径）。
 	gpCanvas.gpTitleBlockEditRequested.connect(gpMenuCoord.gpOpenFrameDialog)
-	# Promote selected annotation shapes into a real symbol: open the Make-Symbol dialog.
-	# 把选中的注释图形提升为真正图元：打开「生成图元」对话框。
-	gpCanvas.gpMakeSymbolRequested.connect(gpSymbolLibCoord.gpOnMakeSymbolFromShapes)
+	# Promote selected annotation shapes: the draft rides to the ATELIER editor as a DTO snapshot
+	# (ADR-55 1D) — naming and saving happen over there. 提升注释图形：DTO 快照进驻**工坊**。
+	gpCanvas.gpMakeSymbolRequested.connect(gpOpenAtelierForDraft)
 	# ADR-36 D9: a NEW line opens the "line attributes" panel, so its number is generated from
 	# real attributes instead of staying a placeholder. Bound per canvas so the panel always
 	# targets the sheet the line was drawn on.

@@ -161,8 +161,17 @@ func gpToDict() -> Dictionary:
 	gpD["group"] = gpGroup
 	gpD["unit"] = gpUnit
 	gpD["options"] = gpOptions.duplicate()
-	gpD["min"] = gpMin
-	gpD["max"] = gpMax
+	# ±INF sentinels ("no bound") serialize as NULL: JSON.stringify would emit ±INF as the
+	# literal 1e99999, and EVERY one of those literals fires a C++ "Exponent too high"
+	# warning on every read-back (the user-visible warning flood of 2026-12-25). Null is
+	# legal JSON with the same meaning; legacy files carrying 1e99999 read back as INF,
+	# which IS the sentinel — so one save cycle purifies them (no migration needed).
+	# ±INF 哨兵（「不限」）序列化为 **NULL**：JSON.stringify 会把 ±INF 写成字面量 1e99999，
+	# 而每一个这样的字面量在**每次**读回时都触发一条 C++「Exponent too high」警告
+	#（2026-12-25 用户可见的警告刷屏）。null 是合法 JSON 且语义相同；带 1e99999 的旧文件
+	# 读回即 inf —— inf **就是**哨兵值，故一次保存循环即净化（零迁移）。
+	gpD["min"] = null if gpMin == GP_UNBOUNDED_MIN else gpMin
+	gpD["max"] = null if gpMax == GP_UNBOUNDED_MAX else gpMax
 	gpD["pattern"] = gpPattern
 	gpD["required"] = gpRequired
 	gpD["unique"] = gpUnique
@@ -188,8 +197,23 @@ func gpFromDict(gpD: Dictionary) -> void:
 	for gpO in gpOps:
 		gpOpsOut.append(str(gpO))
 	gpOptions = gpOpsOut
-	gpMin = float(gpD.get("min", GP_UNBOUNDED_MIN))
-	gpMax = float(gpD.get("max", GP_UNBOUNDED_MAX))
+	# Null (or missing) = no bound = the ±INF sentinel. A legacy 1e99999 literal reads back
+	# as float INF, which equals the sentinel itself — legacy files ride through unchanged.
+	# null（或缺失）= 不限 = ±INF 哨兵。旧文件 1e99999 字面量读回 float 即 inf，与哨兵值
+	# 相等 —— 旧文件原样通过。
+	var gpMinV: Variant = gpD.get("min", null)
+	gpMin = float(gpMinV) if (gpMinV != null and (gpMinV is float or gpMinV is int)) \
+			else GP_UNBOUNDED_MIN
+	# A min of +INF is a meaningless/mangled state (no value can pass) — fall to the sentinel.
+	# min 读回 +inf 是无意义/损坏状态（任何值都过不了验证）—— 归哨兵。
+	if gpMin == INF:
+		gpMin = GP_UNBOUNDED_MIN
+	var gpMaxV: Variant = gpD.get("max", null)
+	gpMax = float(gpMaxV) if (gpMaxV != null and (gpMaxV is float or gpMaxV is int)) \
+			else GP_UNBOUNDED_MAX
+	# Symmetric guard: a max of -INF likewise. / 对称护栏：max 读回 -inf 同理。
+	if gpMax == -INF:
+		gpMax = GP_UNBOUNDED_MAX
 	gpPattern = gpD.get("pattern", "")
 	gpRequired = bool(gpD.get("required", false))
 	gpUnique = bool(gpD.get("unique", false))

@@ -124,7 +124,25 @@ const GP_METHOD_PREFIX: String = "gpTest"
 # 包草稿校验 / py-gd 抽样比对钉 / core 纯度钉）。
 # 148 = 147 + gp_test_dxf_parser.gd（W18 任务 4 / ADR-52 D3 DXF 解析器骨架：py-gd parity
 # 全量比对钉 / 实体语义 / 诚实失败码 / core 纯度钉）。
-const GP_EXPECTED_SUITES: int = 148
+# 149 = 148 + gp_test_command_palette.gd（W19 命令面板 Ctrl+K：GP_MENUS 拍平单一来源 /
+# 前缀>包含>子序列评分 / 排序稳定性 / 中文标签可搜 / 双语键钉 / 全局快捷键注册钉）。
+# 150 = 149 + gp_test_minimap.gd（W19 导航小地图批次 A：适配保比例居中 / 世界↔小地图往返 /
+# 视口矩形=相机数学 / 范围降级 图纸→图元并集→A3 回退 / 控件输入契约钉 / 双语键钉）。
+# 151 = 150 + gp_test_stream_trace.gd（W19 游戏化轨道 C 流程追踪：对端表构建 / 线性行走 /
+# 类别隔离 / 悬空端 / 连接符出口 / 环路终止 / 纯度不改图）。
+# 152 = 151 + gp_test_knowledge_pack.gd（W19 游戏化轨道 A / ADR-54 图鉴卡片 P0 批次 A：
+# schema v1 校验行级归因 / 双语回退 / card_ref DTO 匹配四秩裁决 / 显式引用降级 / 缓存纯度钉）。
+# 153 = 152 + gp_test_knowledge_codex.gd（ADR-54 图鉴卡片 P0 批次 B：io store 双通道
+#（独立 + 符号包捆绑）真实文件存在性断言 + 残留扫描 / 捆绑合成纯函数 / 图鉴对话框 ADR-48
+# 构建契约（创建即隐藏·X 键接线·FULL_RECT）+ 空文档空态 / 卡面渲染星数与回退徽记 / 诚实跳过脚注）。
+# 154 = 153 + gp_test_knowledge_unlock.gd（ADR-54 图鉴卡片 P0 批次 C：内置卡包校验 /
+# 载荷构建与实例覆盖 / 合成包四秩解析 / 类级监听器注册表 / 真实 gpDo 汇接点 /
+# Settings JSON 往返 / 宝石编码与预选钉）。
+# 155 = 154 + gp_test_atelier.gd（ADR-55 图元工坊批次 1A：外壳三视图锁步装配 / 嵌入图鉴
+# 存在性镜像真实聚合 / 全幅嵌入钉 / 诚实占位 / 项目中心入口无 boot 根诚实无操作）。
+# （本常量统计 tests/gp_test_*.gd 的 GPGTest 套件；tests/gut/ 下的 GUT 原生套件
+# test_gp_*.gd —— 批次 3A 动效、批次 3B 材质 —— 不计入。）
+const GP_EXPECTED_SUITES: int = 155
 
 # Engine errors the legacy suites are *expected* to emit. GUT fails any test that leaves an
 # error unhandled, so these are marked handled explicitly (see _gpHandleExpectedErrors).
@@ -148,6 +166,13 @@ const GP_EXPECTED_ERRORS: Array = [
 	# exponents; stash-baseline check on 2026-12-16 shows the same 18 on the pre-v2 tree —
 	# environmental drift, not a v2 regression).
 	"Exponent too high",
+	# gp_test_knowledge_pack.gd 的非法正则用例（display_name_re 校验**主动**传入无法编译的
+	# 模式以钉「拒绝非法正则」路径）：RegEx::compile 失败时引擎打印该 condition，属预期噪音
+	# 而非回归；run_core_tests.gd（权威门禁）对它零影响、退出码 0。
+	# gp_test_knowledge_pack.gd's invalid-regex cases (the display_name_re validation
+	# deliberately feeds a non-compiling pattern to pin the rejection path): RegEx::compile
+	# failure prints this condition — expected noise, not a regression.
+	"missing closing parenthesis",
 ]
 
 

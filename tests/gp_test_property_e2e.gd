@@ -50,6 +50,42 @@ func _gpCleanup() -> void:
 		DirAccess.remove_absolute(gpAbs)
 
 
+# The ±INF "no bound" sentinel NEVER reaches the JSON: stringify would emit 1e99999, and
+# every such literal fires a C++ "Exponent too high" warning on EVERY read-back (the
+# user-visible warning flood of 2026-12-25). The wire form is null; INF round-trips as INF
+# which IS the sentinel, so legacy files purify on the first save.
+# ±INF「不限」哨兵**绝不**进 JSON：stringify 会写成 1e99999，且每个这样的字面量在**每次**
+# 读回时都触发一条 C++「Exponent too high」警告（2026-12-25 用户可见的警告刷屏）。
+# 线上形态是 null；INF 往回读即 inf —— inf **就是**哨兵，旧文件首次保存即净化。
+func gpTestPropertyDefUnboundedNeverWritesInf() -> void:
+	var gpDef: GPPropertyDef = GPPropertyDef.new()
+	gpDef.gpKey = "unbounded"
+	var gpD: Dictionary = gpDef.gpToDict()
+	gpCheck(gpD.get("min", 0) == null,
+			"the unbounded min rides as null / 无界 min 以 null 落盘")
+	gpCheck(gpD.get("max", 0) == null,
+			"the unbounded max rides as null / 无界 max 以 null 落盘")
+	gpCheck(not str(JSON.stringify(gpD)).contains("1e99999"),
+			"the JSON carries NO 1e99999 literal / JSON 绝不带 1e99999 字面量")
+	var gpBack: GPPropertyDef = GPPropertyDef.new()
+	gpBack.gpFromDict(gpD)
+	gpCheck(gpBack.gpMin == GPPropertyDef.GP_UNBOUNDED_MIN,
+			"null restores the unbounded min sentinel / null 还原无界 min 哨兵")
+	gpCheck(gpBack.gpMax == GPPropertyDef.GP_UNBOUNDED_MAX,
+			"null restores the unbounded max sentinel / null 还原无界 max 哨兵")
+	# A bounded def keeps its numbers on both directions. / 有界模板双向都保数字。
+	var gpB: GPPropertyDef = GPPropertyDef.new()
+	gpB.gpKey = "bounded"
+	gpB.gpMin = 0.0
+	gpB.gpMax = 100.0
+	var gpBackB: GPPropertyDef = GPPropertyDef.new()
+	gpBackB.gpFromDict(gpB.gpToDict())
+	gpCheck(is_equal_approx(gpBackB.gpMin, 0.0),
+			"a bounded min survives the round-trip / 有界 min 往返存活")
+	gpCheck(is_equal_approx(gpBackB.gpMax, 100.0),
+			"a bounded max survives the round-trip / 有界 max 往返存活")
+
+
 # MAIN: the full property-system round-trip.
 # 主用例：属性系统完整往返。
 func gpTestPropertyE2ESaveReopenPreservesValues() -> void:

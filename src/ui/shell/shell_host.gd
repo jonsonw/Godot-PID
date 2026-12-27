@@ -290,14 +290,13 @@ var gpStateArgs: Array = []
 # GPMainWindow three-line copies, minus the copies. 兄弟中继：问外壳，外壳作答，无拷贝。
 
 
-# Set the status bar text by i18n key and optional format arguments.
-# 通过 i18n 键与可选格式化参数设置状态栏文本。格式化仅在 %s 数与参数数一致时执行。
+# Set the status bar text by i18n key and optional format arguments; formatting runs only when
+# the %s counts match (mismatched callers degrade to plain text, 2026-12-10).
+# 经 i18n 键与可选参数设置状态栏文本；仅 %s 数一致时格式化（不匹配的调用降级纯文本，2026-12-10）。
 func gpSetState(gpKey: String, gpArgs: Array = []) -> void:
 	gpStateKey = gpKey
 	gpStateArgs = gpArgs
 	var gpFmt: String = I18n.gpTr(gpKey)
-	# Mismatched callers degrade to plain text instead of a script error (2026-12-10).
-	# 不匹配的调用降级为纯文本而非脚本报错（2026-12-10）。
 	if gpArgs.size() > 0 and gpFmt.count("%s") == gpArgs.size():
 		gpStateLabel.text = gpFmt % gpArgs
 	else:
@@ -306,7 +305,7 @@ func gpSetState(gpKey: String, gpArgs: Array = []) -> void:
 
 # The persistent status-bar user chip (v1.3.1), found by GROUP — the contract point the
 # identity coordinator mirrors the session user through (never touches the tree itself).
-# 持久状态栏用户铭牌（v1.3.1），经**分组**查找 —— 身份协调者镜像会话用户的契约点（协调者不碰场景树）。
+# 状态栏用户铭牌（v1.3.1），经**分组**查找 —— 身份协调者镜像会话用户的契约点（不碰场景树）。
 func gpStatusBarChip() -> GPStatusBar:
 	return get_tree().get_first_node_in_group(GPStatusBar.GP_GROUP) as GPStatusBar
 
@@ -394,17 +393,11 @@ func gpDeleteSelected() -> void:
 	gpMenuCoord.gpDeleteSelected()
 
 
-# DRC entry points. They were DECLARED here and implemented in the root while the DRC furniture
-# lived there (S2); S3 moved the furniture into GPDrcPresenter, so they are relays now. The
-# declaration stayed because the menu dispatcher still reaches them through gpHost.
-# DRC 入口。S2 时在此**声明**、由根类实现，因为陈设还在根类；S3 把陈设搬进 GPDrcPresenter，
-# 故现在它们是中继。声明保留，因为菜单分发仍经 gpHost 到达它们。
-#
-# NOTE / 注：this contract has NO unimplemented stubs left. A stub (push_error) is only honest
-# when someone really must override it; when nobody does, it is a runtime error waiting for a
-# menu click. Prefer declaring a relay, or a hook with a `pass` default (gpOnSelectionMirrored).
-# 本契约**已没有**未实现的空体。空体（push_error）只在确实必须有人覆写时才诚实；无人覆写时，
-# 它就是一个等着菜单点击触发的运行期错误。优先写中继，或写默认 `pass` 的钩子（gpOnSelectionMirrored）。
+# DRC entry points: declared here while the furniture lived in the root (S2); S3 moved it into
+# GPDrcPresenter, so they are relays now. NOTE: this contract has NO unimplemented stubs — a
+# stub is only honest while somebody really overrides it; prefer a relay or a `pass` hook.
+# DRC 入口：陈设搬进 GPDrcPresenter（S3）后即中继。注：本契约**无空体** —— 空体只在确有人覆写
+# 时才诚实；优先中继或 `pass` 钩子。
 func gpRunDrc() -> void:
 	gpDrc.gpRun()
 
@@ -413,33 +406,40 @@ func gpShowDrcDialog() -> void:
 	gpDrc.gpShowDialog()
 
 
-# Open an archive from the project center (W13 T2b). The center is a sibling that
-# legitimately needs file coordination; the relay keeps it off gpFileCoord directly —
-# the same rule every other coordinator consumer follows.
-# 由项目中心打开存档（W13 T2b）。项目中心是合法需要文件协调的兄弟；中继使它不必直接
-# 伸手 gpFileCoord —— 与其它协调者的使用方同一条规则。
+# Open an archive from the project center (W13 T2b): the center is a sibling that legitimately
+# needs file coordination; the relay keeps it off gpFileCoord directly (same rule as every
+# other coordinator consumer). / 由项目中心打开存档（W13 T2b）：中继使其不直接伸手 gpFileCoord。
 func gpOpenProjectPath(gpPath: String) -> void:
 	if gpFileCoord != null:
 		gpFileCoord.gpReadProject(gpPath)
 
 
-# Exit to the project manager (Godot-style 项目 menu, W13 user feedback). The boot root
-# owns the swap AND the unsaved-work confirmation; the contract only forwards. Guarded:
-# no boot root in the tree (direct main.tscn run, tests) -> silently nothing, the editor
-# keeps running.
-# 退回项目管理器（Godot 式「项目」菜单，W13 实机反馈）。换屏**与**未保存确认都归 boot
-# root 所有；契约只转发。有守卫：场景树中无 boot root（直跑 main.tscn、测试）时静默
-# 不动，编辑器继续运行。
+# Exit to the project manager (Godot-style 项目 menu, W13 user feedback): the boot root owns
+# the swap AND the unsaved-work confirmation; the contract only forwards. No boot root
+# (direct main.tscn run, tests) -> nothing, the editor keeps running.
+# 退回项目管理器（W13 实机反馈）：换屏与未保存确认都归 boot root；契约只转发。无 boot 根时静默不动。
 func gpExitToManager() -> void:
 	var gpBoot: GPBootRoot = get_tree().get_first_node_in_group(GPBootRoot.GP_BOOT_GROUP) as GPBootRoot
 	if gpBoot != null:
 		gpBoot.gpShowManager()
 
 
+# ADR-55 1D — the narrow command gp_open_atelier_for_symbol: the drawing app hands the atelier
+# a DTO snapshot via the BOOT ROUTER (D3: navigation + plain dict, never a live reference).
+# Bodies live in GPAtelierHandoff (this file sits ON the 500 soft max); the contract keeps the
+# seam. / 窄命令：绘图应用把 DTO 快照经 **boot 路由器**移交工坊（D3：导航 + 纯字典）。
+# 方法体在 GPAtelierHandoff（本文件恰在 500 软上限）；契约保留缝口。
+func gpOpenAtelierForSymbol(gpSymbolId: String) -> void:
+	GPAtelierHandoff.gpForSymbol(self, gpSymbolId, gpSetState)
+
+
+func gpOpenAtelierForDraft(gpDraft: Dictionary) -> void:
+	GPAtelierHandoff.gpForDraft(self, gpDraft, gpSetState)
+
+
 # The ONE real-deletion blade (W13 T4), created on first use; T5's sheet manager panel
-# will reuse the same instance via this getter.
-# 唯一的真删除之刀（W13 T4），首次使用时创建；T5 的图纸管理面板将经本 getter 复用
-# 同一实例。
+# reuses the same instance via this getter.
+# 唯一的真删除之刀（W13 T4），首次使用时创建；T5 的图纸管理面板经本 getter 复用同一实例。
 func gpSheetLifecycleEnsure() -> GPSheetLifecycle:
 	if gpSheetLifecycle == null:
 		gpSheetLifecycle = GPSheetLifecycle.new()
@@ -454,28 +454,24 @@ func gpDeleteActiveSheet() -> void:
 
 
 # Open (or re-show) the sheet manager window (W13 T5). One window for the session: hidden on
-# close, refreshed on every open — the panel is rebuilt FROM the live sheets each time, so a
-# stale list is impossible.
-# 打开（或重新显示）图纸管理弹窗（W13 T5）。一次会话一个弹窗：关闭即隐藏，每次打开都刷新
-# —— 面板每次都从**实时图纸**重建，陈旧列表不可能出现。
+# close, refreshed on every open — rebuilt FROM the live sheets each time, a stale list is
+# impossible. / 打开（或重显）图纸管理弹窗（W13 T5）。一次会话一个弹窗：关闭即隐藏、每次打开
+# 都刷新 —— 面板每次从**实时图纸**重建，陈旧列表不可能出现。
 func gpShowSheetManager() -> void:
 	if gpSheetManager == null or not is_instance_valid(gpSheetManager):
 		var gpWin: Window = Window.new()
 		gpWin.title = I18n.gpTr("sm.title")
 		gpWin.min_size = Vector2i(760, 480)
 		gpWin.size = Vector2i(920, 600)
-		# ADR-48: every popup is adaptive, draggable AND resizable. unresizable is already
-		# false by default — declared here so the ADR-48 invariant is visible in code.
-		# ADR-48：所有弹窗自适应、可拖拽且可缩放。unresizable 默认已为 false ——
-		# 此处显式声明，让 ADR-48 的不变量在代码里可见。
+		# ADR-48: popups are adaptive/draggable/resizable (unresizable false by default —
+		# declared so the invariant is visible). THE TRAP (W13 defect ②): Window defaults to
+		# visible = true — added to the tree it appears at (0,0) WITHOUT popup semantics.
+		# Create HIDDEN; the open path below goes through popup_centered(), which grants
+		# centering + title-bar drag + resize grip.
+		# ADR-48：弹窗自适应/可拖/可缩放（unresizable 默认已 false —— 显式声明使不变量可见）。
+		# 陷阱（W13 缺陷②）：Window 默认 visible = true —— 入树即以 (0,0) 出现且**无 popup
+		# 语义**。必须隐藏态创建；下方打开路径经 popup_centered() 赋予居中/拖拽/缩放三项。
 		gpWin.unresizable = false
-		# THE TRAP (W13 defect ②): a Window node defaults to visible = true. Added to the
-		# tree it would appear at (0, 0) WITHOUT popup semantics — no centering, no title-bar
-		# drag, no resize grip. Create HIDDEN; the open path below goes through
-		# popup_centered(), which grants all three.
-		# 陷阱所在（W13 缺陷②）：Window 节点默认 visible = true，加入场景树后会以 (0, 0)
-		# 出现，且**没有 popup 语义** —— 不居中、标题栏不可拖、无缩放边。必须以隐藏态创建，
-		# 由下方打开路径经 popup_centered() 赋予全部三项能力。
 		gpWin.visible = false
 		gpSheetManager = GPSheetManagerPanel.new()
 		gpSheetManager.gpHost = self

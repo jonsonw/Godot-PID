@@ -19,10 +19,10 @@
 # 4. ADR-48 弹窗准则：创建即隐藏、GPWindowFit 居中弹出、内容根 FULL_RECT、
 #    X 键铁律 —— close_requested 构建后立即接线。
 #    ADR-48 window rules honoured; close_requested wired the instant the body exists.
-# 5. gpAttachButton：宿主（make_symbol_dialog，预算表钉死只减不增）以**一行**接入按钮；
-#    按钮计数随确认自动刷新。宿主经 load() 调用本脚本以维持惰性加载（同 coordinator 惯例）。
-#    gpAttachButton lets the (line-frozen) host attach the button in ONE call; the host calls
-#    this script via load() to keep lazy loading.
+# 5. 宿主接入：调用方（如工坊编辑视图）经惰性 load() 打开本对话框并自建按钮（ADR-55 1D 起
+#    gpAttachButton 已删——唯一调用方「生成图元」对话框不复存在）。
+#    Host integration: callers (e.g. the atelier editor view) open this script via lazy load()
+#    and build their own button (gpAttachButton deleted in ADR-55 1D — its only caller is gone).
 # Copyright © 2026 Jonson Wang
 # ============================================================================
 
@@ -90,17 +90,11 @@ static func gpValidateKey(gpKey: String, gpOtherKeys: Array[String]) -> String:
 	return ""
 
 
-# All-in-one host integration: build the button, wire press -> open this dialog as a child
-# Window of gpHost, wire confirm -> refresh the count in the button text.
-# 宿主一体化接入：构建按钮；按下 → 以 gpHost 子窗口弹出本对话框；确认 → 刷新按钮计数。
-static func gpAttachButton(gpHost: Window, gpSchema: GPPropertySchema) -> Button:
-	var gpB: Button = Button.new()
-	gpB.text = "%s (%d)" % [I18n.gpTr("make_symbol.attrs"), _gpCountOf(gpSchema)]
-	gpB.pressed.connect(func() -> void:
-		var gpDlg: GPSymbolSchemaDialog = GPSymbolSchemaDialog.gpOpen(gpHost, gpSchema)
-		gpDlg.gpConfirmed.connect(func() -> void:
-			gpB.text = "%s (%d)" % [I18n.gpTr("make_symbol.attrs"), _gpCountOf(gpSchema)]))
-	return gpB
+# All-in-one host integration was gpAttachButton — DELETED in ADR-55 1D: its only caller
+# (the Make-Symbol dialog) is gone, and the atelier editor view builds its own button via
+# _gpNewSchemaButton (lazy-load discipline). No dead helpers survive a migration.
+# 宿主一体化接入 gpAttachButton —— ADR-55 1D 已**删除**：唯一调用方（生成图元对话框）已不在，
+# 工坊编辑视图经 _gpNewSchemaButton 自建按钮（惰性加载纪律）。迁移不留死代码。
 
 
 static func _gpCountOf(gpSchema: GPPropertySchema) -> int:

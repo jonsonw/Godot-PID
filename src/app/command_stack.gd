@@ -42,6 +42,37 @@ var _gpRedoStack: Array[GPCommand] = []
 # 归属闸本体在 GPOwnershipGuard；栈只记录拒绝码，供服务 / UI 说明「改动为何静默失败」。
 var gpLastGateRefusal: String = ""
 
+# ADR-54 batch C: post-apply notification for observers that cannot own a stack (there is one
+# stack per canvas, so a single global listener registry on the CLASS is the only wiring that
+# covers every canvas without a composition-root change). UI-side listeners persist unlocks.
+# ADR-54 批次 C：应用后通知。观察者无法持有栈（每画布一栈），类级**静态**监听器注册表是
+# 唯一不改组合根就能覆盖全部画布的接线；ui 侧监听器负责持久化解锁。
+signal gpCommandApplied(gpCmd: GPCommand, gpCtx: GPCommandContext)
+static var gpAppliedListeners: Array[Callable] = []
+
+
+# Register / unregister a global post-apply listener. Returns false when already present / absent.
+# 注册 / 注销全局应用后监听器。已存在 / 不存在时返回 false。
+static func gpAddAppliedListener(gpFn: Callable) -> bool:
+	if gpAppliedListeners.has(gpFn):
+		return false
+	gpAppliedListeners.append(gpFn)
+	return true
+
+
+static func gpRemoveAppliedListener(gpFn: Callable) -> bool:
+	var gpIdx: int = gpAppliedListeners.find(gpFn)
+	if gpIdx < 0:
+		return false
+	gpAppliedListeners.remove_at(gpIdx)
+	return true
+
+
+# Clear every listener — test isolation only; production never calls this.
+# 清空全部监听器 —— 仅测试隔离用；生产代码永不调用。
+static func gpClearAppliedListeners() -> void:
+	gpAppliedListeners.clear()
+
 
 # Execute and record a command. Returns false (and records nothing) when the command
 # reports it did nothing, so no empty undo step ever reaches the user.
@@ -69,6 +100,12 @@ func gpDo(gpCmd: GPCommand, gpCtx: GPCommandContext) -> bool:
 	while _gpUndoStack.size() > gpLimit and not _gpUndoStack.is_empty():
 		_gpUndoStack.remove_at(0)
 	_gpRedoStack.clear()
+	# ADR-54 batch C: notify class-level listeners AFTER the undo bookkeeping so an observer
+	# that reads graph state sees the fully-applied result.
+	# ADR-54 批次 C：在撤销簿记**之后**通知类级监听器，使读图状态的观察者看到完整应用结果。
+	for gpFn in gpAppliedListeners:
+		gpFn.call(gpCmd, gpCtx)
+	gpCommandApplied.emit(gpCmd, gpCtx)
 	return true
 
 

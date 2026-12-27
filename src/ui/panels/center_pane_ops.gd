@@ -372,30 +372,31 @@ func gpCanvasForSheetId(gpSheetId: String) -> GPCanvas2D:
 	return null
 
 
-# Show sheet gpTabIdx in the ACTIVE pane (the tab bar's and gpAddTab's intent). This replaces
-# the old stack-only _gpShowOnly: in every mode "switching sheets" means "rebind the active
-# pane", and the uniqueness invariant empties whatever other pane showed it.
-# 在**活动**窗格中显示图纸 gpTabIdx（标签栏与 gpAddTab 的意图）。它取代旧的单窗 _gpShowOnly：
-# 在任何模式下「切换图纸」都意味着「重绑活动窗格」，唯一性不变量会清空其它显示它的窗格。
-# Returns true when the request was CONSUMED by the pop-out route (the caller must not emit
-# gpActiveChanged again — _gpFocusPopout already did); false when a normal bind happened.
-# 请求被摘出路由**消费**时返回 true（调用方不得再发 gpActiveChanged —— _gpFocusPopout 已发过）；
-# 发生普通绑定时返回 false。
+# Show sheet gpTabIdx in the ACTIVE pane (tab bar / gpAddTab intent); "switching sheets" always
+# means "rebind the active pane" — replaces the old stack-only _gpShowOnly. Returns true when
+# CONSUMED by the pop-out / focus-pane route (the caller must not emit gpActiveChanged again).
+# 在**活动**窗格中显示图纸 gpTabIdx（标签栏 / gpAddTab 意图，取代旧的单窗 _gpShowOnly）；
+# 「切换图纸」永远意味着「重绑活动窗格」。被摘出 / 聚焦窗格路由**消费**时返回 true（不再发 gpActiveChanged）；普通绑定返回 false。
 func gpBindActivePane(gpTabIdx: int) -> bool:
 	if gpTabIdx < 0 or gpTabIdx >= gpHost.gpTabs.size():
 		gpHost.gpActive = -1
 		return false
-	# A1 (D02 as a model case): the activation decision goes through the view-host model.
-	# "focus_window" means the sheet lives in the WINDOW — focus it, never rebind (a
-	# bind+attach would reparent the canvas out of the window, the exact D02 bug shape).
-	# EVERY activation route — tab click, DRC jump, jump-to-peer — funnels through here.
-	# A1（D02 成为模型 case）：激活决策经视图宿主模型。focus_window 表示图纸住在**窗口**
-	# —— 聚焦它，绝不重绑（绑定+挂载会把画布抢出窗口，正是 D02 的病灶形状）。
-	# **所有**激活路径 —— 标签点击、DRC 跳转、跳转到对端 —— 都汇入此处。
+	# A1 (D02 as a model case): EVERY activation route — tab click, DRC jump, jump-to-peer —
+	# funnels through the view-host model; focus_window = focus the WINDOW, never rebind.
+	# A1（D02 成为模型 case）：**所有**激活路径——标签点击、DRC 跳转、跳转到对端——都汇入视图宿主模型；
+	# focus_window = 图纸住在**窗口**：聚焦、绝不重绑（绑定+挂载会把画布抢出窗口）。
 	var gpAct: Dictionary = GPViewHostModel.gpActivate(_gpPaneSheets, _gpPopSheet,
 		_gpActivePane, gpTabIdx)
 	if gpAct["action"] == "focus_window":
 		gpFocusPopout()
+		return true
+	if gpAct["action"] == "focus_pane":
+		# W19 fix (2026-12-23): the branch was DROPPED — re-binding a sheet already shown in another
+		# pane steals its canvas and blanks that pane (D05 no-blank invariant); the model verdict is
+		# authoritative: focus the holder via the SAME canonical handler.
+		# W19 修复（2026-12-23）：此分支曾被丢弃——重绑已在另一窗格显示的图纸会抢走画布、使其留白（D05 不变量）；
+		# 模型裁决为权威：经画布焦点同一规范处理器聚焦持有者。
+		gpOnPaneFocused(_gpPanes[int(gpAct["pane"])])
 		return true
 	_gpPaneSheets = gpAct["bindings"]
 	gpAttachPane(_gpActivePane, gpTabIdx)
@@ -405,11 +406,10 @@ func gpBindActivePane(gpTabIdx: int) -> bool:
 	return false
 
 
-# A pane's canvas gained focus (ADR-44 D4): THIS pane becomes the one the docks serve. If its
-# sheet differs from the current active tab, the active tab follows — the tab bar selection
-# is kept in sync WITHOUT re-triggering the binding (the sheet is already where it belongs).
-# 某窗格的画布获得焦点（ADR-44 D4）：**本窗格**成为侧栏服务的窗格。若其图纸与当前活动标签
-# 不同，活动标签跟随 —— 标签栏选择被同步，但**不**重新触发绑定（图纸已经在它该在的地方）。
+# A pane's canvas gained focus (ADR-44 D4): THIS pane becomes the one the docks serve; if its
+# sheet differs from the active tab, the tab follows WITHOUT re-triggering the binding.
+# 某窗格的画布获得焦点（ADR-44 D4）：**本窗格**成为侧栏服务的窗格；若其图纸与当前活动标签不同，
+# 活动标签跟随——但**不**重新触发绑定（图纸已在它该在的地方）。
 func gpOnPaneFocused(gpPane: GPCanvasPane) -> void:
 	var gpIdx: int = _gpPanes.find(gpPane)
 	if gpIdx < 0:

@@ -121,6 +121,12 @@ var gpMotionEnabled: bool = true
 # 是否绘制背景网格？（A9）持久化：每次重启都自己回来的网格不算偏好，那是用户已经做过的决定。
 var gpShowGrid: bool = true
 
+# Show the navigation minimap overlay on the canvas? (W19) Persisted like the grid, but the
+# DEFAULT IS OFF: a first release conserves screen estate; the user opts in.
+# 在画布上显示导航小地图浮层？（W19）与网格一样持久化，但**默认关**：首发保守地保留屏幕
+# 空间，由用户自行开启。
+var gpShowMinimap: bool = false
+
 # Backpack favorites / recents (A11). Stored as "a,b,c" because ConfigFile is happiest with
 # plain strings, and the lists are tiny.
 # 背包收藏 / 最近（A11）。以 "a,b,c" 存储：ConfigFile 最擅长纯字符串，而这两个列表都很小。
@@ -138,6 +144,16 @@ var gpCanvasBg: String = "212830"
 # left palette via a category's gear menu. Persisted so the choice survives restarts.
 # 图元库可见性表：符号 id -> true 表示用户经类目齿轮菜单取消勾选。持久化以在重启后保留。
 var gpPaletteHidden: Dictionary = {}
+
+# ADR-54 batch C: knowledge codex unlock state — GLOBAL user state, never inside *.pid.json
+# (a document must not carry the reader's own progress; iron rule "documents are facts").
+# Unlocked card ids (set semantics) and ids not yet SEEN in the codex (drives the red-dot badge).
+# Stored as JSON strings: card ids are author-defined and may contain commas.
+# ADR-54 批次 C：知识图鉴解锁状态 —— **全局用户状态**，绝不进 *.pid.json（文档是事实，
+# 不携带读者自己的进度）。已解锁卡 id（集合语义）与尚未在图鉴中看过的 id（驱动红点徽标）。
+# 以 JSON 串存储：卡 id 由作者定义，可能含逗号。
+var gpUnlockedCards: Array[String] = []
+var gpCodexUnseen: Array[String] = []
 
 # Multi-view LAYOUT MODE (ADR-44 D5, W13-S6): 1 = single, 2 = side-by-side, 3 = one large +
 # two small, 4 = 2x2. Only the MODE is a preference; the pane<->sheet bindings are session
@@ -313,10 +329,15 @@ func gpLoad() -> void:
 	gpScreenConstantWidth = gpCfg.get_value("ui", "screen_constant_width", false)
 	gpMotionEnabled = bool(gpCfg.get_value("ui", "motion_enabled", true))
 	gpShowGrid = bool(gpCfg.get_value("ui", "show_grid", true))
+	gpShowMinimap = bool(gpCfg.get_value("ui", "show_minimap", false))
 	gpCanvasBg = str(gpCfg.get_value("ui", "canvas_bg", "212830"))
 	gpBagFavorites = _gpSplitList(str(gpCfg.get_value("ui", "bag_favorites", "")))
 	gpBagRecents = _gpSplitList(str(gpCfg.get_value("ui", "bag_recents", "")))
 	gpPaletteHidden = gpCfg.get_value("ui", "palette_hidden", {})
+	# ADR-54 batch C: codex unlock state (JSON arrays; a missing/corrupt value = empty state).
+	# ADR-54 批次 C：图鉴解锁状态（JSON 数组；缺失 / 损坏 = 空状态）。
+	gpUnlockedCards = _gpFromJsonList(str(gpCfg.get_value("codex", "unlocked", "[]")))
+	gpCodexUnseen = _gpFromJsonList(str(gpCfg.get_value("codex", "unseen", "[]")))
 	# ⚠️ Layering: this AUTOLOAD may not reference the ui layer, so the valid range is a
 	# literal here; the test suite pins that the literal and GPPaneLayout's own validity
 	# table agree (cross-side pin, iron rule 86 style) — a hand-edited or stale value falls
@@ -359,10 +380,14 @@ func gpSave() -> void:
 	gpCfg.set_value("ui", "screen_constant_width", gpScreenConstantWidth)
 	gpCfg.set_value("ui", "motion_enabled", gpMotionEnabled)
 	gpCfg.set_value("ui", "show_grid", gpShowGrid)
+	gpCfg.set_value("ui", "show_minimap", gpShowMinimap)
 	gpCfg.set_value("ui", "canvas_bg", gpCanvasBg)
 	gpCfg.set_value("ui", "bag_favorites", ",".join(gpBagFavorites))
 	gpCfg.set_value("ui", "bag_recents", ",".join(gpBagRecents))
 	gpCfg.set_value("ui", "palette_hidden", gpPaletteHidden)
+	# ADR-54 batch C: codex unlock state. / ADR-54 批次 C：图鉴解锁状态。
+	gpCfg.set_value("codex", "unlocked", JSON.stringify(gpUnlockedCards))
+	gpCfg.set_value("codex", "unseen", JSON.stringify(gpCodexUnseen))
 	gpCfg.set_value("ui", "layout_mode", gpLayoutMode)
 	gpCfg.set_value("symbol", "font_size", gpSymbolFontSize)
 	gpCfg.set_value("symbol", "font", gpSymbolFontKey)
@@ -442,6 +467,21 @@ func _gpSplitList(gpS: String) -> Array[String]:
 		var gpP: String = gpPart.strip_edges()
 		if gpP != "":
 			gpOut.append(gpP)
+	return gpOut
+
+
+# Parse a persisted JSON string array (ADR-54 codex state). Anything that is not a JSON
+# array of strings — a hand-edited file, an old-format value — degrades to an empty list.
+# 解析持久化的 JSON 字符串数组（ADR-54 图鉴状态）。凡不是「字符串组成的 JSON 数组」的值
+# ——手改文件、旧格式值 —— 一律降级为空表。
+func _gpFromJsonList(gpS: String) -> Array[String]:
+	var gpOut: Array[String] = []
+	var gpParsed: Variant = JSON.parse_string(gpS)
+	if not (gpParsed is Array):
+		return gpOut
+	for gpV in gpParsed as Array:
+		if gpV is String and str(gpV) != "":
+			gpOut.append(str(gpV))
 	return gpOut
 
 

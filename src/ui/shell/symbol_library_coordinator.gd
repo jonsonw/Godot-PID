@@ -1,14 +1,26 @@
 class_name GPSymbolLibraryCoordinator
 extends RefCounted
 # Copyright © 2026 Jonson Wang
-# Symbol library cascade delete, swap/rename, drift reconciliation, user packs and the symbol editor host
-# 图元库级联删除、替换与重命名、漂移对账、用户包加载与符号编辑器宿主
+# Symbol library cascade delete, swap/rename, drift reconciliation and user packs
+# 图元库级联删除、替换与重命名、漂移对账与用户包
 #
 # WHY THIS EXISTS / 为何存在：
 # GPMainWindow was carrying many unrelated responsibilities in one file; this coordinator
-# owns the "Symbol library cascade delete, swap/rename, drift reconciliation, user packs and the symbol editor host" use case end to end, so the root keeps only assembly — the sibling relays live in the GPShellHost contract.
-# GPMainWindow 曾把多类互不相关的职责压在同一文件里；本协调者端到端接管「图元库级联删除、替换与重命名、漂移对账、用户包加载与符号编辑器宿主」这一用例，
-# 使根类只保留装配 —— 兄弟中继已在 GPShellHost 契约里。
+# owns the "Symbol library cascade delete, swap/rename, drift reconciliation" use case end to
+# end, so the root keeps only assembly — the sibling relays live in the GPShellHost contract.
+# GPMainWindow 曾把多类互不相关的职责压在同一文件里；本协调者端到端接管「图元库级联删除、
+# 替换与重命名、漂移对账」这一用例，使根类只保留装配 —— 兄弟中继已在 GPShellHost 契约里。
+#
+# ADR-55 1D MIGRATION / ADR-55 1D 迁移记录：
+# Every SYMBOL-AUTHORING entry (new / edit / import / promote, and the Make-Symbol dialog
+# hosting) moved to the SYMBOL ATELIER: the drawing app routes the canvas edit request to the
+# shell contract relay gpOpenAtelierForSymbol / gpOpenAtelierForDraft (DTO snapshot via the
+# boot router) and the coordinator keeps only library CONSUMPTION concerns (swap, delete,
+# drift, orphans).
+# 全部**图元创建 / 编辑**入口（新建 / 编辑 / 导入 / 提升，以及「生成图元」对话框宿主）已迁至
+# **图元工坊**：绘图应用把画布编辑请求路由到外壳契约中继 gpOpenAtelierForSymbol /
+# gpOpenAtelierForDraft（DTO 快照经 boot 路由器），本协调者只保留图元库**消费**侧关注点
+#（替换、删除、漂移、孤儿值）。
 #
 # Interaction / 交互方式：
 # - the root creates this coordinator and injects itself as gpHost (composition root);
@@ -27,198 +39,6 @@ extends RefCounted
 # **外壳契约**，而非场景根类：该类型声明了协调者可以触碰的每个成员，故未声明的伸手在门 5
 # 就是解析错误，而不是评审疏忽。
 var gpHost: GPShellHost = null
-
-
-# The edited geometry was re-registered under the SAME id, so every placed instance repaints.
-# 编辑后的几何已按同一 id 重新注册，故所有已放置实例都会重绘。
-# gpDefaultDefs() returns a stable-identity array that gpRegisterDefs() patched in place, so the
-# canvases already see the new object; only the palette and the paint need refreshing.
-# gpDefaultDefs() 返回的数组身份稳定且已被 gpRegisterDefs() 就地修补，故各画布已看到新对象；
-# 只需刷新图元库与重绘。
-func gpOnSymbolSaved(gpSymbolId: String) -> void:
-	gpHost.gpDefs = GPSymbolLibrary.gpDefaultDefs()
-	gpSyncInspectorDefs()
-	gpHost.gpLeftDock.gpPopulate(gpHost.gpDefs)
-	gpHost.gpCenter.gpSetDefs(gpHost.gpDefs)
-	var gpCanvas: GPCanvas2D = gpHost.gpActiveCanvas()
-	if gpCanvas != null:
-		gpCanvas.queue_redraw()
-	gpHost.gpRefreshSelection()
-	gpHost.gpSetState("status.symbol_saved", [gpSymbolId])
-
-
-# Delete every selected node and any edges connected to them (menu 编辑 / 删除).
-# 删除所有选中节点及其关联的边（菜单「编辑 / 删除」）。
-# Delegated to the canvas so the multi-selection state lives in exactly one place.
-# 委托给画布执行，使多选状态只有一处真相来源。
-
-func gpOnSymbolEditRequested(gpSymbolId: String) -> void:
-	# The in-place symbol editor was removed . Editing an existing placed symbol now
-	# re-opens the Make-Symbol dialog seeded with that symbol's geometry; confirming under the same
-	# display name overwrites the def (built-ins derive a C-rule copy per decision D3).
-	# 以相同显示名确定即覆盖该 def（内置图元按决策 D3 派生 C 规则副本）。
-	var gpCanvas: GPCanvas2D = gpHost.gpActiveCanvas()
-	if gpCanvas == null or gpHost.gpCenter == null:
-		return
-	var gpDef: GPSymbolDef = gpHost.gpDefFor(gpSymbolId)
-	if gpDef == null:
-		return
-	# D3: built-in symbols are read-only → derive a copy under a fresh C-rule id
-	# (C<CATEGORY><nnn>) so the original ISO glyph is never overwritten or re-fit.
-	# 决策 D3：内置图元只读 → 以新的 C 规则 id（C<类别码><三位序号>）派生副本，
-	# 绝不覆盖/重拟合原始 ISO 图元。
-	var gpEditDef: GPSymbolDef = gpDef
-	var gpAllowOverwrite: bool = true
-	if gpDef.gpBuiltin:
-		var gpDerivedId: String = GPSymbolLibrary.gpAllocateCustomId(gpDef.gpCategory)
-		if gpDerivedId == "":
-			push_warning("GPSymbolLibraryCoordinator: category %s has no free C-rule id left" % gpDef.gpCategory)
-			return
-		var gpCanon: GPSymbolDef = GPSymbolNormalizer.gpNormalizeSymbol(
-			GPSymbolNormalizer.gpDenormalizeSymbol(gpDef), gpDef.gpCategory, {})
-		gpCanon.gpId = gpDerivedId
-		gpCanon.gpBuiltin = false
-		GPSymbolLibrary.gpRegisterDefs([gpCanon])
-		gpHost.gpDefs = GPSymbolLibrary.gpDefaultDefs()
-		gpSyncInspectorDefs()
-		gpHost.gpLeftDock.gpPopulate(gpHost.gpDefs)
-		gpHost.gpCenter.gpSetDefs(gpHost.gpDefs)
-		gpEditDef = gpCanon
-		gpAllowOverwrite = false
-	# Convert the def's EDITABLE shape spec (raw control points + Bézier handles) into the dialog
-	# draft, so editing an existing curved symbol keeps its curve control points. gpShapeSpec() is
-	# the flattened render spec (painter); it would drop handles and degrade a curve to straight
-	# segments. gpEditSpec() is the lossless inverse of what the dialog re-imports via gpFromSpec().
-	# 把 def 的「可编辑」形状规格（原始控制点 + 贝塞尔手柄）转成对话框 draft，使编辑已有曲线图元时
-	# 保留其曲线控制点。gpShapeSpec() 是给 painter 打平的渲染 spec，会丢手柄、把曲线退化成直线；
-	# gpEditSpec() 是无损的，能被对话框经 gpFromSpec() 无损还原。
-	var gpDraft: Dictionary = GPShapeSpec.gpEditSpec(gpEditDef.gpShapes)
-	gpDraft.erase("box")
-	# Carry the symbol's current ports into the editor so editing preserves connection points
-	# 把图元当前端口带入编辑器，使编辑保留连接点而非静默丢弃（此前对话框总是从零端口起步）。
-	# Seed the ID field with the symbol's real ID (uniqueness is judged by id, NOT display
-	# name) and prefill the display-name field separately. A built-in's display name is an
-	# i18n key (sym./iso. prefixed) — translate it so the derived copy stores human text.
-	# 标识框预填图元真实 id（唯一性以 id 判定，非显示名），显示名单独预填。内置图元的
-	# 显示名是 i18n 键（sym./iso. 前缀），先翻译，使派生副本保存为人类可读文本。
-	var gpEditDisplay: String = gpEditDef.gpDisplayName
-	if gpEditDisplay.begins_with("sym.") or gpEditDisplay.begins_with("iso."):
-		gpEditDisplay = I18n.gpTr(gpEditDisplay)
-	gpOpenMakeSymbolDialog(gpDraft, gpEditDef.gpId, gpAllowOverwrite, gpEditDef.gpPorts, gpEditDisplay, gpEditDef.gpSchema)
-
-# Open the Make-Symbol dialog converged from the two handlers (promote-from-shapes and
-# dialog as a child Window, so it is handed the actual main Window (not this Control). On confirm
-# the shared gpOnSymbolSaved() refreshes the palette + canvas.
-# 打开「生成图元」对话框的收敛助手——统一了「从图形提升」与「编辑已有图元」两个处理器此前重复的
-# gpOpen() + gpMadeSymbol.connect 逻辑。gpOpen() 把对话框作为子 Window 添加，故传入真正的主 Window
-# （而非本 Control）。确定后由共享的 gpOnSymbolSaved() 刷新图元库与画布。
-func gpOpenMakeSymbolDialog(gpDraft: Dictionary, gpInitialName: String, gpAllowOverwrite: bool, gpInitialPorts: Array[GPPort] = [], gpInitialDisplay: String = "", gpInitialSchema: GPPropertySchema = null) -> void:
-	var gpWin: Window = gpHost.get_window()
-	if gpWin == null or gpHost.gpCenter == null:
-		return
-	# 刻意不写类型标注：一旦标注，编译器会在启动期解析该类并连带 symbol_editor 子树，
-	# 使每次启动都为「用户可能永不打开的对话框」付费。改为调用时解析脚本。
-	# Deliberately UNTYPED: annotating it would resolve the class and the symbol_editor subtree
-	# at startup, making every launch pay for a dialog the user may never open.
-	var gpDlg = (load("res://src/ui/dialogs/make_symbol_dialog.gd") as GDScript).gpOpen(gpWin, gpDraft, gpInitialName, gpAllowOverwrite, gpInitialPorts, gpInitialDisplay, gpInitialSchema)
-	if gpDlg == null:
-		return
-	gpDlg.gpMadeSymbol.connect(gpOnSymbolSaved)
-
-# Open the glyph editor with nothing pre-loaded (A14).
-# 以空内容打开图元编辑器（A14）。
-# Separate from gpOnMakeSymbolFromShapes() on purpose: promotion carries a draft and an overwrite
-# policy, creation carries neither — folding them together would make the "is this a new symbol?"
-# question depend on whether a dictionary happens to be empty.
-# 刻意与 gpOnMakeSymbolFromShapes() 分开：提升带草稿与覆盖策略，新建两者都没有 —— 合成一个会让
-# 「这是新建吗」取决于某个字典是否恰好为空。
-func gpOnNewSymbolRequested() -> void:
-	gpHost.gpSetState("status.symbol_editor_blank")
-	gpOpenMakeSymbolDialog({}, "", true)
-
-
-# W17 D3 (ADR-51): the "Import Symbol" entry — pick a .json pack (converted by
-# tools/make_symbol_pack.py) or a plain .svg, then open the import dialog on the validated
-# draft. Schema-level blast radius (the library feeds every project), so the SAME gate as
-# Make-Symbol applies; the refusal is honest, not silent.
-# W17 D3（ADR-51）：「导入图元」入口 —— 选一个 .json 包（tools/make_symbol_pack.py 转化产物）
-# 或纯 .svg，对校验过的草稿打开导入对话框。影响半径是 schema 级（图元库供养所有工程），
-# 故与「生成图元」同一闸门；拒绝是显性的，绝不静默。
-func gpOnImportSymbolRequested() -> void:
-	if not GPPermissions.gpCanEditSchema():
-		gpHost.gpSetState("perm.err_schema")
-		return
-	var gpWin: Window = gpHost.get_window()
-	if gpWin == null:
-		return
-	# W18 T2: the FileDialog collapsed into the import wizard's single entry (sniff + route
-	# table + drag-drop inside); the wizard re-emits gpImported for BOTH the single-file
-	# hand-off and the batch path, so one connection covers everything.
-	# W18 T2：FileDialog 收敛为导入向导单一入口（嗅探 + 路由表 + 拖放均在其中）；向导对
-	# 单文件交接与批量路径统一转发 gpImported —— 一条接线覆盖全部。
-	# 刻意不写类型标注：一旦标注，编译器会在启动期解析该类，为用户可能永不打开的向导
-	# 付费（与 make_symbol_dialog 同一理由）。改为调用时解析脚本。
-	# Deliberately UNTYPED: annotating it would resolve the wizard class at startup, making
-	# every launch pay for a wizard the user may never open (same rationale as above).
-	var gpWiz = (load("res://src/ui/dialogs/import_wizard_dialog.gd") as GDScript).gpOpen(gpWin)
-	if gpWiz == null:
-		return
-	gpWiz.gpImported.connect(gpOnSymbolImported)
-
-
-# Read the picked file through io; a rejected file lands on the status line with its reason.
-# 经 io 读取所选文件；被拒文件连同原因落在状态行上。
-func _gpOnImportFilePicked(gpPath: String) -> void:
-	var gpRes: GPIOResult = GPSymbolPackImport.gpReadSource(gpPath)
-	if not gpRes.gpIsOk():
-		gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpDetail])
-		return
-	gpOpenImportDialog(gpRes.gpPayload as GPSymbolPackDraft, gpPath)
-
-
-# Open the import dialog on a validated draft (shared by the menu entry and tests).
-# 对已校验草稿打开导入对话框（菜单入口与测试共用）。
-func gpOpenImportDialog(gpDraft: GPSymbolPackDraft, gpPath: String) -> void:
-	var gpWin: Window = gpHost.get_window()
-	if gpWin == null:
-		return
-	# 刻意不写类型标注：一旦标注，编译器会在启动期解析该类，为用户可能永不打开的对话框
-	# 付费（与 make_symbol_dialog 同一理由）。改为调用时解析脚本。
-	# Deliberately UNTYPED: annotating it would resolve the dialog class at startup, making
-	# every launch pay for a dialog the user may never open (same rationale as above).
-	var gpDlg = (load("res://src/ui/dialogs/symbol_import_dialog.gd") as GDScript).gpOpen(gpWin, gpDraft, gpPath)
-	if gpDlg == null:
-		return
-	gpDlg.gpImported.connect(gpOnSymbolImported)
-
-
-# Same refresh surface as gpOnSymbolSaved, with an import-specific status line: the palette,
-# the canvases and the inspector all follow the library identity, so repopulating the dock is
-# the whole job.
-# 与 gpOnSymbolSaved 同一刷新面，仅状态行不同：图元库、画布与属性面板都跟随库身份，
-# 故重灌图元库停靠栏即是全部工作。
-func gpOnSymbolImported(gpId: String) -> void:
-	gpHost.gpDefs = GPSymbolLibrary.gpDefaultDefs()
-	gpSyncInspectorDefs()
-	gpHost.gpLeftDock.gpPopulate(gpHost.gpDefs)
-	gpHost.gpCenter.gpSetDefs(gpHost.gpDefs)
-	var gpCanvas: GPCanvas2D = gpHost.gpActiveCanvas()
-	if gpCanvas != null:
-		gpCanvas.queue_redraw()
-	gpHost.gpRefreshSelection()
-	gpHost.gpSetState("status.symbol_imported", [gpId])
-
-
-func gpOnMakeSymbolFromShapes(gpDraft: Dictionary) -> void:
-	var gpCanvas: GPCanvas2D = gpHost.gpActiveCanvas()
-	if gpCanvas == null or gpHost.gpCenter == null:
-		return
-	# gpOpen() adds the dialog as a child Window, so hand it the actual main Window (not this Control).
-	# gpOpen() 会把对话框作为子 Window 添加，故传入真正的主 Window（而非本 Control）。
-	var gpWin: Window = gpHost.get_window()
-	if gpWin == null:
-		return
-	gpOpenMakeSymbolDialog(gpDraft, "", true)
 
 # drop the orphaned values of one instance, on the user's explicit request.
 # 按用户明确请求，清除某个实例上的孤儿值。

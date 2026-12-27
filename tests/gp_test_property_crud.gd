@@ -186,7 +186,10 @@ func gpTestReservedKeysCannotBeAddedOrRenamed() -> void:
 # registration path (the one place a schema edit reaches the shared library).
 # schema 闸门必须有**真实**消费方，不能只有定义；这里钉住图元注册路径。
 func gpTestSchemaGateHasRealConsumer() -> void:
+	# The registration AUTHORITY moved to GPSymbolSaveService (ADR-55 1B) — the pin follows
+	# the authority, not the caller.
+	# 注册**权威**已迁至 GPSymbolSaveService（ADR-55 1B）—— 钉跟随权威，而非调用方。
 	var gpText: String = FileAccess.get_file_as_string(
-		"res://src/ui/dialogs/make_symbol_dialog.gd")
+		"res://src/ui/dialogs/symbol_editor/symbol_save_service.gd")
 	gpCheck(gpText.contains("gpCanEditSchema"),
 		"the symbol-registration path asks the schema gate")

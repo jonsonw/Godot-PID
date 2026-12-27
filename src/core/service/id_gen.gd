@@ -6,12 +6,12 @@ extends RefCounted
 ##
 ## Why it exists / 为何存在：
 ## three copies of the same logic used to live apart — `canvas_2d.gpNextId` (a bare counter
-## owned by the canvas), `make_symbol_dialog._gpIdFromName` (name -> filesystem-safe id) and
+## owned by the canvas), the old `make_symbol_dialog._gpIdFromName` (deleted in ADR-55 1D; its duty lives in GPSymbolNaming) and
 ## `_gpUniqueId` (dedupe against the library). W21 (multi-document) and W22 (off-page cross
 ## references) require ids that are unique across documents, so the counter cannot stay a
 ## private field of one Control.
 ## 同一逻辑此前分散三处：`canvas_2d.gpNextId`（画布私有的裸计数器）、
-## `make_symbol_dialog._gpIdFromName`（名称 -> 文件系统安全 id）与 `_gpUniqueId`（与库去重）。
+## 旧 `make_symbol_dialog._gpIdFromName`（ADR-55 1D 已删；职责归 GPSymbolNaming）与 `_gpUniqueId`（与库去重）。
 ## W21（多文档）与 W22（跨图纸互引）要求 id 跨文档唯一，故计数器不能停留在某个 Control 的私有字段里。
 ##
 ## Two flavours, deliberately separated / 刻意区分的两种用法：

@@ -108,9 +108,10 @@ func _gpBuildUi() -> void:
 	gpBar.add_child(gpImportBtn)
 	gpTextBindings.append({"node": gpImportBtn, "prop": "text", "key": "pc.import"})
 	gpTextBindings.append({"node": gpImportBtn, "prop": "tooltip_text", "key": "pc.import_tip"})
-	# W17 D3 (ADR-51 D7): manager-host import entry — self-contained subclass, one-line mount.
-	# W17 D3（ADR-51 D7）：管理器宿主导入入口 —— 自包含子类，一行挂载（详见 manager_symbol_import.gd）。
+	# W17 D3 (ADR-51 D7) import entry + ADR-54 revision codex entry: self-contained subclasses, one-line mounts. / W17 D3（ADR-51 D7）导入入口 + ADR-54 修订图鉴入口：自包含子类，各一行挂载。
 	gpBar.add_child(GPManagerSymbolImportEntry.new())
+	gpBar.add_child(GPManagerKnowledgeEntry.new())
+	gpBar.add_child(GPManagerAtelierEntry.new())  # ADR-55 1A atelier tile / 工坊入口
 	var gpScanBtn: Button = Button.new()
 	gpScanBtn.pressed.connect(gpRefreshCards)
 	gpBar.add_child(gpScanBtn)

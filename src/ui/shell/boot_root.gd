@@ -3,12 +3,17 @@ extends Node
 
 # Boot router — the Godot-style entry (W13 user feedback 2026-11-09 16:47):
 # launch -> the PROJECT MANAGER is the main screen; choosing/creating a project swaps
-# in the editor; the editor's 项目 menu / corner pill swaps back. Exactly ONE of the two
-# screens exists at any moment (D7: one project per window; no idle editor shell idling
+# in the editor; the editor's 项目 menu / corner pill swaps back. Exactly ONE of the screens
+# exists at any moment (D7: one project per window; no idle editor shell idling
 # under the manager any more).
+# ADR-55 1A: the router grows to N screens — the SYMBOL ATELIER joins as the first standalone
+# application (entered from the manager, back via gpExitRequested). The mutual-exclusion
+# discipline is unchanged: exactly one screen lives at a time.
 # 启动路由 —— Godot 式入口（W13 实机反馈 2026-11-09 16:47）：启动 → **项目管理器**作为
 # 主屏；选择/新建工程后换入编辑器；编辑器的「项目」菜单 / 右下角胶囊再换回。任一时刻
-# 两屏**只存在其一**（D7：单工程单窗口；管理器之下不再常驻空闲编辑器外壳）。
+# 各屏**只存在其一**（D7：单工程单窗口；管理器之下不再常驻空闲编辑器外壳）。
+# ADR-55 1A：路由器扩到 N 屏 —— **图元工坊**作为第一个独立应用加入（自管理器进入，经
+# gpExitRequested 返回）。互斥纪律不变：任一时刻恰有一屏存活。
 #
 # WHY A NEW SCENE / 为何新场景：
 # main.tscn stays the editor's single source of truth; boot.tscn (this script) becomes
@@ -29,6 +34,7 @@ const GP_BOOT_GROUP: String = "gp_boot_root"
 # 进入编辑器文件机器的**唯一**途径。
 var gpEditor: GPShellHost = null
 var gpManager: GPProjectManager = null
+var gpAtelier: GPAtelierShell = null
 var gpConfirm: ConfirmationDialog = null
 
 
@@ -96,6 +102,9 @@ func gpEnterManager() -> void:
 	if gpEditor != null:
 		gpEditor.queue_free()
 		gpEditor = null
+	if gpAtelier != null:
+		gpAtelier.queue_free()
+		gpAtelier = null
 	if gpManager != null:
 		return
 	gpManager = GPProjectManager.new()
@@ -129,6 +138,9 @@ func gpEnterEditor(gpArchivePath: String) -> void:
 	if gpManager != null:
 		gpManager.queue_free()
 		gpManager = null
+	if gpAtelier != null:
+		gpAtelier.queue_free()
+		gpAtelier = null
 	if gpEditor != null:
 		gpEditor.queue_free()
 		gpEditor = null
@@ -150,3 +162,42 @@ func gpEnterEditor(gpArchivePath: String) -> void:
 	if not gpArchivePath.is_empty():
 		GPProjectLibrary.gpRecentTouch(gpArchivePath)
 		gpEditorHost.gpOpenProjectPath(gpArchivePath)
+
+
+# Swap to the SYMBOL ATELIER (ADR-55 1A). Same mutual-exclusion shape as the other enter
+# points: everything else dies, exactly one atelier lives. The atelier carries NO project
+# session — it never touches the container or the archive machinery, so no lock dance here.
+# ADR-55 1D: an OPTIONAL edit payload (DTO snapshot, plain dict only) rides along — the
+# drawing app's gp_open_atelier_for_symbol hand-off lands in the editor tab, pre-loaded.
+# 换屏到**图元工坊**（ADR-55 1A）。与其他入口同一互斥形态：其余屏全灭，工坊恰存一屏。
+# 工坊**不携带工程会话** —— 不碰容器与存档机器，故此处无落锁仪式。
+# ADR-55 1D：可携带一个**编辑载荷**（DTO 快照，纯字典）—— 绘图应用 gp_open_atelier_for_symbol
+# 的移交由此落入编辑标签页并预载。
+# ADR-55 2D：可选**初始标签名**（gpShowTab 的语义；如 "codex" —— 知识图库入口以此直达图库
+# 标签）。已存活的工坊同样应用（幂等导航）。
+func gpEnterAtelier(gpEditPayload: Dictionary = {}, gpInitialTab: String = "") -> void:
+	if gpManager != null:
+		gpManager.queue_free()
+		gpManager = null
+	if gpEditor != null:
+		gpEditor.queue_free()
+		gpEditor = null
+	if gpAtelier != null:
+		# Already live: still deliver the payload (idempotent navigation, honest hand-off).
+		# 已存活：仍然交付载荷（幂等导航，诚实移交）。
+		if not gpEditPayload.is_empty():
+			gpAtelier.gpOpenEditorWith(gpEditPayload)
+		if gpInitialTab != "":
+			gpAtelier.gpShowTab(gpInitialTab)
+		return
+	gpAtelier = GPAtelierShell.new()
+	gpAtelier.gpExitRequested.connect(gpEnterManager)
+	add_child(gpAtelier)
+	# add_child ran _ready synchronously, so the shell is BUILT here and the payload hand-off
+	# is safe (the same seam discipline as gpOpenProjectPath after the editor swap).
+	# add_child 同步跑完 _ready，外壳此刻已构建完成，载荷移交安全（与换屏后 gpOpenProjectPath
+	# 同一条缝口纪律）。
+	if not gpEditPayload.is_empty():
+		gpAtelier.gpOpenEditorWith(gpEditPayload)
+	if gpInitialTab != "":
+		gpAtelier.gpShowTab(gpInitialTab)

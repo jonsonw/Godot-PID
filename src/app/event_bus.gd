@@ -59,6 +59,23 @@ signal gpDocChanged(gpGraph: GPPIDGraph)
 # 未保存改动标记翻转。携带新的脏标记状态，使标题栏/工程树无需轮询私有态即可显示保存提示。
 signal gpDirtyChanged(gpDirty: bool)
 
+# ADR-54 batch C — the codex contract signals. Payload shapes are FROZEN (ADR-54): adding keys
+# is forward-compatible (unknown-key tolerance), renaming/removing is a breaking change.
+# ADR-54 批次 C —— 图鉴契约信号。载荷形态已**冻结**（ADR-54）：增键前向兼容（未知键容忍），
+# 改名 / 删键是破坏性变更。
+
+# A symbol placement resolved to a knowledge card. Payload (frozen):
+#   { "card_id": String, "node_id": String, "symbol_id": String,
+#     "category": String, "display_name": String }
+# 一次图元放置解析到一张知识卡。载荷（冻结）：card_id / node_id / symbol_id / category /
+# display_name。
+signal gpSymbolPlaced(gpPayload: Dictionary)
+
+# A card transitioned to unlocked. Carries the card id (Settings.gpUnlockedCards already
+# updated by the emitter).
+# 一张卡转为已解锁。携带卡 id（发射方已更新 Settings.gpUnlockedCards）。
+signal gpCardUnlocked(gpCardId: String)
+
 
 # Number of connected callables for a given signal name. Used by tests to assert that
 # a subscriber really detached (a leaked connection is the classic event-bus bug).

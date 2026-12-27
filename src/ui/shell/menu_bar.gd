@@ -75,6 +75,10 @@ const GP_MENUS: Dictionary = {
 		["menu.view_zoom_in", "view_zoom_in"],
 		["menu.view_zoom_out", "view_zoom_out"],
 		["menu.view_grid", "view_grid"],
+		# W19: the navigation minimap. Persisted like the grid; the canvas minimap overlay
+		# adopts the value through the same canvas-style broadcast.
+		# W19：导航小地图。与网格一样持久化；画布小地图浮层经同一条画布样式广播采纳该值。
+		["menu.view_minimap", "view_minimap"],
 		null,
 		# D22: the multi-view layouts finally have a menu entry (and discoverability for
 		# the Ctrl+1..4 shortcuts).
@@ -126,15 +130,10 @@ const GP_MENUS: Dictionary = {
 		["menu.review_record", "review_record"],
 	],
 	"menu.insert": [
-		# A14: the ONE entry that was missing from the whole product — creating a symbol from
-		# scratch. Before it, the only way in was "draw random shapes on the sheet, then promote
-		# them", which is a detour for something the editor can do directly.
-		# A14：整个产品缺失的那一个入口 —— 从零新建图元。此前唯一路径是「先在图纸上乱画几个图形
-		# 再提升」，对编辑器本就能直接做的事而言，那是一段绕路。
-		["menu.insert_symbol", "insert_symbol"],
-		# W17 D3 (ADR-51): import a converted pack / plain SVG into the library.
-		# W17 D3（ADR-51）：把转化包 / 纯 SVG 导入图元库。
-		["menu.symbol_import", "symbol_import"],
+		# ADR-55 1D: the symbol-authoring entries (新建图元 / 导入图元) moved to the SYMBOL
+		# ATELIER — the drawing menu keeps only what the DRAWING consumes (frames).
+		# ADR-55 1D：图元创建入口（新建图元 / 导入图元）已迁至**图元工坊** —— 绘图菜单只留
+		# 绘图本身消费的东西（图框）。
 		["menu.insert_frame", "insert_frame"],
 		["menu.insert_frame_style", "insert_frame_style"],
 	],
@@ -146,10 +145,21 @@ const GP_MENUS: Dictionary = {
 	# AI 单元操作条目在阶段 C 落地前**刻意缺席**：发布一个只会说「暂不可用」的菜单项，
 	# 正是 A10 要清除的「界面撒谎」模式。
 	"menu.tools": [
+		# W19: the command palette (Ctrl+K). It flattens GP_MENUS itself, so it is the
+		# searchable twin of this very table — the entry exists for DISCOVERABILITY (a
+		# shortcut the user cannot see is a shortcut the user will not find).
+		# W19：命令面板（Ctrl+K）。它自行拍平 GP_MENUS，等于这张表的**可搜索孪生体** ——
+		# 菜单项存在的意义是**可发现性**（用户看不见的快捷键，等于找不到的快捷键）。
+		["menu.tool_palette", "tool_command_palette"],
 		["menu.tool_drc", "tool_drc"],
 		["menu.tool_settings", "tool_settings"],
 	],
 	"menu.help": [
+		# ADR-54 batch B: the knowledge codex — works with NO drawing open (independent
+		# meta-surface); sits above About as a real feature entry.
+		# ADR-54 批次 B：知识图鉴 —— 无打开图纸也完整可用（独立元界面）；作为真正的功能入口
+		# 置于「关于」之上。
+		["menu.help_codex", "help_codex"],
 		["menu.help_about", "help_about"],
 	],
 }
@@ -167,6 +177,11 @@ const GP_SHORTCUTS: Dictionary = {
 	"file_save": [KEY_S, false],
 	"file_save_as": [KEY_S, true],
 	"file_open": [KEY_O, false],
+	# W19: the palette launcher. A GLOBAL shortcut like Ctrl+S (not an unhandled-key probe)
+	# so it fires even while a property field has focus — the moment a user most wants it.
+	# W19：面板发射键。与 Ctrl+S 同为**全局**快捷方式（而非未处理按键探测），
+	# 故属性输入框持有焦点时也能触发 —— 那正是用户最需要它的时刻。
+	"tool_command_palette": [KEY_K, false],
 }
 
 # Build the menu bar and connect locale refresh.
@@ -234,6 +249,30 @@ func _gpAddMenu(gpTitleKey: String, gpItems: Array) -> void:
 	# 宣告展开，使宿主先刷新启用状态。
 	gpPopup.about_to_popup.connect(_gpOnOpening.bind(gpTitleKey))
 	add_child(gpBtn)
+	# ADR-54 batch C: the help menu carries the codex red-dot badge (unseen unlocked cards).
+	# ADR-54 批次 C：帮助菜单承载图鉴红点徽标（未读的已解锁卡）。
+	if gpTitleKey == "menu.help":
+		_gpHelpBtn = gpBtn
+		gpRefreshCodexBadge()
+
+
+# The help MenuButton (set once in _gpAddMenu). / 帮助菜单按钮（_gpAddMenu 里一次性登记）。
+var _gpHelpBtn: MenuButton = null
+
+
+# Red-dot badge driver: a small red dot icon while unseen unlocked cards exist; removed when
+# drained (opening the codex clears the unseen set).
+# 红点徽标驱动：存在未读已解锁卡时挂小红点图标；清空后移除（打开图鉴即清空未读集合）。
+func gpRefreshCodexBadge() -> void:
+	if _gpHelpBtn == null:
+		return
+	if Settings.gpCodexUnseen.is_empty():
+		_gpHelpBtn.icon = null
+		return
+	var gpImg: Image = Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	gpImg.fill(Color(0.90, 0.28, 0.28))
+	var gpTex: ImageTexture = ImageTexture.create_from_image(gpImg)
+	_gpHelpBtn.icon = gpTex
 
 
 # Fill one popup from gpItems, recursing into submenu entries and registering every popup

@@ -237,7 +237,7 @@ static func gpPopupContentFitted(gpWin: Window, gpHost: Window, gpMinLogical: Ve
 	gpWin.popup_centered_clamped(gpWant, GP_MAX_FRAC)
 
 
-# Pure size rule for a content-adaptive dialog (ADR-37), in ONE unit space. Public + static so the
+# Pure size rule for a cdwwwontent-adaptive dialog (ADR-37), in ONE unit space. Public + static so the
 # clamp is testable without a window server.
 # 内容自适应对话框的纯尺寸规则（ADR-37），单一单位空间内。公开且静态，使夹紧无需窗口服务器即可测试。
 #   content + padding, never below the design floor, never above the design ceiling nor the area.

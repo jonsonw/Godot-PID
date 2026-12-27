@@ -99,6 +99,18 @@ func gpZoomAt(gpScreen: Vector2, gpFactor: float) -> void:
 func gpWorldFromScreen(gpS: Vector2) -> Vector2:
 	return gpHost.gpState.gpCam.gpWorldFromScreen(gpS)
 
+
+# Public: pan WITHOUT a zoom change — centre gpWorld in the viewport via the offset only.
+# The minimap jump path (W19): NO gpOnCameraChanged, because nothing was re-scaled; the same
+# ruling as the canvas pan path keeps drag-through-the-minimap inside the 60 fps budget.
+# 公开：**不变更缩放**的平移 —— 只经偏移把 gpWorld 对准视口中心。
+# 小地图跳转路径（W19）：**不**调 gpOnCameraChanged —— 没有任何东西被重新缩放，
+# 与画布平移路径同一裁定，使小地图拖拽留在 60fps 预算内。
+func gpPanToWorld(gpWorld: Vector2) -> void:
+	gpHost.gpViewOffset = gpHost.size * 0.5 - gpWorld * gpHost.gpViewZoom
+	gpApplyCamera()
+	gpHost.queue_redraw()
+
 # Convert a world coordinate to a screen coordinate (delegates to GPCanvasCamera).
 # 将世界坐标转换为屏幕坐标（委托 GPCanvasCamera）。
 func gpScreenFromWorld(w: Vector2) -> Vector2:

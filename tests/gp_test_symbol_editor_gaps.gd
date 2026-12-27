@@ -96,22 +96,28 @@ func gpTestUndoButtonKeysBilingual() -> void:
 
 
 # ---------------------------------------------------------------------------
-# A14: the new-symbol entry exists and dispatches
-# A14：新建图元入口存在且可分派
+# A14 -> ADR-55 1D: the new-symbol entry moved to the ATELIER — the drawing menu carries
+# NO symbol-authoring action any more, and the dead words are gone.
+# A14 -> ADR-55 1D：新建图元入口已迁**工坊** —— 绘图菜单不再携带任何图元创建动作，死词条已删。
 # ---------------------------------------------------------------------------
 
 func gpTestMenuCarriesNewSymbol() -> void:
-	var gpFound: bool = false
+	# The drawing Insert menu keeps only what the DRAWING consumes (frames); any symbol
+	# entry left behind would be a lying dead item (the exact A10 pattern).
+	# 绘图「插入」菜单只留绘图本身消费的东西（图框）；残留的图元项就是撒谎的死项
+	#（正是 A10 清除的那类）。
 	for gpEntry in (GPPIDMenuBar.GP_MENUS["menu.insert"] as Array):
 		if gpEntry == null:
 			continue
 		var gpPair: Array = gpEntry as Array
-		if gpPair.size() >= 2 and str(gpPair[1]) == "insert_symbol":
-			gpFound = true
-	gpCheck(gpFound, "插入菜单含新建图元 / the Insert menu carries New Symbol")
-	var gpPair2: Dictionary = I18n.GP_STRINGS.get("menu.insert_symbol", {})
-	gpCheck(not gpPair2.is_empty(), "菜单词条存在 / the menu key exists")
-	gpCheck(str(gpPair2.get("en", "")) != "", "菜单词条有英文 / the menu key has en")
+		if gpPair.size() >= 2:
+			gpCheck(str(gpPair[1]).find("symbol") < 0,
+					"the Insert menu carries NO symbol entry / 插入菜单不含任何图元项")
+	# The moved words are gone from the table; the atelier's own words exist.
+	# 被迁走的词条已从单表删除；工坊自己的词条在位。
+	gpCheck(not I18n.GP_STRINGS.has("menu.insert_symbol"), "旧菜单词条已删 / the old menu key is gone")
+	gpCheck(not I18n.GP_STRINGS.has("menu.symbol_import"), "旧导入词条已删 / the old import key is gone")
+	gpCheck(I18n.GP_STRINGS.has("atelier.tab_editor"), "工坊编辑标签词条在位 / the atelier editor tab key exists")
 
 
 func gpTestDeadCustomEntryIsGone() -> void:
@@ -235,21 +241,29 @@ func gpTestSchemaDialogWiringSourcePinned() -> void:
 	gpCheck(gpDlg.contains("PRESET_FULL_RECT"), "内容根 FULL_RECT / content root FULL_RECT")
 	gpCheck(gpDlg.contains("gpValidateKey"),
 		"校验为静态可测 / validation is static and testable")
-	var gpHost: String = _gpSource("src/ui/dialogs/make_symbol_dialog.gd")
-	gpCheck(gpHost.contains("gpAttachButton(self, _gpSchema)"),
+	# ADR-55 1D: the dialog is DELETED — its schema attach duty lives in the atelier editor
+	# view, and the edit-entry schema carry moved to the shell contract relay. Pins follow
+	# the authority (2026-12-25 discipline).
+	# ADR-55 1D：对话框已**删除** —— 其模板按钮职责由工坊编辑视图承载，编辑入口带模板迁至
+	# 外壳契约中继。钉跟随权威（2026-12-25 纪律）。
+	var gpHost: String = _gpSource("src/ui/shell/atelier/atelier_editor_view.gd")
+	gpCheck(gpHost.contains("gpDlgScript.gpOpen(gpWin, _gpSchema)"),
 		"宿主一行挂按钮 / the host attaches the button in one call")
-	gpCheck(gpHost.contains("\"schema\": (_gpSchema.gpToDict()"),
+	# The OK save flow moved to GPSymbolSaveService (ADR-55 1B) — the pin follows the authority.
+	# 确定保存流已迁至 GPSymbolSaveService（ADR-55 1B）—— 钉跟随权威。
+	var gpSvc: String = _gpSource("src/ui/dialogs/symbol_editor/symbol_save_service.gd")
+	gpCheck(gpSvc.contains("\"schema\": (gpSchema.gpToDict()"),
 		"确定时透传模板 / OK passes the template through gpRaw")
-	var gpCoord: String = _gpSource("src/ui/shell/symbol_library_coordinator.gd")
-	gpCheck(gpCoord.contains("gpEditDef.gpSchema"),
+	var gpRelay: String = _gpSource("src/ui/shell/atelier/atelier_handoff.gd")
+	gpCheck(gpRelay.contains("gpDef.gpSchema.gpToDict()"),
 		"编辑入口带入既有模板 / the edit entry carries the existing schema")
-	# Regression pin (2026-12-11): _gpInitModel() must run BEFORE _gpBuildIdentity() — the
-	# "property fields" button captures _gpSchema at build time; the old order passed null
-	# and every schema-dialog OK was a silent no-op (fields addable but never saved).
-	# 回归钉（2026-12-11）：_gpInitModel() 必须先于 _gpBuildIdentity() —— 「属性模板」按钮
-	# 在构建期捕获 _gpSchema；旧顺序传入 null，次级对话框确定全部静默失效（能加字段、存不了）。
-	var gpInitAt: int = gpHost.find("_gpInitModel()\n")
-	var gpIdentityAt: int = gpHost.find("_gpBuildIdentity(gpBody)")
+	# Regression pin (2026-12-11): the working model must be materialized BEFORE the
+	# "property fields" button is built — the button captures the schema at build time; the
+	# old order passed null and every schema-dialog OK was a silent no-op.
+	# 回归钉（2026-12-11）：工作模型必须先于「属性模板」按钮具象化 —— 按钮在构建期捕获
+	# 模板；旧顺序传入 null，次级对话框确定全部静默失效（能加字段、存不了）。
+	var gpInitAt: int = gpHost.find("gpEditor = GPSymbolEditor.new()")
+	var gpIdentityAt: int = gpHost.find("_gpNewSchemaButton()")
 	gpCheck(gpInitAt >= 0 and gpIdentityAt > gpInitAt,
 		"模型具象化先于按钮挂载 / the model is materialized before the button attaches")
 

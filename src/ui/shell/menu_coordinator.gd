@@ -28,6 +28,36 @@ extends RefCounted
 # 就是解析错误，而不是评审疏忽。
 var gpHost: GPShellHost = null
 
+# The command palette (W19), created lazily on first Ctrl+K / menu use. Lives in the
+# coordinator — the SAME owner that holds the dispatch funnel it plugs into — so the
+# frozen, budgeted main_window stays untouched.
+# 命令面板（W19），首次 Ctrl+K / 菜单触发时惰性创建。住在协调者里 —— 即它所接入的
+# **分发漏斗的同一持有者** —— 使带预算的冻结 main_window 零改动。
+var _gpPalette: GPCommandPalette = null
+
+
+func gpToggleCommandPalette() -> void:
+	if _gpPalette == null:
+		_gpPalette = GPCommandPalette.new()
+		# ADR-48 X-key rule: connect close_requested IMMEDIATELY after creation.
+		# ADR-48 X 键铁律：创建后立即连接 close_requested。
+		_gpPalette.close_requested.connect(func() -> void: _gpPalette.hide())
+		# One dispatch funnel: a palette pick re-enters gpOnMenu, exactly like a menu click.
+		# 分发单一漏斗：面板选定重入 gpOnMenu，与菜单点击完全一致。
+		_gpPalette.gpActionPicked.connect(gpOnMenu)
+		# THE action pool: flatten GP_MENUS once. HEADLESS TRAP (W19 real-machine finding):
+		# the suite injected its own pool, so a missing call here was invisible at gate time
+		# and the palette opened EMPTY in the app.
+		# **动作池本体**：把 GP_MENUS 拍平一次。headless 陷阱（W19 真机发现）：测试套件注入的是
+		# 自己造的池，故此处漏调在门禁期不可见，而应用里面板打开是**空的**。
+		_gpPalette.gpSetActions(GPCommandPalette.gpFlattenMenus(GPPIDMenuBar.GP_MENUS))
+		_gpPalette.gpBuild()
+		gpHost.add_child(_gpPalette)
+	if _gpPalette.visible:
+		_gpPalette.hide()
+		return
+	_gpPalette.gpOpen()
+
 
 func gpDeleteSelected() -> void:
 	var gpCanvas: GPCanvas2D = gpHost.gpActiveCanvas()
@@ -205,39 +235,10 @@ func gpToggleReviewMarks() -> void:
 		gpHost.gpSetState("status.marks_view")
 
 
-# W15 B4: pick a directory, then hand the WRITING to io (GPReviewIo) — the same
-# ui-picks / io-writes split as the atlas export.
-# W15 B4：先选目录，再把**写盘**交给 io（GPReviewIo）—— 与图册导出同一「ui 选 / io 写」分工。
-func _gpPickReviewRecordDir() -> void:
-	var gpDlg: FileDialog = FileDialog.new()
-	gpDlg.file_mode = FileDialog.FILE_MODE_OPEN_DIR
-	gpDlg.access = FileDialog.ACCESS_FILESYSTEM
-	gpDlg.dir_selected.connect(_gpOnReviewRecordDir)
-	gpDlg.dir_selected.connect(gpDlg.queue_free)
-	gpDlg.canceled.connect(gpDlg.queue_free)
-	gpHost.add_child(gpDlg)
-	gpDlg.popup_centered(Vector2i(720, 480))
-
-
-func _gpOnReviewRecordDir(gpDirPath: String) -> void:
-	var gpRes: GPIOResult = GPReviewIo.gpExportRecord(GPReviewCoordinator.gpReviewForSave(),
-		gpSheetNames(), {"output_dir": gpDirPath} as Dictionary)
-	if not gpRes.gpIsOk():
-		gpHost.gpSetState(gpRes.gpMessageKey, [gpRes.gpCode])
-		return
-	gpHost.gpSetState("status.review_record_exported", [gpDirPath])
-
-
-# sheet_id -> tab title for the record rows. / 记录行用的 sheet_id → 标签标题映射。
-func gpSheetNames() -> Dictionary:
-	var gpOut: Dictionary = {}
-	if gpHost == null or gpHost.gpCenter == null:
-		return gpOut
-	for gpSheet in gpHost.gpCenter.gpToSheets():
-		var gpS: GPSheet = gpSheet as GPSheet
-		if gpS != null:
-			gpOut[gpS.gpId] = gpS.gpName
-	return gpOut
+# W15 B4: the review-record export lives in GPReviewRecordExport (W19 file-budget
+# extraction): the dir picker is ui-side, the writing belongs to io (GPReviewIo).
+# W15 B4：校审记录单导出已迁至 GPReviewRecordExport（W19 文件预算提取）：
+# 目录选择在 ui 侧，写盘归 io（GPReviewIo）。
 
 
 func gpShowAbout() -> void:
@@ -258,18 +259,66 @@ func gpOnMenuOpening(gpTitleKey: String) -> void:
 		return
 	gpRefreshEditMenu()
 
+
+# Branch bodies extracted from gpOnMenu (W19): the function-budget gate (≤200) asked for the
+# split — the case labels stay, the bodies move, no behaviour changes.
+# 从 gpOnMenu 抽出的分支体（W19）：函数预算门（≤200）要求的拆分 —— case 标签留在原处，
+# 函数体搬走，行为零变化。
+# A9: a REAL toggle with persisted state. Before this, the menu item produced
+# "feature pending" and the grid simply always drew.
+# A9：带持久状态的真开关。此前该菜单只弹「功能待接入」，而网格永远在画。
+func _gpToggleGrid() -> void:
+	var gpSetObj: Object = gpHost.get_node_or_null("/root/Settings")
+	if gpSetObj != null:
+		gpSetObj.gpShowGrid = not bool(gpSetObj.gpShowGrid)
+		gpSetObj.gpApplyCanvasStyle()
+		gpSetObj.gpSave()
+		gpHost.gpSetState("status.grid_on" if bool(gpSetObj.gpShowGrid) else "status.grid_off")
+
+
+# W19: the navigation-minimap toggle, the same persisted-settings shape as the grid toggle.
+# W19：导航小地图开关，与网格开关同一「持久化设置」形态。
+func _gpToggleMinimap() -> void:
+	var gpSetObj: Object = gpHost.get_node_or_null("/root/Settings")
+	if gpSetObj != null:
+		gpSetObj.gpShowMinimap = not bool(gpSetObj.gpShowMinimap)
+		gpSetObj.gpApplyCanvasStyle()
+		gpSetObj.gpSave()
+		gpHost.gpSetState("status.minimap_on" if bool(gpSetObj.gpShowMinimap) else "status.minimap_off")
+
+
+# A9: cycle the three built-in backgrounds. Persisted, so the choice survives restarts.
+# A9：在三个内置底色间循环。持久化，故重启后保持。
+func _gpCycleCanvasBg() -> void:
+	var gpBgObj: Object = gpHost.get_node_or_null("/root/Settings")
+	if gpBgObj != null:
+		# The cycle itself is a pure static on the canvas, so the menu and its test share
+		# one definition of "next".
+		# 循环本身是画布上的纯静态函数，故菜单与它的测试共用同一份「下一个」定义。
+		var gpNext: String = GPCanvas2D.gpNextBgPreset(str(gpBgObj.gpCanvasBg))
+		gpBgObj.gpCanvasBg = gpNext
+		gpBgObj.gpApplyCanvasStyle()
+		gpBgObj.gpSave()
+		gpHost.gpSetState("status.bg_changed", [gpNext])
+
+
+# The shared body of 新建 / 清空画布: wipe the ACTIVE graph back to empty.
+# 「新建 / 清空画布」的共用函数体：把**活动**图数据抹回空。
+func _gpClearCanvas() -> void:
+	gpHost.gpActiveGraph().gpNodes.clear()
+	gpHost.gpActiveGraph().gpEdges.clear()
+	gpHost.gpActiveGraph().gpShapes.clear()
+	gpHost.gpActiveCanvas().gpNextId = 1
+	gpHost.gpActiveCanvas().gpClearSelection()
+	gpHost.gpActiveCanvas().gpConnectFrom = ""
+	gpHost.gpActiveCanvas().gpPendingDef = null
+	gpHost.gpActiveCanvas().queue_redraw()
+	gpHost.gpSetState("status.cleared")
+
 func gpOnMenu(gpAction: String) -> void:
 	match gpAction:
 		"file_new", "edit_clear":
-			gpHost.gpActiveGraph().gpNodes.clear()
-			gpHost.gpActiveGraph().gpEdges.clear()
-			gpHost.gpActiveGraph().gpShapes.clear()
-			gpHost.gpActiveCanvas().gpNextId = 1
-			gpHost.gpActiveCanvas().gpClearSelection()
-			gpHost.gpActiveCanvas().gpConnectFrom = ""
-			gpHost.gpActiveCanvas().gpPendingDef = null
-			gpHost.gpActiveCanvas().queue_redraw()
-			gpHost.gpSetState("status.cleared")
+			_gpClearCanvas()
 		"file_save":
 			gpHost.gpFileCoord.gpSaveProject(false)
 		"file_save_as":
@@ -286,6 +335,9 @@ func gpOnMenu(gpAction: String) -> void:
 			# A10: was a dead item. Now a real hand-off (see gpPrintSheet).
 			# A10：此前是死项。现在是真正的交接（见 gpPrintSheet）。
 			gpHost.gpFileCoord.gpPrintSheet()
+		# ADR-54 批次 B：知识图鉴 —— 无需图纸，数据直取 io store / no sheet required, data straight from GPKnowledgeStore (io).
+		"help_codex":
+			GPKnowledgeCodex.gpOpen(gpHost)
 		"help_about":
 			# A10: was a dead item. A minimal, honest About box: name, version, licence.
 			# A10：此前是死项。极简而诚实的「关于」：名称、版本、许可。
@@ -314,7 +366,7 @@ func gpOnMenu(gpAction: String) -> void:
 			# W15 B4: the Excel review record. The dir picker is ui-side; the writing
 			# belongs to io (GPReviewIo).
 			# W15 B4：Excel 校审记录单。目录选择在 ui 侧；写盘归 io（GPReviewIo）。
-			_gpPickReviewRecordDir()
+			GPReviewRecordExport.gpPickRecordDir(gpHost)
 		"review_marks":
 			# W15 patch: toggle the canvas red-pen mark overlay on the ACTIVE canvas.
 			# Rendering is open to everyone; edit mode is reviewer-only inside (the
@@ -324,6 +376,11 @@ func gpOnMenu(gpAction: String) -> void:
 			gpToggleReviewMarks()
 		"review_marks_layer", "review_export_marks":
 			_gpReviewLayerAction(gpAction)
+		"tool_command_palette":
+			# W19: the command palette (Ctrl+K). One source of actions (GP_MENUS flattened),
+			# one dispatch funnel (this very function).
+			# W19：命令面板（Ctrl+K）。动作单一来源（拍平 GP_MENUS），分发单一漏斗（本函数）。
+			gpToggleCommandPalette()
 		"tool_drc":
 			# B2: the one-click health check. It runs on the ACTIVE sheet and shows the list in
 			# the dock, because DRC is a fix/re-run loop, not a one-shot dialog.
@@ -335,12 +392,10 @@ func gpOnMenu(gpAction: String) -> void:
 			# selects and switches the right dock to the property tab.
 			# ADR-39 UI：顶部工具栏打开**非模态**结果窗；点行定位、选中并把右栏切到属性页。
 			gpHost.gpShowDrcDialog()
-		"insert_symbol":
-			# A14: open the glyph editor with an EMPTY draft (no canvas detour).
-			# A14：以**空白**草稿打开图元编辑器（不绕画布）。
-			gpHost.gpSymbolLibCoord.gpOnNewSymbolRequested()
-		"symbol_import":
-			gpHost.gpSymbolLibCoord.gpOnImportSymbolRequested()
+		# ADR-55 1D: the insert_symbol / symbol_import branches moved to the atelier — the
+		# drawing app dispatches no symbol-authoring action any more.
+		# ADR-55 1D：insert_symbol / symbol_import 分支已迁工坊 —— 绘图应用不再分发任何
+		# 图元创建动作。
 		"insert_frame":
 			# A10: was a dead item; inserting a frame IS the frame dialog's job.
 			# A10：此前是死项；插入图框本就是图框对话框的职责。
@@ -412,28 +467,11 @@ func gpOnMenu(gpAction: String) -> void:
 		"tool_settings":
 			gpOpenSettings()
 		"view_grid":
-			# A9: a REAL toggle with persisted state. Before this, the menu item produced
-			# "feature pending" and the grid simply always drew.
-			# A9：带持久状态的真开关。此前该菜单只弹「功能待接入」，而网格永远在画。
-			var gpSetObj: Object = gpHost.get_node_or_null("/root/Settings")
-			if gpSetObj != null:
-				gpSetObj.gpShowGrid = not bool(gpSetObj.gpShowGrid)
-				gpSetObj.gpApplyCanvasStyle()
-				gpSetObj.gpSave()
-				gpHost.gpSetState("status.grid_on" if bool(gpSetObj.gpShowGrid) else "status.grid_off")
+			_gpToggleGrid()
+		"view_minimap":
+			_gpToggleMinimap()
 		"format_bg":
-			# A9: cycle the three built-in backgrounds. Persisted, so the choice survives restarts.
-			# A9：在三个内置底色间循环。持久化，故重启后保持。
-			var gpBgObj: Object = gpHost.get_node_or_null("/root/Settings")
-			if gpBgObj != null:
-				# The cycle itself is a pure static on the canvas, so the menu and its test share
-				# one definition of "next".
-				# 循环本身是画布上的纯静态函数，故菜单与它的测试共用同一份「下一个」定义。
-				var gpNext: String = GPCanvas2D.gpNextBgPreset(str(gpBgObj.gpCanvasBg))
-				gpBgObj.gpCanvasBg = gpNext
-				gpBgObj.gpApplyCanvasStyle()
-				gpBgObj.gpSave()
-				gpHost.gpSetState("status.bg_changed", [gpNext])
+			_gpCycleCanvasBg()
 		"project_tag_rules":
 			# Action id keeps its historical name; the menu label is now 项目设置
 			# (user ruling 2026-11-09 — same W11 dialog, Godot-style name).

@@ -151,6 +151,15 @@ const GP_PLACE_SHEET_ANCHOR_PREFIX: String = "SHEET_ANCHOR:"
 # DN 在右」；横管保持「编号在上、DN 在下」。只有显式打开的图元会变，其余图元的槽位原封不动。
 @export var gpLabelFollowsMount: bool = false
 
+# ADR-54 batch C: EXPLICIT knowledge-card binding (channel ② of the two-channel binding).
+# A bundled/custom symbol's author can pin the card id directly ("k-core-ball-valve"), which
+# outranks every match rule; a missing card degrades to rule evaluation (never dangling).
+# "" = no explicit binding. Read with .get(key, "") so every pre-existing pack is untouched.
+# ADR-54 批次 C：**显式**知识卡绑定（双通道绑定的通道②）。捆绑 / 自定义符号的作者可直接
+# 钉住卡 id（"k-core-ball-valve"），其秩高于一切匹配规则；卡缺失时降级规则求值（绝不悬空）。
+# "" = 无显式绑定。以 .get(key, "") 读取，既有图元包逐字节不变。
+@export var gpKnowledge: String = ""
+
 # Per-part AUTO NUMBERING contract (the "M1 / M2 per host" rule).
 # 部件**自动编号**契约（「每台宿主内 M1 / M2」规则）。
 #
@@ -371,6 +380,10 @@ func gpToDict() -> Dictionary:
 	# 仅在开启时写出，故未开启的图元保持原有字节。
 	if gpLabelFollowsMount:
 		gpOut["label_follows_mount"] = gpLabelFollowsMount
+	# ADR-54 batch C: explicit knowledge binding, written ONLY when set (archive-stability
+	# rule as above). / ADR-54 批次 C：显式知识卡绑定，仅在有值时写出（与上方同一存档稳定性规则）。
+	if gpKnowledge != "":
+		gpOut["knowledge"] = gpKnowledge
 	# Only written when set, so unnumbered symbols keep their previous bytes.
 	# 仅在有值时写出，故无编号的图元保持原有字节。
 	if gpPartTagKey != "":
@@ -468,6 +481,9 @@ func gpFromDict(gpD: Dictionary) -> void:
 	gpBaseMountRot = float(gpD.get("base_mount_rot", 0.0))
 	gpLabelSlots = GPLabelSlot.gpFromDicts(gpD.get("label_slots", []))
 	gpLabelFollowsMount = bool(gpD.get("label_follows_mount", false))
+	# ADR-54 batch C: explicit knowledge-card binding (absent in every pre-feature pack → "").
+	# ADR-54 批次 C：显式知识卡绑定（本功能之前的图元包均无此键 → ""）。
+	gpKnowledge = str(gpD.get("knowledge", ""))
 	gpPartTagKey = str(gpD.get("part_tag_key", ""))
 	gpPartTagPrefix = str(gpD.get("part_tag_prefix", ""))
 	# Policy fields: full .get(key, default) reads, so packs written before stage 2 load

@@ -36,12 +36,44 @@ var gpStyle: GPRenderStyle = null
 var _gpSymbolViews: Dictionary = {}
 var _gpEdgeViews: Dictionary = {}
 
+# The stream-trace overlay this binder installs (public port: the context menu toggles it
+# through here rather than reaching into children by name).
+# 本绑定器安装的流程追踪浮层（公开端口：右键菜单经此开关，而非按名字钻子节点）。
+var gpTraceLayer: GPStreamTraceLayer = null
+
 # Last graph revision seen by the binder (D03). A revision change means something IN THE MODEL
 # changed even when object references stayed equal (in-place mutation), so the cached views must
 # repaint. This is the replacement for the old reference-only criterion.
 # 绑定器上次看到的图修订号（D03）。修订号变化意味着**模型**变了、即使对象引用仍相等（原地
 # 修改），故缓存视图必须重绘。这是旧「仅比引用」判据的替代。
 var _gpLastRevision: int = -1
+
+
+# W19: mount the navigation minimap here. WHY THE BINDER: canvas_2d sits exactly on its file
+# budget (only-shrink rule), and the binder is the canvas' Node-typed collaborator — guaranteed
+# in-tree with the canvas as parent by the time _ready() runs, and the minimap IS a read-only
+# graph view, which is this class' domain. One write funnel: the widget only emits
+# gpJumpRequested; the canvas' view controller owns the offset-only pan (gpPanToWorld).
+# W19：在此挂载导航小地图。**为何是绑定器**：canvas_2d 恰好顶在文件预算上（只减不增），
+# 而绑定器是画布的 Node 型协作者 —— _ready() 时必然已在树内、且父节点就是画布；小地图本就是
+# 一个**只读的图视图**，正属本类管辖。写入单一漏斗：控件只发 gpJumpRequested；画布的视图
+# 控制器持有「只改偏移」的平移（gpPanToWorld）。
+func _ready() -> void:
+	var gpCv: GPCanvas2D = get_parent() as GPCanvas2D
+	if gpCv == null:
+		return
+	var gpMini: GPMinimap = GPMinimap.new(gpCv)
+	gpMini.name = "Minimap"
+	gpMini.gpJumpRequested.connect(gpCv.gpViewController.gpPanToWorld)
+	gpCv.add_child(gpMini)
+	# W19 gamification C: the stream-trace overlay mounts beside the minimap under the SAME
+	# ownership ruling — a read-only view of the bound graph, so the binder (not the canvas)
+	# installs it.
+	# W19 游戏化 C：流程追踪浮层与 minimap 并排挂载，同一归属裁定 —— 绑定图的只读视图，
+	# 故由 binder（而非画布）安装。
+	gpTraceLayer = GPStreamTraceLayer.new(gpCv)
+	gpTraceLayer.name = "StreamTrace"
+	gpCv.add_child(gpTraceLayer)
 
 # Whether newly created symbol views should play the drop animation. FALSE until the first sync
 # has completed: opening a drawing must not pop 500 symbols at once — only symbols the user

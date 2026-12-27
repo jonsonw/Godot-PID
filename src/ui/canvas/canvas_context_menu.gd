@@ -70,26 +70,21 @@ const GP_CTX_SYNC_PEER: int = 32
 # **管口或定义端口**起手，而非既有连接符。同一个对话框、同一条命令 ——
 # 「这条线在哪里续接」多开一扇门。
 const GP_CTX_CROSS_CONNECT_DEV: int = 39
-# One action id per candidate part type in the dynamic "添加附件 ▶" submenu. Parked far above every
-# other block so a dynamically built list can never collide with a fixed id, however long it grows.
-# 「添加附件 ▶」动态子菜单中每种候选部件各占一个动作 id。取值远高于其它号段，
-# 使动态构建的列表无论多长都不会与固定 id 撞号。
+# One action id per candidate part type in the dynamic "添加附件 ▶" submenu, parked far above every fixed block so a growing list never collides.
+# 「添加附件 ▶」动态子菜单每种候选部件各占一个 id，取值远高于其它号段，列表再长也不会撞号。
 const GP_CTX_ATTACH_BASE: int = 100
 # Bump-anchor action (shown when right-click lands on an existing orange bump anchor).
 # 鼓包锚点操作（右键命中既有橙色锚点时显示）。
 const GP_CTX_DELETE_BUMP: int = 30
-# Add-anchor action (shown when right-click lands on an EMPTY segment, so creating the orange
-# corner goes through the menu rather than a silent direct insert). / 增加锚点操作（右键落在空白
-# 线段时显示，使橙色角点经菜单创建而非静默直接插入）。
+# Add-anchor action: right-click on an EMPTY segment offers menu-based corner creation instead of a
+# silent insert. / 增加锚点：右键落在空白线段时经菜单创建橙色角点，而非静默直接插入。
 const GP_CTX_ADD_ANCHOR: int = 31
 # Drop-a-symbol-on-a-line actions: let the pipe go around the new symbol, or split into two that
 # feed through it. Id space kept clear of the edge block above.
 # 图元落到连线上的两个动作：让管线绕开新图元 / 拆成两根穿过它。id 空间与上方边级块错开。
 const GP_CTX_END_NOTE: int = 36
-# While a pipe/signal line is being drawn, right-click means "finish this line" — so it gets its own
-# two-item menu instead of the sheet-wide one (which offered nothing relevant mid-draw).
-# 正在画管道 / 信号线时，右键意味着「结束这条线」—— 故它得到自己的两项菜单，而不是全图纸菜单
-#（后者在画线中途没有任何相关项）。
+# While drawing a pipe/signal line, right-click means "finish this line": its own two-item menu replaces the sheet-wide one (irrelevant mid-draw).
+# 正在画管道 / 信号线时右键＝「结束这条线」：改用自己的两项菜单（全图纸菜单画线中途无事可做）。
 const GP_CTX_PENDING_END_NOTE: int = 37
 const GP_CTX_PENDING_CANCEL: int = 38
 const GP_CTX_ROTATE: int = 34
@@ -98,14 +93,12 @@ const GP_CTX_MIRROR: int = 35
 # arithmetic line instead of eight branches.
 # 对齐 / 分布（A7）。id 40..47 按顺序对应 GPAlignOps.Mode，故分发是一行算术而非八个分支。
 const GP_CTX_ALIGN_BASE: int = 40
+const GP_CTX_TRACE_STREAM: int = 50  # W19 gamification C: above align (40..47), below attach (100+). / 流程追踪：高于对齐号段，远低于动态附件号段。
 
 const GP_CTX_DROP_REROUTE: int = 32
 const GP_CTX_DROP_SPLIT: int = 33
-# Stage 3 grid-table structure ops (only offered when the right-click landed on a CELL of a
-# GENERATOR:grid table; they act on the clicked row/col). Id space 34..37, clear of every
-# block above.
-# 阶段 3 grid 表格结构操作（仅当右键落在 GENERATOR:grid 表格的**格子**上时提供；
-# 作用于被点的行/列）。id 空间 34..37，与上方所有号段错开。
+# Stage 3 grid-table structure ops, ONLY when the right-click landed on a CELL (they act on the clicked row/col). Ids 34..37, clear of every block above.
+# 阶段 3 grid 表格结构操作，仅当右键落在**格子**上（作用于被点行/列）。id 34..37，与上方号段错开。
 const GP_CTX_TABLE_INS_ROW: int = 34
 const GP_CTX_TABLE_DEL_ROW: int = 35
 const GP_CTX_TABLE_INS_COL: int = 36
@@ -401,6 +394,10 @@ func _gpBuildMenuItems(gpMenu: PopupMenu, gpNodeHit: String) -> void:
 		gpMenu.add_item(I18n.gpTr("canvas.ctx_set_signal"), GP_CTX_SET_SIGNAL)
 		gpMenu.add_item(I18n.gpTr("canvas.ctx_resnap_ends"), GP_CTX_RESNAP_ENDS)
 		gpMenu.add_item(I18n.gpTr("canvas.ctx_clear_vertices"), GP_CTX_CLEAR_VERTICES)
+		# Stream trace: the label flips between trace/clear via the SAME predicate the toggle uses.
+		# 流程追踪：标签经与开关**同一**谓词在「追踪/清除」间翻转。
+		if gpCv.gpBinder != null and gpCv.gpBinder.gpTraceLayer != null:
+			gpMenu.add_item(I18n.gpTr(gpCv.gpBinder.gpTraceLayer.gpItemKey(gpEid)), GP_CTX_TRACE_STREAM)
 		# Open-end note (B08): offered only when THIS edge actually has a free end — a note on a
 		# fully connected pipe would describe nothing.
 		# 开口端注记（B08）：仅当该边确实有自由端时提供 —— 两端都接上的管线没有可说明的对象。
@@ -734,6 +731,8 @@ func gpOnContext(gpId: int) -> void:
 		GP_CTX_CLEAR_VERTICES:
 			gpCv.gpActions.gpSetEdgeRouting(_gpCtxEdge, [])
 			gpCv.queue_redraw()
+		GP_CTX_TRACE_STREAM:
+			gpCv.gpBinder.gpTraceLayer.gpRequest(_gpCtxEdge)
 		GP_CTX_RENUMBER:
 			gpCv.gpActions.gpRenumberEdges()
 			gpCv.queue_redraw()
