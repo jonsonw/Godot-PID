@@ -864,18 +864,18 @@ static func gpFromDict(gpData: Dictionary) -> GPPIDGraph:
 			var gpS: GPShape = GPShape.new()
 			gpS.gpFromDict(gpSD)
 			gpG.gpShapes.append(gpS)
-	# Restore embedded user packs and reconcile them into the live library so the
-	# custom symbols are available again after re-opening the file (self-contained).
-	# 恢复内嵌的用户图元包，并调和进活动图元库，使重新打开文件后自定义图元再次可用（自包含）。
+	# Restore embedded user packs into the live library (self-contained re-open).
+	# 恢复内嵌的用户图元包并调和进活动图元库（自包含重开）。
 	if gpData.has("user_symbol_packs"):
-		var gpPackDicts: Array = gpData["user_symbol_packs"]
 		var gpRestoredDefs: Array[GPSymbolDef] = []
-		for gpPD in gpPackDicts:
+		for gpPD in (gpData["user_symbol_packs"] as Array):
 			var gpPack: GPSymbolPack = GPSymbolPack.new()
 			gpPack.gpFromDict(gpPD)
+			# Canonicalize on restore, same discipline as gpLoadUserPacks (EXPLICIT passes through).
+			# 恢复即归一，与 gpLoadUserPacks 同一纪律（EXPLICIT 尺寸 def 原样直通）。
+			gpPack.gpSymbols = GPSymbolLibrary.gpCanonicalizeAll(gpPack.gpSymbols)
 			gpG.gpUserSymbolPacks.append(gpPack)
-			for gpSym in gpPack.gpSymbols:
-				gpRestoredDefs.append(gpSym)
+			gpRestoredDefs.append_array(gpPack.gpSymbols)
 		if gpRestoredDefs.size() > 0:
 			GPSymbolLibrary.gpRegisterDefs(gpRestoredDefs)
 	# Restore drop-restore records (absent in every pre-feature file). The sequence counter is seeded

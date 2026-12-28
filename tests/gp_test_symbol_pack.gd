@@ -416,3 +416,54 @@ func gpTestPackRoundTrip() -> void:
 	gpCheck(gpPack2.gpSymbols.size() == 1, "one symbol should survive the round-trip")
 	if gpPack2.gpSymbols.size() == 1:
 		gpCheck(gpPack2.gpSymbols[0].gpId == "my_valve", "symbol id should survive the round-trip")
+
+
+# Embedded user packs MUST canonicalize on restore (2026-12-28 real-machine acceptance):
+# a raw author-space def (whatever default_size the source had) registered as-is renders at
+# that raw size — a 100x100 DXF import next to a 24x18 built-in valve, ~3x off. Every
+# registration path must produce the canonical form (see GPSymbolLibrary.gpCanonicalize);
+# the drawing-embedded pack restore is no exception. Healing fixes BOTH the live render and
+# the next save (the in-graph pack copy is healed too), with no data migration. This pin
+# lives here rather than in the graph suite because it clears the global registration
+# segment: this suite runs AFTER the data-driven gpTakenIds loop in symbol_naming, so the
+# wipe cannot shift that suite's count (same convention as symbol_policy's own clears).
+# 内嵌用户包恢复时**必须**归一（2026-12-28 真机验收）：裸作者空间 def（源文件任意的
+# default_size）原样注册会按裸尺寸渲染 —— 100x100 的 DXF 导入图元与 24x18 内置阀并排，
+# 相差约 3 倍。每个注册路径都必须产出规范形（见 GPSymbolLibrary.gpCanonicalize），图纸
+# 内嵌包恢复也不例外。治愈同时修正活渲染与下一次保存（图内包副本一并治愈），零数据迁移。
+# 钉放本套件而非图套件的原因：它要清空全局注册段 —— 本套件运行序**后于** symbol_naming
+# 的数据驱动 gpTakenIds 循环，清空不会使其断言数漂移（与 symbol_policy 自身清空同约定）。
+func gpTestEmbeddedPacksCanonicalizeOnRestore() -> void:
+	GPSymbolLibrary.gpClearRegistered()
+	# A raw def exactly as a pre-fix session would embed it: unit-box glyph, arbitrary
+	# default_size, size_mode key absent (-> CATEGORY).
+	# 与修复前会话内嵌形态一致的裸 def：单位框字形、任意 default_size、无 size_mode 键
+	#（-> CATEGORY）。
+	var gpRawSym: Dictionary = {
+		"id": "UC-VALVE-901",
+		"display_name": "RAW_VALVE",
+		"category": "valve",
+		"default_size": [100.0, 100.0],
+		"shape": {"paths": [{"pts": [[0.0, 40.0], [100.0, 40.0], [50.0, 60.0]], "closed": false}],
+			"circles": [], "rects": []},
+		"ports": [],
+	}
+	var gpGraphDict: Dictionary = {
+		"nodes": [], "edges": [],
+		"user_symbol_packs": [{"pack_id": "user_UC-VALVE-901", "name": "legacy",
+			"version": "1.0", "symbols": [gpRawSym]}],
+	}
+	var gpG: GPPIDGraph = GPPIDGraph.gpFromDict(gpGraphDict)
+	gpCheck(gpG.gpUserSymbolPacks.size() == 1, "embedded pack restored")
+	var gpDef: GPSymbolDef = GPSymbolLibrary.gpFindById("UC-VALVE-901")
+	gpCheck(gpDef != null, "embedded symbol registered into the live library")
+	if gpDef != null:
+		gpCheck(gpDef.gpDefaultSize == Vector2(24.0, 18.0),
+			"embedded raw def healed to the valve envelope 24x18 (was raw 100x100)")
+	# The in-graph pack copy is healed too, so re-saving stores the canonical form.
+	# 图内包副本同样治愈，下一次保存落盘的即规范形。
+	if gpG.gpUserSymbolPacks.size() > 0 and (gpG.gpUserSymbolPacks[0] as GPSymbolPack).gpSymbols.size() > 0:
+		var gpEmbedded: GPSymbolDef = (gpG.gpUserSymbolPacks[0] as GPSymbolPack).gpSymbols[0]
+		gpCheck(gpEmbedded.gpDefaultSize == Vector2(24.0, 18.0),
+			"in-graph embedded pack copy healed as well")
+	GPSymbolLibrary.gpClearRegistered()

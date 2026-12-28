@@ -192,7 +192,11 @@ static func gpMergeInto(gpTarget: GPPIDGraph, gpV3: Dictionary, gpMode: String =
 				gpReport.gpAddWarning("import.symbol_renamed",
 					str(gpExistingDef.gpId) + " -> " + gpNewId)
 	if gpNewDefs.size() > 0:
-		GPSymbolLibrary.gpRegisterDefs(gpNewDefs)
+		# Canonicalize before registration — the same invariant every registration path must
+		# produce; the category envelope, not the source default_size, decides the placed size.
+		# 注册前先归一 —— 与每个注册路径都必须产出的同一不变量一致；决定放置尺寸的是类别
+		# 标称包络，而非源 default_size。
+		GPSymbolLibrary.gpRegisterDefs(GPSymbolLibrary.gpCanonicalizeAll(gpNewDefs))
 
 	# --- 2) geometry / 几何 ---
 	var gpSheets: Array = []

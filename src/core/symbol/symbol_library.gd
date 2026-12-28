@@ -378,6 +378,18 @@ static func gpCanonicalize(gpRaw: GPSymbolDef) -> GPSymbolDef:
 	return gpCanon
 
 
+# Batch form of gpCanonicalize(): the one call every batch registration path makes, so no
+# path can skip the canonical-form invariant. See gpCanonicalize for the per-def contract
+# (EXPLICIT-size defs pass through untouched).
+# gpCanonicalize() 的批量形式：每个批量注册路径都走这一行调用，任何路径都无法绕过
+# 规范形不变量。逐条契约见 gpCanonicalize（EXPLICIT 尺寸 def 原样直通）。
+static func gpCanonicalizeAll(gpDefs: Array[GPSymbolDef]) -> Array[GPSymbolDef]:
+	var gpOut: Array[GPSymbolDef] = []
+	for gpD in gpDefs:
+		gpOut.append(gpCanonicalize(gpD))
+	return gpOut
+
+
 # Look up one definition by id across built-ins, packs and runtime registrations.
 # 跨内置图元、图元包与运行期注册按 id 查找单个定义。
 # Migration-tolerant in BOTH directions (ADR-53): the wanted id is migrated first (a
