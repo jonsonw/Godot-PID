@@ -137,6 +137,16 @@ const GP_STRINGS: Dictionary = {
 	"atelier.library_intro":  { "zh": "图元库（第③层「我的图元库」：user://symbol_packs，一符号一文件）。", "en": "Symbol library (layer-3 \"My Symbols\": user://symbol_packs, one file per symbol)." },
 	"atelier.library_import_btn": { "zh": "导入图元…",          "en": "Import Symbol…" },
 	"atelier.library_count":  { "zh": "已安装用户包：%d 个",    "en": "Installed user packs: %d" },
+	# W20: the library tab previews EVERY registered symbol (like the drawing palette) with
+	# right-click manage actions, permission-gated (library.import). One status line reports
+	# the outcome of each action honestly (ADR-12 refusal codes included).
+	# W20：图元库标签预览**全部**已注册图元（同绘图界面左侧图元库），右键管理动作经权限闸
+	#（library.import）。一条状态行如实上报每个动作的结果（含 ADR-12 拒绝码）。
+	"atelier.library_perm_denied": { "zh": "权限不足：需要图元库管理权限（library.import）", "en": "Permission denied: symbol library management (library.import) required" },
+	"atelier.library_deleted": { "zh": "已删除图元 %s",         "en": "Deleted symbol %s" },
+	"atelier.library_delete_fail": { "zh": "删除失败：%s（内置图元不可删）", "en": "Delete failed: %s (built-in symbols are read-only)" },
+	"atelier.library_delete_confirm": { "zh": "确认删除图元 %s？该操作不可恢复，其包文件将被一并移除。", "en": "Delete symbol %s? This cannot be undone; its pack file will be removed as well." },
+	"atelier.library_edit_missing": { "zh": "未找到图元 %s，无法编辑", "en": "Symbol %s not found; cannot edit" },
 	"atelier.forge_pack_name": { "zh": "卡包名",               "en": "Pack name" },
 	"atelier.forge_author":    { "zh": "作者",                 "en": "Author" },
 	"atelier.forge_license":   { "zh": "许可证",               "en": "License" },
@@ -250,6 +260,11 @@ const GP_STRINGS: Dictionary = {
 	"symbol_lib.grp_primary":  { "zh": "主图元",           "en": "Primary Symbols" },
 	"symbol_lib.grp_attach":   { "zh": "次级图元",         "en": "Attachments" },
 	"symbol_lib.ctx_delete":  { "zh": "删除",             "en": "Delete" },
+	# W20: the atelier library tab adds a second context action (edit). Gated like delete:
+	# user-authored symbols only, and only with the library.import capability.
+	# W20：工坊图元库标签新增第二个右键动作（修改）。与删除同一闸：仅用户自建图元，且需
+	# library.import 能力。
+	"symbol_lib.ctx_edit":    { "zh": "修改",             "en": "Edit" },
 	"symbol_lib.delete_title": { "zh": "删除图元",       "en": "Delete Symbol" },
 	"symbol_lib.delete_used_confirm": { "zh": "该图元已在画布 %d 处使用，删除将一并移除这些实例及其连线。确认删除？", "en": "This symbol is used in %d place(s) on the canvas. Deleting it will also remove those instances and their connections. Confirm deletion?" },
 	"symbol_lib.no_selection": { "zh": "（未选中对象）",     "en": "(no selection)" },

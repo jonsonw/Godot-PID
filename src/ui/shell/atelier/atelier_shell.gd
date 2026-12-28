@@ -87,6 +87,13 @@ func gpBuild() -> void:
 	# 即时互通：卡牌制作写包后图鉴标签**立即**刷新（同一会话，无需重开 —— 图鉴聚合的重新
 	# 收集开销极低）。
 	gpCardView.gpSaved.connect(_gpOnPackSaved)
+	# W20: the library tab's EDIT intent lands on the editor tab (same seam as the drawing
+	# app's hand-off); re-entering the library tab rebuilds its preview so an editor save
+	# (rename / geometry) shows up without reopening the screen.
+	# W20：图元库标签的**修改**意图落到编辑标签（与绘图应用移交同一条缝口）；重进图元库标签
+	# 时重建其预览 —— 编辑保存（改名 / 几何）无需重开屏幕即可见。
+	gpLibraryView.gpEditRequested.connect(_gpOnLibraryEditRequested)
+	gpTabs.tab_changed.connect(_gpOnTabChanged)
 	_gpRetranslate()
 	I18n.gpLocaleChanged.connect(_gpOnLocaleChanged)
 
@@ -112,6 +119,30 @@ func _gpRetranslate() -> void:
 
 func _gpOnPackSaved(_gpPackName: String, _gpCardCount: int) -> void:
 	gpCodexView.gpRebuild()
+
+
+# W20: the library view forwards the edit intent; the shell resolves the def and rides the
+# SAME seam as the drawing app's hand-off (gpPayloadForDef -> gpOpenEditorWith). A missing
+# def cannot reach here (the view refuses it on its status line first), but the guard keeps
+# the shell honest anyway.
+# W20：图元库视图转发修改意图；外壳解析 def 并走与绘图应用移交**同一条**缝口
+#（gpPayloadForDef -> gpOpenEditorWith）。缺失的 def 到不了这里（视图先在其状态行拒绝），
+# 护栏仍使外壳保持诚实。
+func _gpOnLibraryEditRequested(gpSymbolId: String) -> void:
+	var gpDef: GPSymbolDef = GPSymbolLibrary.gpFindById(gpSymbolId)
+	if gpDef == null:
+		return
+	gpOpenEditorWith(GPAtelierHandoff.gpPayloadForDef(gpDef))
+
+
+# W20: re-entering the library tab refreshes its preview (the registry may have changed via
+# the editor tab or the import wizard). Index 3 == gpTabIndexFor("library") — lockstep with
+# the add_child order.
+# W20：重进图元库标签刷新其预览（注册表可能经编辑标签或导入向导已变化）。索引 3 ==
+# gpTabIndexFor("library") —— 与 add_child 顺序严格锁步。
+func _gpOnTabChanged(gpIdx: int) -> void:
+	if gpIdx == gpTabIndexFor("library"):
+		gpLibraryView.gpRebuild()
 
 
 func _gpOnBack() -> void:

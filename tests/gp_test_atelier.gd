@@ -1109,3 +1109,164 @@ func _gpAnyLabelContains(gpNode: Node, gpFragment: String) -> bool:
 		if _gpAnyLabelContains(gpC as Node, gpFragment):
 			return true
 	return false
+
+
+# ---------------------------------------------------------------------------
+# W20: the library tab previews EVERY registered symbol (palette-parity cells) and manages
+# user symbols via the gated context actions. The manage gate is PURE; the delete post-confirm
+# path is PUBLIC so the dialog and the tests drive the SAME behaviour. This suite runs BEFORE
+# symbol_naming alphabetically — lesson 18 applies: the test defs are removed with precise
+# gpDeleteDef calls, NEVER a global gpClearRegistered (it would shift symbol_naming's
+# data-driven gpTakenIds assertion counts).
+# W20：图元库标签预览**全部**已注册图元（与图元库同款单元格）并经闸控右键动作管理用户图元。
+# 可管理闸**纯**；确认后的删除路径**公开**使对话框与测试驱动**同一**行为。本套件按字母序
+# **先于** symbol_naming 运行 —— 教训⑱适用：测试 def 用精确 gpDeleteDef 移除，**绝不**全局
+# gpClearRegistered（那会使 symbol_naming 的 gpTakenIds 数据驱动断言数漂移）。
+# ---------------------------------------------------------------------------
+# A tiny category-free def built through the normalizer (the same road every saved symbol
+# takes), so the edit payload carries real geometry.
+# 经归一化器构建的微型 def（与每个已保存图元同一条路），使编辑载荷携带真实几何。
+func _gpMakeLibraryDef(gpId: String) -> GPSymbolDef:
+	var gpRaw: Dictionary = {
+		"id": gpId, "display_name": "库视图测试阀 " + gpId, "category": "valve",
+		"shapes": {"paths": [{"pts": [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0]]}]},
+		"ports": [{"name": "p1", "pos": [0.5, 0.0], "dir": [0.0, 1.0]}],
+		"attrs_schema": {}, "schema": [],
+	}
+	return GPSymbolNormalizer.gpNormalizeSymbol(gpRaw, "valve", {})
+
+
+func gpTestPaletteManageGate() -> void:
+	# A built-in is NEVER manageable (decision D3) — regardless of any permission state.
+	# **内置**永不可管理（决策 D3）—— 无论权限状态如何。
+	var gpBuiltin: GPSymbolDef = GPSymbolDef.new()
+	gpBuiltin.gpId = "iso_gate_probe"
+	gpBuiltin.gpDisplayName = "iso.probe"
+	gpBuiltin.gpCategory = "general"
+	gpBuiltin.gpBuiltin = true
+	gpCheck(not GPSymbolPaletteItem.gpCanManage(gpBuiltin),
+			"a built-in is never manageable / 内置永不可管理")
+	# A user def is manageable in the no-session legacy experience, and the session gate
+	# (gpForceDeny test seam) denies it on the spot.
+	# 用户 def 在无会话遗留体验下可管理；会话闸（gpForceDeny 测试缝）当场拒绝。
+	gpCheck(GPSymbolPaletteItem.gpCanManage(_gpMakeLibraryDef("UC-TLB-995")),
+			"a user def is manageable without a session / 无会话时用户 def 可管理")
+	GPPermissions.gpForceDeny = true
+	gpCheck(not GPSymbolPaletteItem.gpCanManage(_gpMakeLibraryDef("UC-TLB-995")),
+			"a forced-deny session is refused / 强制拒绝会话被拒")
+	GPPermissions.gpForceDeny = false
+	# A null def is honestly unmanageable. / null def 诚实不可管理。
+	gpCheck(not GPSymbolPaletteItem.gpCanManage(null), "null is unmanageable / null 不可管理")
+
+
+func gpTestLibraryViewPreviewsAndManage() -> void:
+	# Clean slate for OUR ids only (no global wipe — lesson 18). / 只为我们自己的 id 清场（不做全局清空 —— 教训⑱）。
+	GPSymbolLibrary.gpDeleteDef("UC-TLB-990")
+	var gpDef: GPSymbolDef = _gpMakeLibraryDef("UC-TLB-990")
+	GPSymbolLibrary.gpRegisterDefs([gpDef] as Array[GPSymbolDef])
+	var gpView: GPAtelierLibraryView = GPAtelierLibraryView.new()
+	add_child(gpView)
+	gpView.gpBuild()
+	# Palette parity: one tile per registered def, all with edit OPTED IN.
+	# 图元库对齐：每个已注册 def 一个图块，全部**选择加入**修改。
+	gpEq(_gpCountPaletteItems(gpView), GPSymbolLibrary.gpDefaultDefs().size(),
+			"one preview tile per registered def / 每个已注册 def 恰一个预览图块")
+	var gpTiles: Array[GPSymbolPaletteItem] = _gpAllPaletteItems(gpView)
+	gpCheck(gpTiles.size() > 0, "the preview is populated / 预览已填充")
+	var gpAllOptIn: bool = true
+	for gpT in gpTiles:
+		if not (gpT as GPSymbolPaletteItem).gpEditEnabled:
+			gpAllOptIn = false
+	gpCheck(gpAllOptIn, "every tile opts into edit / 每个图块都选择加入修改")
+	# Category headers exist (the tile count alone cannot prove the grouping).
+	# 类目标题存在（仅图块数证明不了分组）。
+	gpCheck(_gpAnyLabelEquals(gpView, I18n.gpTr("valve")),
+			"a valve category header renders / valve 类目标题渲染")
+	# EDIT flow: the intent leaves through the signal; an unknown id is refused on the line.
+	# 修改流：意图经信号离场；未知 id 在状态行拒绝。
+	var gpEditFlag: Array = [""]
+	gpView.gpEditRequested.connect(func(gpId: String) -> void: gpEditFlag[0] = gpId)
+	gpView._gpOnEditRequested("UC-TLB-990")
+	gpEq(gpEditFlag[0], "UC-TLB-990", "edit intent emits the id / 修改意图发出 id")
+	gpView._gpOnEditRequested("UC-NO-SUCH-XYZ")
+	gpCheck(gpView._gpStatus.text.find("UC-NO-SUCH-XYZ") >= 0,
+			"an unknown edit id is named, not swallowed / 未知修改 id 被点名而非吞掉")
+	# DELETE flow (post-confirm path, permission allowed): registry, tiles and status agree.
+	# 删除流（确认后路径，权限允许）：注册表、图块与状态行三者一致。
+	gpView.gpDeleteSymbol("UC-TLB-990")
+	gpCheck(GPSymbolLibrary.gpFindById("UC-TLB-990") == null,
+			"the def is gone from the registry / def 已离开注册表")
+	gpEq(_gpCountPaletteItems(gpView), GPSymbolLibrary.gpDefaultDefs().size(),
+			"the tile count tracks the registry / 图块数跟随注册表")
+	gpCheck(gpView._gpStatus.text == I18n.gpTr("atelier.library_deleted") % "UC-TLB-990",
+			"the status names the deletion / 状态行点名删除")
+	# DELETE of an unknown id: honest failure on the line. / 删除未知 id：状态行诚实失败。
+	gpView.gpDeleteSymbol("UC-NO-SUCH-XYZ")
+	gpCheck(gpView._gpStatus.text.find("UC-NO-SUCH-XYZ") >= 0,
+			"an unknown delete id reports honestly / 未知删除 id 如实上报")
+	# DELETE under a forced-deny session: refused BEFORE any removal, def survives.
+	# 强制拒绝会话下的删除：在移除**之前**拒绝，def 存活。
+	GPSymbolLibrary.gpRegisterDefs([_gpMakeLibraryDef("UC-TLB-990")] as Array[GPSymbolDef])
+	GPPermissions.gpForceDeny = true
+	gpView.gpDeleteSymbol("UC-TLB-990")
+	gpEq(gpView._gpStatus.text, I18n.gpTr("atelier.library_perm_denied"),
+			"a denied session reads its refusal / 被拒会话读到拒绝")
+	gpCheck(GPSymbolLibrary.gpFindById("UC-TLB-990") != null,
+			"a denied delete removes NOTHING / 被拒删除什么都没移除")
+	GPPermissions.gpForceDeny = false
+	# Cleanup — precise, no global wipe. / 清理 —— 精确，不做全局清空。
+	gpCheck(GPSymbolLibrary.gpDeleteDef("UC-TLB-990"), "the test def is cleaned up / 测试 def 已清理")
+	gpView.free()
+
+
+func gpTestShellLibraryEditRoutes() -> void:
+	GPSymbolLibrary.gpDeleteDef("UC-TLB-991")
+	var gpDef: GPSymbolDef = _gpMakeLibraryDef("UC-TLB-991")
+	GPSymbolLibrary.gpRegisterDefs([gpDef] as Array[GPSymbolDef])
+	var gpShell: GPAtelierShell = GPAtelierShell.new()
+	add_child(gpShell)
+	gpShell.gpBuild()
+	# The library view's edit intent rides the SAME seam as the drawing app's hand-off:
+	# the editor tab receives the payload and prefills the custom id.
+	# 图元库视图的修改意图走与绘图应用移交**同一条**缝口：编辑标签收到载荷并预填自定义 id。
+	gpShell.gpLibraryView.gpEditRequested.emit("UC-TLB-991")
+	gpEq(gpShell.gpEditorView.gpNameEdit.text, "UC-TLB-991",
+			"the edit intent loads the def into the editor / 修改意图把 def 载入编辑器")
+	# Re-entering the library tab rebuilds the preview (source pin: the current_tab setter
+	# only works IN TREE, so the SELECTION path is pinned at source, same as the hand-off).
+	# 重进图元库标签重建预览（源码钉：current_tab 赋值仅树内生效，故**选签**以源码钉守住，
+	# 与移交同款）。
+	var gpSrc: String = FileAccess.get_file_as_string("res://src/ui/shell/atelier/atelier_shell.gd")
+	gpCheck(gpSrc.contains("gpTabs.current_tab = 1"),
+			"the edit route selects the editor tab / 修改路由选中编辑标签")
+	gpCheck(gpSrc.contains("gpTabIndexFor(\"library\")"),
+			"the refresh route names the library tab / 刷新路由点名图元库标签")
+	GPSymbolLibrary.gpDeleteDef("UC-TLB-991")
+	gpShell.free()
+
+
+func _gpCountPaletteItems(gpNode: Node) -> int:
+	var gpN: int = 0
+	for gpC in gpNode.get_children():
+		if gpC is GPSymbolPaletteItem:
+			gpN += 1
+		gpN += _gpCountPaletteItems(gpC as Node)
+	return gpN
+
+
+func _gpAllPaletteItems(gpNode: Node) -> Array[GPSymbolPaletteItem]:
+	var gpOut: Array[GPSymbolPaletteItem] = []
+	if gpNode is GPSymbolPaletteItem:
+		gpOut.append(gpNode as GPSymbolPaletteItem)
+	for gpC in gpNode.get_children():
+		gpOut.append_array(_gpAllPaletteItems(gpC as Node))
+	return gpOut
+
+
+func _gpAnyLabelEquals(gpNode: Node, gpText: String) -> bool:
+	for gpC in gpNode.get_children():
+		if gpC is Label and (gpC as Label).text == gpText:
+			return true
+		if _gpAnyLabelEquals(gpC as Node, gpText):
+			return true
+	return false

@@ -27,9 +27,22 @@ signal gpDragStarted(type_id: String)
 # 负责，本条目只转发用户意图。
 signal gpDeleteRequested(gpId: String)
 
+# Emitted when the user requests EDITING this symbol via the context menu. Only a host that
+# OPTS IN (gpEditEnabled = true, today the atelier library tab) ever shows the item, so no
+# menu entry without a receiver ever exists (routes never dead-end).
+# 用户经右键菜单请求**修改**本图元时发出。只有**选择加入**的宿主（gpEditEnabled = true，
+# 今日即工坊图元库标签）才显示该项 —— 绝不存在无接收方的菜单项（路由永无死路）。
+signal gpEditRequested(gpId: String)
+
 # Context-menu action ids (only one today, but keep the enum form for future actions).
 # 右键菜单动作 id（目前仅一项，但保留枚举形式以便扩展）。
 const GP_CTX_DELETE: int = 0
+const GP_CTX_EDIT: int = 1
+
+# Host opt-in for the EDIT context action (the atelier library tab sets this; the drawing
+# palette keeps the delete-only menu it has always had).
+# 宿主对「修改」右键动作的**选择加入**（工坊图元库标签置位；绘图图元库保持其一贯的仅删除菜单）。
+var gpEditEnabled: bool = false
 
 # How far the pointer must travel from the press point before a click becomes a drag.
 # 指针自按下点位移多远后，点击才算变成拖动。
@@ -243,9 +256,14 @@ func _gpShowContextMenu() -> void:
 		return
 	var gpMenu: PopupMenu = PopupMenu.new()
 	gpMenu.add_item(I18n.gpTr("symbol_lib.ctx_delete"), GP_CTX_DELETE)
-	# Disable removal for built-in symbols so users cannot delete the shipped set.
-	# 内置图元禁用删除，避免误删随附图元集。
-	gpMenu.set_item_disabled(gpMenu.get_item_index(GP_CTX_DELETE), gpDef.gpBuiltin)
+	if gpEditEnabled:
+		gpMenu.add_item(I18n.gpTr("symbol_lib.ctx_edit"), GP_CTX_EDIT)
+	# Manageability is ONE pure gate for BOTH actions; disabled IN MENU, never click-then-refuse.
+	# 可管理性对**两个**动作是同一道**纯**闸；禁用在**菜单层**，绝不「点了再拒」。
+	var gpManageable: bool = gpCanManage(gpDef)
+	gpMenu.set_item_disabled(gpMenu.get_item_index(GP_CTX_DELETE), not gpManageable)
+	if gpEditEnabled:
+		gpMenu.set_item_disabled(gpMenu.get_item_index(GP_CTX_EDIT), not gpManageable)
 	gpMenu.id_pressed.connect(_gpOnContext)
 	add_child(gpMenu)
 	# Position via the shared popup helper (global-screen formula, single source of truth).
@@ -254,6 +272,17 @@ func _gpShowContextMenu() -> void:
 	# Free the menu after it closes; a leaked PopupMenu keeps this item (and its grid) alive.
 	# 关闭后释放菜单；泄漏的 PopupMenu 会让本条目（及所在网格）无法释放。
 	gpMenu.popup_hide.connect(gpMenu.queue_free)
+
+
+# PURE manageability gate, shared by the menu and the tests: manageable ⟺ user-authored
+# (not built-in, decision D3) AND the session carries library.import (the no-session legacy
+# experience answers true — see GPPermissions.gpCanDo).
+# **纯**可管理闸，菜单与测试共用：可管理 ⟺ 用户自建（非内置，决策 D3）**且**会话携带
+# library.import（无会话的遗留体验回答可 —— 见 GPPermissions.gpCanDo）。
+static func gpCanManage(gpDef: GPSymbolDef) -> bool:
+	if gpDef == null or gpDef.gpBuiltin:
+		return false
+	return GPPermissions.gpCanDo("", GPPermissionProvider.GP_CAP_LIBRARY_IMPORT, "")
 
 
 # Dispatch a context-menu action.
@@ -268,6 +297,12 @@ func _gpOnContext(gpId: int) -> void:
  # 把删除意图转发给主窗口：它持有图，可在移除图元前级联清理画布实例。内置图元的
  # 「删除」项已被禁用，故此处 gpDef 必为用户自建。
 		gpDeleteRequested.emit(gpDef.gpId)
+	elif gpId == GP_CTX_EDIT:
+		# Same opt-in guarantee as above: only a host that showed the item receives the
+		# intent (the drawing app never wires this signal, and never shows the item).
+		# 与上面同一选择加入保证：只有显示过该项的宿主收到意图（绘图应用从不接线此信号，
+		# 也从不显示该项）。
+		gpEditRequested.emit(gpDef.gpId)
 
 
 # Which thumbnail should this definition render as? Pure classifier so tests can pin the
