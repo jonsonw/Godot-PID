@@ -170,6 +170,15 @@ static func _gpFromDxf(gpText: String, gpStemName: String) -> GPIOResult:
 	# 仅当模型空间完全没有可绘制直画实体（图元库形态：模型空间 = 纯 INSERT 引用）才走块拆分。
 	var gpParsed: GPIOResult = GPDxfSymbolParser.gpParse(gpText, 100.0)
 	if gpParsed.gpIsOk():
+		# W20 0A: the payload carries top-level "attrs" (ATTDEF metadata) — they map to the
+		# symbol's schema fields (same normalization/dedupe as the CLI) and NEVER persist
+		# inside the shape dict.
+		# W20 0A：载荷顶层携带 "attrs"（ATTDEF 元数据）—— 映射为图元的 schema 字段
+		#（与 CLI 同一归一化/去重），绝不持久化进形状字典。
+		var gpPayload: Dictionary = gpParsed.gpPayload as Dictionary
+		var gpShape: Dictionary = gpPayload.duplicate(true)
+		var gpAttrs: Array = gpShape.get("attrs", []) as Array
+		gpShape.erase("attrs")
 		return _gpDraftResult({
 			"name": gpStemName,
 			"symbols": [{
@@ -177,9 +186,9 @@ static func _gpFromDxf(gpText: String, gpStemName: String) -> GPIOResult:
 				"display_name": gpStemName,
 				"category": "general",
 				"default_size": [100.0, 100.0],
-				"shape": gpParsed.gpPayload,
+				"shape": gpShape,
 				"ports": [],
-				"schema": {"version": 1, "fields": []},
+				"schema": GPDxfEntities.gpSchemaFromAttrs(gpAttrs),
 			}],
 		})
 	var gpBlocks: GPIOResult = GPDxfSymbolParser.gpParseBlocks(gpText, 100.0)
@@ -196,6 +205,8 @@ static func _gpFromDxf(gpText: String, gpStemName: String) -> GPIOResult:
 	var gpSyms: Array = []
 	for gpEntry in gpPayload.get("symbols", []) as Array:
 		var gpE: Dictionary = gpEntry as Dictionary
+		# W20 0A: per-block ATTDEF metadata -> that symbol's schema fields (CLI parity).
+		# W20 0A：逐块 ATTDEF 元数据 -> 该图元的 schema 字段（与 CLI 一致）。
 		gpSyms.append({
 			"id": "",
 			"display_name": str(gpE.get("name")),
@@ -203,7 +214,7 @@ static func _gpFromDxf(gpText: String, gpStemName: String) -> GPIOResult:
 			"default_size": [100.0, 100.0],
 			"shape": gpE.get("shape"),
 			"ports": [],
-			"schema": {"version": 1, "fields": []},
+			"schema": GPDxfEntities.gpSchemaFromAttrs(gpE.get("attrs", []) as Array),
 		})
 	var gpRes: GPIOResult
 	if (gpSyms as Array).size() == 1:

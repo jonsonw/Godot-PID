@@ -7,12 +7,14 @@ extends RefCounted
 #   gpParseBlocks — one spec per named BLOCK (tools/dxf2svg.py default mode; nested INSERTs
 #                   flattened via GPDxfBlocks; 2026-12-16 追加，用户实测库型 DXF 需求).
 # Both emit the SAME normalized 0..SIZE shape spec the Python CLI produces, so GPShapeSpec
-# and symbol_view consume DXF and SVG identically. ATTDEF attributes / SPLINE curves / text
-# remain unparsed (entities outside the set are skipped).
+# and symbol_view consume DXF and SVG identically. SPLINE / TEXT / MTEXT parse via
+# GPDxfEntities (W20 0A: de Boor paths + the shape-spec "texts" form); ATTDEF attributes
+# collect as symbol metadata (payload "attrs", mapped to schema fields by io).
 # DXF 子集 -> 形状规格的纯解析器（W18 任务 4）。两入口：gpParse（模型空间整段一份规格，
 # 对应 --modelspace）；gpParseBlocks（每命名块一份规格，对应缺省块拆分模式，嵌套 INSERT 经
 # GPDxfBlocks 展平，2026-12-16 追加）。两路均产出与 Python CLI 相同的 0..SIZE 归一化形状
-# 规格。ATTDEF 属性 / SPLINE 曲线 / 文字仍不解析（集合外实体跳过）。
+# 规格。SPLINE / TEXT / MTEXT 经 GPDxfEntities 解析（W20 0A：de Boor 路径 + 形状规格的
+# texts 形态）；ATTDEF 属性作为图元元数据收集（载荷 "attrs"，io 侧映射为 schema 字段）。
 #
 # Sampling contract (py parity) / 采样契约（py 侧一致）：
 # Every arc — ARC entity or LWPOLYLINE bulge segment — is flattened into GP_ARC_SAMPLES
@@ -65,10 +67,19 @@ static func gpParse(gpDxfText: String, gpSize: float = GP_SIZE_DEFAULT) -> GPIOR
 	var gpPaths: Array = gpGeo.get("paths", []) as Array
 	var gpCircles: Array = gpGeo.get("circles", []) as Array
 	if gpPaths.is_empty() and gpCircles.is_empty():
+		# Texts/attrs alone are metadata — a text-only drawing stays an honest no_geometry
+		# (the py chain also skips a block whose sampled point set is empty).
+		# 纯文字/属性即元数据 —— 纯文字图纸仍是诚实 no_geometry（py 管道对采样点集为空的
+		# 块同样跳过）。
 		return GPIOResult.gpFailure("dxf.no_geometry", "dxf.no_geometry", "")
-	var gpNorm: Dictionary = _gpNormalize(gpPaths, gpCircles, gpSize)
+	var gpNorm: Dictionary = _gpNormalize(gpPaths, gpCircles,
+			gpGeo.get("texts", []) as Array, gpSize)
 	if gpNorm.is_empty():
 		return GPIOResult.gpFailure("dxf.no_geometry", "dxf.no_geometry", "")
+	# attrs ride the payload TOP-LEVEL (never inside the persisted shape): io maps them to
+	# the symbol's schema fields. / attrs 挂载荷**顶层**（绝不进持久化形状）：io 侧映射为
+	# 图元的 schema 字段。
+	gpNorm["attrs"] = gpGeo.get("attrs", []) as Array
 	return GPIOResult.gpSuccessWith(gpNorm, "dxf.parsed")
 
 
@@ -104,20 +115,25 @@ static func gpParseBlocks(gpDxfText: String, gpSize: float = GP_SIZE_DEFAULT) ->
 			gpBlocks, 0, gpSkips)
 		var gpGeo: Dictionary = _gpConvert(gpEnts)
 		var gpNorm: Dictionary = _gpNormalize(gpGeo.get("paths", []) as Array,
-			gpGeo.get("circles", []) as Array, gpSize)
+			gpGeo.get("circles", []) as Array, gpGeo.get("texts", []) as Array, gpSize)
 		if gpNorm.is_empty():
 			continue  # empty / metadata-only block — same as py / 空/纯元数据块 —— 与 py 一致
-		gpOut.append({"name": str(gpName), "shape": gpNorm})
+		gpOut.append({"name": str(gpName), "shape": gpNorm,
+				"attrs": gpGeo.get("attrs", []) as Array})
 	if gpOut.is_empty():
 		return GPIOResult.gpFailure("dxf.no_geometry", "dxf.no_geometry", "")
 	return GPIOResult.gpSuccessWith({"symbols": gpOut, "skips": gpSkips}, "dxf.parsed_blocks")
 
 
-# Shared entity -> raw-geometry conversion (y-flipped at emit, pre-normalization).
-# 共用的实体 -> 原始几何转换（输出时翻转 y、归一化之前）。
+# Shared entity -> raw-geometry conversion (y-flipped at emit, pre-normalization). Texts
+# join the "texts" form (y-flipped pos, raw height/rot), ATTDEFs the "attrs" metadata list.
+# 共用的实体 -> 原始几何转换（输出时翻转 y、归一化之前）。文字进 texts 形态（pos 翻转、
+# 高度/角度原样），ATTDEF 进 attrs 元数据表。
 static func _gpConvert(gpEnts: Array) -> Dictionary:
 	var gpPaths: Array = []
 	var gpCircles: Array = []
+	var gpTexts: Array = []
+	var gpAttrs: Array = []
 	for gpEnt in gpEnts:
 		var gpEntPairs: Array = gpEnt as Array
 		var gpType: String = str((gpEntPairs[0] as Array)[1]).to_upper()
@@ -132,9 +148,20 @@ static func _gpConvert(gpEnts: Array) -> Dictionary:
 				_gpLwPolyline(gpEntPairs, gpPaths)
 			"ELLIPSE":
 				_gpEllipse(gpEntPairs, gpPaths)
+			"SPLINE":
+				GPDxfEntities.gpSplinePath(gpEntPairs, gpPaths)
+			"TEXT", "MTEXT":
+				var gpInfo: Dictionary = GPDxfEntities.gpTextInfo(gpEntPairs,
+						gpType == "MTEXT")
+				if not gpInfo.is_empty():
+					gpTexts.append(gpInfo)
+			"ATTDEF":
+				var gpAttr: Dictionary = GPDxfEntities.gpAttdefInfo(gpEntPairs)
+				if not gpAttr.is_empty():
+					gpAttrs.append(gpAttr)
 			_:
-				pass  # INSERT/ATTDEF/SPLINE/... -> skipped here / 在此跳过
-	return {"paths": gpPaths, "circles": gpCircles}
+				pass  # INSERT/... -> skipped here / 在此跳过
+	return {"paths": gpPaths, "circles": gpCircles, "texts": gpTexts, "attrs": gpAttrs}
 
 
 # ---------------------------------------------------------------------------
@@ -411,10 +438,13 @@ static func _gpEllipse(gpPairs: Array, gpPaths: Array) -> void:
 
 # Same fit as GPSvgSymbolParser._gpNormalize and tools/svg_to_gpsym._collect: uniform scale
 # by the max bbox side, centered in the 0..SIZE box. DXF has no rect primitive in the
-# skeleton set, so rects stays empty.
+# skeleton set, so rects stays empty. Texts normalize with the SAME scale/offset but never
+# contribute to the bbox (mirroring the py chain, where only geometry samples feed it).
 # 与 GPSvgSymbolParser._gpNormalize 及 tools/svg_to_gpsym._collect 同一拟合：按包围盒最长边
-# 等比缩放、在 0..SIZE 框内居中。骨架实体集无 DXF 矩形基元，rects 恒空。
-static func _gpNormalize(gpPaths: Array, gpCircles: Array, gpSize: float) -> Dictionary:
+# 等比缩放、在 0..SIZE 框内居中。骨架实体集无 DXF 矩形基元，rects 恒空。文字与几何用**同一**
+# 缩放/偏移归一，但绝不进包围盒（镜像 py 管道 —— 只有几何采样喂入包围盒）。
+static func _gpNormalize(gpPaths: Array, gpCircles: Array, gpTexts: Array,
+		gpSize: float) -> Dictionary:
 	var gpMin := Vector2(INF, INF)
 	var gpMax := Vector2(-INF, -INF)
 	for gpP in gpPaths:
@@ -452,4 +482,14 @@ static func _gpNormalize(gpPaths: Array, gpCircles: Array, gpSize: float) -> Dic
 			"c": [gpS * float(gpCc[0]) + gpOffX, gpS * float(gpCc[1]) + gpOffY],
 			"r": gpS * float(gpCd.get("r", 0.0)),
 		})
-	return {"paths": gpOutPaths, "circles": gpOutCircles, "rects": []}
+	var gpOutTexts: Array = []
+	for gpT in gpTexts:
+		var gpTd: Dictionary = gpT as Dictionary
+		var gpTc: Array = gpTd.get("pos", [0.0, 0.0]) as Array
+		gpOutTexts.append({
+			"pos": [gpS * float(gpTc[0]) + gpOffX, gpS * float(gpTc[1]) + gpOffY],
+			"text": str(gpTd.get("text", "")),
+			"size": gpS * float(gpTd.get("size", 0.0)),
+			"rot": float(gpTd.get("rot", 0.0)),
+		})
+	return {"paths": gpOutPaths, "circles": gpOutCircles, "rects": [], "texts": gpOutTexts}

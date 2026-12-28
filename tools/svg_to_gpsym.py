@@ -295,6 +295,7 @@ def _collect(svg_root, size, default_cat):
     prim_paths = []     # (pts, closed)
     prim_circles = []   # (cx, cy, r)
     prim_rects = []     # (x, y, w, h)
+    prim_texts = []     # {text, x, y, size, rot} — NOT bbox points / 不进包围盒点集
     raw_pts = []        # for bounding box / 用于计算包围盒
 
     def add_point(x, y):
@@ -364,6 +365,35 @@ def _collect(svg_root, size, default_cat):
                     prim_paths.append((tpts, closed))
                     for p in tpts:
                         add_point(*p)
+        elif tag == "text":
+            # W20 0A: <text> from the DXF chain (dxf2svg.py) lands in the shape spec "texts"
+            # form — pos normalized with the SAME scale/offset as geometry (no bbox
+            # contribution, mirroring the DXF-side rule), size scales with geometry, rot is
+            # already the flipped-space angle (rotate(-a) was emitted by dxf2svg).
+            # W20 0A：DXF 管道的 <text>（dxf2svg.py 产出）落入形状规格的 texts 形态 —— pos
+            # 与几何用**同一**缩放/偏移归一（不进包围盒，镜像 DXF 侧规则），size 随几何缩放，
+            # rot 已是翻转空间角度（dxf2svg 已发射 rotate(-a)）。
+            try:
+                tx = float(el.attrib.get("x", 0))
+                ty = float(el.attrib.get("y", 0))
+                tsize = float(el.attrib.get("font-size", 0))
+            except ValueError:
+                for child in el:
+                    walk(child, tm)
+                return
+            trot = 0.0
+            if "transform" in el.attrib:
+                for name, args in re.findall(r"([a-zA-Z]+)\s*\(([^)]*)\)",
+                                             el.attrib["transform"]):
+                    if name == "rotate":
+                        nums = [float(v) for v in
+                                re.findall(r"[-+]?[0-9]*\.?[0-9]+", args)]
+                        if nums:
+                            trot = nums[0]
+            ttext = el.text or ""
+            if ttext.strip() and tsize > 0:
+                prim_texts.append({"text": ttext, "x": tx, "y": ty,
+                                   "size": tsize, "rot": trot})
         for child in el:
             walk(child, tm)
 
@@ -384,7 +414,7 @@ def _collect(svg_root, size, default_cat):
     def norm(p):
         return [round(p[0] * scale + offx, 3), round(p[1] * scale + offy, 3)]
 
-    shape = {"paths": [], "circles": [], "rects": []}
+    shape = {"paths": [], "circles": [], "rects": [], "texts": []}
     for pts, closed in prim_paths:
         shape["paths"].append({"pts": [norm(p) for p in pts], "closed": closed})
     for (cx, cy, r) in prim_circles:
@@ -393,6 +423,10 @@ def _collect(svg_root, size, default_cat):
     for (x, y, w, h) in prim_rects:
         p = norm((x, y))
         shape["rects"].append({"pos": p, "size": [round(w * scale, 3), round(h * scale, 3)]})
+    for t in prim_texts:
+        p = norm((t["x"], t["y"]))
+        shape["texts"].append({"pos": p, "text": t["text"],
+                               "size": round(t["size"] * scale, 3), "rot": t["rot"]})
     return shape
 
 

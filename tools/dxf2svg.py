@@ -144,6 +144,80 @@ def _ellipse_to_path(c, e, n: int = 20):
     return f'<path d="{d}"/>'
 
 
+def _clamped_knots(n_ctrl: int, deg: int):
+    """Uniform clamped knot vector for n_ctrl control points of degree deg: 0 at the ends
+    (multiplicity deg+1), uniform integers inside. Mirrored in GD at GPDxfEntities.
+    n_ctrl 个控制点 deg 次的均匀钳位节点向量：端点 0（重复度 deg+1），内部均匀整数。
+    GD 侧镜像见 GPDxfEntities。"""
+    return [0.0 if i <= deg else (float(i - deg) if i < n_ctrl else float(n_ctrl - deg))
+            for i in range(n_ctrl + deg + 1)]
+
+
+def _de_boor(deg: int, pts, weights, knots, t: float):
+    """Weighted de Boor evaluation at parameter t (knot domain [knots[deg], knots[n_ctrl]]).
+    Rational splines divide by the interpolated weight; a degenerate weight honestly
+    collapses to the origin (both sides mirror the same guard).
+    参数 t 处的加权 de Boor 求值（节点域 [knots[deg], knots[n_ctrl]]）。有理样条除以插值
+    权重；退化权重诚实塌缩到原点（双侧镜像同一护栏）。"""
+    n = len(pts)
+    k = deg
+    while k < n - 1 and t >= knots[k + 1]:
+        k += 1
+    d = [(pts[k - deg + j][0] * weights[j], pts[k - deg + j][1] * weights[j], weights[j])
+         for j in range(deg + 1)]
+    for r in range(1, deg + 1):
+        for j in range(deg, r - 1, -1):
+            i = k - deg + j
+            den = knots[i + deg + 1 - r] - knots[i]
+            alpha = 0.0 if abs(den) < 1e-12 else (t - knots[i]) / den
+            a0, a1, aw = d[j - 1]
+            b0, b1, bw = d[j]
+            d[j] = ((1.0 - alpha) * a0 + alpha * b0,
+                    (1.0 - alpha) * a1 + alpha * b1,
+                    (1.0 - alpha) * aw + alpha * bw)
+    x, y, w = d[deg]
+    if w <= 1e-12:
+        return (0.0, 0.0)
+    return (x / w, y / w)
+
+
+def _spline_to_path(c, e, n: int = 24):
+    """SPLINE as a polyline path: weighted de Boor evaluation on a uniform parameter grid
+    over the knot domain. 2026-12-28 (W20 0A): explicit branch (was the ezdxf flatten
+    fallback, whose distance-based sampling the GD parser cannot reproduce — the ELLIPSE
+    precedent). Mirrored 1:1 in GPDxfEntities.gpSplinePath — formula, n=24, knot derivation
+    and the de Boor guard must stay in sync. Missing/malformed knots fall back to a uniform
+    clamped vector; missing weights default to 1.0; degree < 1 or too few control points is
+    an honest skip. Closed/periodic splines evaluate the same arrays (wrap lives in the
+    knot/control data the file carries).
+    SPLINE 折线路径：节点域上均匀参数网格的加权 de Boor 求值。2026-12-28（W20 0A）：显式
+    分支（原走 ezdxf flatten 兜底，其按距离采样 GD 侧无法复现 —— ELLIPSE 先例）。在
+    GPDxfEntities.gpSplinePath 中 1:1 镜像 —— 公式、n=24、节点推导与 de Boor 护栏必须同步。
+    节点缺失/畸形回退均匀钳位向量；权重缺失缺省 1.0；次数 < 1 或控制点不足为诚实跳过。
+    闭式/周期样条按文件携带的同一组数组求值（环绕已含在节点/控制点数据里）。"""
+    pts = [(float(p[0]), float(p[1])) for p in e.control_points]
+    deg = int(e.dxf.degree)
+    if deg < 1 or len(pts) <= deg:
+        return None
+    knots = ([float(k) for k in e.knots]
+             if len(e.knots) == len(pts) + deg + 1 else _clamped_knots(len(pts), deg))
+    weights = ([float(w) for w in e.weights] if len(e.weights) == len(pts)
+               else [1.0] * len(pts))
+    t0 = knots[deg]
+    t1 = knots[len(pts)]
+    if t1 <= t0:
+        return None
+    verts = []
+    for i in range(n):
+        tt = t0 + (t1 - t0) * i / (n - 1)
+        x, y = _de_boor(deg, pts, weights, knots, tt)
+        c.sample(x, y)
+        verts.append((c.n(c.fx(x)), c.n(c.fy(y))))
+    d = "M " + verts[0][0] + " " + verts[0][1] + " " + " ".join(
+        f"L {x} {y}" for x, y in verts[1:])
+    return f'<path d="{d}"/>'
+
+
 def _flatten_to_path(c, e, seg: int = 24):
     """Fallback: approximate any entity via ezdxf Path, then flatten to a polyline.
     兜底：用 ezdxf Path 近似任意实体，再展平为折线。"""
@@ -264,10 +338,57 @@ def _add_entity(c, e):
         # 解析器无法复现；均匀参数采样（n=20）确定性强，并在 GPDxfSymbolParser._gpEllipse
         #（常量 GP_ELLIPSE_SAMPLES）中 1:1 镜像。
         c.parts.append(_ellipse_to_path(c, e))
+    elif t == "SPLINE":
+        # 2026-12-28 (W20 0A): explicit branch (was the ezdxf flatten fallback) — weighted
+        # de Boor on a uniform parameter grid (n=24), mirrored 1:1 in
+        # GPDxfEntities.gpSplinePath (const GP_SPLINE_SAMPLES).
+        # 2026-12-28（W20 0A）：显式分支（原走 ezdxf flatten 兜底）—— 均匀参数网格上的加权
+        # de Boor（n=24），在 GPDxfEntities.gpSplinePath（常量 GP_SPLINE_SAMPLES）中 1:1 镜像。
+        p = _spline_to_path(c, e)
+        if p:
+            c.parts.append(p)
     else:
         f = _flatten_to_path(c, e)
         if f:
             c.parts.append(f)
+
+
+def _xml_escape(text: str) -> str:
+    """Minimal XML content escape (the only special characters a raw text can carry).
+    最小 XML 内容转义（原始文本可能携带的仅有特殊字符）。"""
+    return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+
+
+def _text_element(c, e, is_mtext: bool):
+    """TEXT/MTEXT as an SVG <text> element: flipped insert point, DXF height as font-size,
+    rotation negated by the y-flip (angle a in DXF y-up CCW renders identically on the
+    y-down screen with SVG rotate(-a) — same flip-cancellation rule as the ARC sweep).
+    Mirrored in GD at GPDxfEntities.gpTextInfo (rot = -DXF degrees).
+    TEXT/MTEXT 输出为 SVG <text> 元素：翻转后的插入点、DXF 高度作字号、旋转角被 y 翻转
+    取反（DXF y-up 逆时针角 a 在 y-down 屏幕上以 SVG rotate(-a) 渲染出相同视觉 —— 与 ARC
+    sweep 同一翻转相消规则）。GD 侧镜像见 GPDxfEntities.gpTextInfo（rot = -DXF 度数）。"""
+    if is_mtext:
+        text = e.text
+        pos = e.dxf.insert
+        height = float(e.dxf.char_height)
+        rot = 0.0
+        if e.dxf.hasattr("rot"):
+            rot = float(e.dxf.rot)
+        elif e.dxf.hasattr("rotation"):
+            rot = float(e.dxf.rotation)
+    else:
+        text = e.dxf.text
+        pos = e.dxf.insert
+        height = float(e.dxf.height)
+        rot = float(e.dxf.rotation) if e.dxf.hasattr("rotation") else 0.0
+    if not text.strip() or height <= 1e-9:
+        return None
+    x, y = c.fx(pos.x), c.fy(pos.y)
+    rot_svg = -rot
+    a = f'<text x="{c.n(x)}" y="{c.n(y)}" font-size="{c.n(height)}" fill="#000" stroke="none"'
+    if abs(rot_svg) > 1e-9:
+        a += f' transform="rotate({c.n(rot_svg)} {c.n(x)} {c.n(y)})"'
+    return a + f">{_xml_escape(text)}</text>"
 
 
 def _unit_map(minx, maxx, miny, maxy, size):
@@ -322,6 +443,14 @@ def convert(dxf_path, out_dir, size=100.0, pad=0.06, modelspace=False):
             elif t in ("TEXT", "MTEXT"):
                 c.texts.append({"text": e.dxf.text if t == "TEXT" else e.text,
                                 "pos": [round(e.dxf.insert.x, 3), round(e.dxf.insert.y, 3)]})
+                # W20 0A: texts also join the SVG so the in-app chain (svg_to_gpsym) can
+                # carry them into the shape spec "texts" form (no bbox contribution — same
+                # as the meta arrays).
+                # W20 0A：文字同时进 SVG，使应用内管道（svg_to_gpsym）能把它们带入形状规格
+                # 的 texts 形态（不进包围盒 —— 与元数据数组同规则）。
+                el = _text_element(c, e, t == "MTEXT")
+                if el:
+                    c.parts.append(el)
         if not c.pts:
             continue  # empty / metadata-only block
 

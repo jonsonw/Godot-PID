@@ -214,7 +214,17 @@ static func gpExpand(gpEnts: Array, gpBlocks: Dictionary, gpDepth: int,
 #（仅等比缩放）。
 static func _gpXform(gpPairs: Array, gpT: Dictionary) -> Array:
 	var gpType: String = str((gpPairs[0] as Array)[1]).to_upper()
-	if not (gpType in ["LINE", "CIRCLE", "ARC", "LWPOLYLINE"]):
+	# 2026-12-28 (W20 0A): the whitelist grows to the full drawable set — SPLINE's 10/20
+	# control points transform affinely (knots 40 / weights 42 pass through), ELLIPSE's
+	# center + major-axis ENDPOINT transform (ratio 40 / params 41/42 pass under uniform
+	# scale + rotation), TEXT/MTEXT get point + height-scaled + rotation-shifted treatment.
+	# ATTDEF stays metadata-only (its TAG anchors the schema, not geometry).
+	# 2026-12-28（W20 0A）：白名单扩至全部可绘制实体 —— SPLINE 的 10/20 控制点仿射变换
+	#（节点 40 / 权重 42 原样透传），ELLIPSE 的中心 + 长轴**端点**变换（比率 40 / 参数 41/42
+	# 在等比缩放 + 旋转下不变），TEXT/MTEXT 按点变换 + 高度缩放 + 角度加旋转处理。
+	# ATTDEF 仍仅元数据（TAG 锚定 schema，非几何）。
+	if not (gpType in ["LINE", "CIRCLE", "ARC", "LWPOLYLINE", "ELLIPSE", "SPLINE",
+			"TEXT", "MTEXT"]):
 		return gpPairs  # non-geometry entities pass through / 非几何实体透传
 	var gpRot: float = deg_to_rad(float(gpT.get("rot", 0.0)))
 	var gpCos: float = cos(gpRot)
@@ -248,14 +258,18 @@ static func _gpXform(gpPairs: Array, gpT: Dictionary) -> Array:
 				gpOut.append([gpCode, _gpNum(gpY2)])
 				gpOpenCode = 0
 			40:
-				# Radius-like code: only meaningful under uniform scale. / 半径类组码。
-				if gpType in ["CIRCLE", "ARC"]:
+				# Radius-like code: scaled only where the code IS a radius (CIRCLE/ARC) or a
+				# text height (TEXT/MTEXT); SPLINE knots and ELLIPSE ratios pass untouched.
+				# 半径类组码：仅在码义为半径（CIRCLE/ARC）或文字高度（TEXT/MTEXT）时缩放；
+				# SPLINE 节点与 ELLIPSE 比率原样透传。
+				if gpType in ["CIRCLE", "ARC", "TEXT", "MTEXT"]:
 					gpOut.append([gpCode, _gpNum(gpS * gpVal.to_float())])
 				else:
 					gpOut.append([gpCode, gpVal])
 			50, 51:
-				# ARC angles rotate with the insert. / ARC 角随插入旋转。
-				if gpType == "ARC":
+				# ARC angles and text rotations rotate with the insert.
+				# ARC 角与文字旋转角随插入旋转。
+				if gpType == "ARC" or (gpType in ["TEXT", "MTEXT"] and gpCode == 50):
 					gpOut.append([gpCode, _gpNum(gpVal.to_float() + float(gpT.get("rot", 0.0)))])
 				else:
 					gpOut.append([gpCode, gpVal])

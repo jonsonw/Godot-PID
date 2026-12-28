@@ -98,6 +98,34 @@ static func gpDrawShape(
 		var gpDelta: float = fposmod(gpA1 - gpA0, TAU)
 		gpCanvas.draw_arc(gpArcCtr, gpR, gpA0, gpA0 + gpDelta, 32, gpStroke, gpLineWidth, false)
 
+	# Draw texts (the W20 0A shape-spec "texts" form: pos/size in unit space like every
+	# other primitive, rot already the flipped-space angle in degrees). Rotation pivots on
+	# the text position via draw_set_transform; the baseline sits ON the insertion point
+	# (left-aligned, matching the DXF insert semantics the parser honors).
+	# 绘制文字（W20 0A 形状规格的 texts 形态：pos/size 与其它图元同为单位空间，rot 已是
+	# 翻转空间角度（度）。旋转以文字位置为轴，经 draw_set_transform 实现；基线落在插入点上
+	#（左对齐，与解析器遵循的 DXF 插入语义一致）。
+	var gpTexts: Array = gpShape.get("texts", [])
+	for gpT in gpTexts:
+		var gpTd: Dictionary = gpT as Dictionary
+		var gpStr: String = str(gpTd.get("text", ""))
+		var gpPos: Array = gpTd.get("pos", [0.0, 0.0]) as Array
+		var gpSize: float = float(gpTd.get("size", 0.0))
+		if gpStr == "" or gpSize <= 0.0:
+			continue
+		var gpTx: float = gpCtr.x + (float(gpPos[0]) - gpBoxCtr.x) * gpK
+		var gpTy: float = gpCtr.y + (float(gpPos[1]) - gpBoxCtr.y) * gpK
+		var gpPx: int = maxi(int(round(gpSize * gpK)), 1)
+		var gpRot: float = deg_to_rad(float(gpTd.get("rot", 0.0)))
+		if absf(gpRot) > 0.0001:
+			gpCanvas.draw_set_transform(Vector2(gpTx, gpTy), gpRot, Vector2.ONE)
+			gpCanvas.draw_string(ThemeDB.fallback_font, Vector2.ZERO, gpStr,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, gpPx, gpStroke)
+			gpCanvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		else:
+			gpCanvas.draw_string(ThemeDB.fallback_font, Vector2(gpTx, gpTy), gpStr,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, gpPx, gpStroke)
+
 
 # Read the glyph's unit-space bounding box out of a shape dictionary.
 # 从形状字典中读取字形的单位空间包围盒。
