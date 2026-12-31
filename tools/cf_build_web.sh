@@ -7,6 +7,10 @@
 # =====================================================================
 set -euo pipefail
 
+# 诊断：打印实际构建的 commit 与壳页存在性（排查"重试旧部署 = 旧 commit"问题）
+echo "[cf-build] 构建 commit: $(git rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+ls -la web_shell/index.html 2>/dev/null || echo "  ⚠️ web_shell/index.html 不存在（clone 不完整或 commit 过旧）！"
+
 GODOT_VER="4.7-stable"
 BASE_URL="https://github.com/godotengine/godot/releases/download/${GODOT_VER}"
 BIN_ZIP="Godot_v${GODOT_VER}_linux.x86_64.zip"
