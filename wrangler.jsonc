@@ -1,0 +1,19 @@
+{
+  // =====================================================================
+  // Cloudflare Workers 静态资产部署配置（assets-only Worker，无服务端脚本）
+  // 部署链路：CF Pages 构建机执行 tools/cf_build_web.sh 导出 build/web/
+  //          → 部署命令 `npx wrangler deploy` 将 build/web/ 作为静态资产发布
+  // 命名注意：name 必须与仪表盘中 Worker 项目名一致（godot-pid），
+  //          否则 wrangler 会部署到另一个同名 Worker，与构建管线脱钩。
+  // =====================================================================
+  "name": "godot-pid",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    // Godot Web 导出产物目录（由 tools/cf_build_web.sh 生成）
+    "directory": "./build/web",
+    // index.html 解析策略：/ 与 /index.html 自动归一
+    "html_handling": "auto-trailing-slash",
+    // 未命中路径返回 404（Godot 单页应用无需 SPA 回退）
+    "not_found_handling": "none"
+  }
+}
