@@ -28,6 +28,8 @@ unzip -oq /tmp/godot.zip -d "${BIN_DIR}"
 chmod +x "${BIN_DIR}/Godot_v${GODOT_VER}_linux.x86_64"
 
 echo "[cf-build] 3/3 导入资源并导出 Web 版"
+# ⚠️ Godot 导出器不会自动创建目标目录（报 "Target folder does not exist"），必须先 mkdir
+mkdir -p build/web
 GODOT="${BIN_DIR}/Godot_v${GODOT_VER}_linux.x86_64"
 "$GODOT" --headless --path . --import
 "$GODOT" --headless --path . --export-release "Web" build/web/index.html
