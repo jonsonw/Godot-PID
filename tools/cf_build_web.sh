@@ -34,6 +34,16 @@ GODOT="${BIN_DIR}/Godot_v${GODOT_VER}_linux.x86_64"
 "$GODOT" --headless --path . --import
 "$GODOT" --headless --path . --export-release "Web" build/web/index.html
 
-echo "[cf-build] 产物清单："
+# ---------------------------------------------------------------------
+# wasm 超出 Workers 静态资产单文件 25 MiB 硬限制（实测 38 MB）→ 走 R2：
+# 1) gzip 预压缩（38 MB -> ~10 MB）
+# 2) .assetsignore 排除原始 wasm（否则 wrangler deploy 校验阶段即失败）
+# 3) 上传 gzip 包到 R2 桶（worker.js 运行时流式转发并带 Content-Encoding）
+# ---------------------------------------------------------------------
+echo "[cf-build] 4/4 压缩 wasm 并上传 R2"
+gzip -9 -c build/web/index.wasm > build/web/index.wasm.gz
+printf 'index.wasm\n' > build/web/.assetsignore
+npx wrangler r2 object put "godot-pid-assets/index.wasm.gz" --file build/web/index.wasm.gz --remote
 ls -lh build/web/
+
 echo "[cf-build] 完成"
