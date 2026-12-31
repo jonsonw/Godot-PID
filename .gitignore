@@ -41,6 +41,10 @@ pdf_text.txt
 # （samples/ 原含一份带客户项目名的历史存档；空白 A3 模板改由 tools/make_blank_a3.gd
 #  在本地生成到 user://，不入库）。
 *.html
+# 例外：Web 导出自定义壳页必须入库（export_presets.cfg custom_html_shell 引用），
+# CF 构建机读不到该文件会导致 Web 导出失败（"Could not read HTML shell"）。
+# Exception: the custom web export shell must be tracked; CF builds fail without it.
+!web_shell/*.html
 
 # ===== GUT 测试产物 =====
 # CI 每轮生成的 JUnit 报告（-gjunit_xml_file=res://gut_junit.xml），不入库。
