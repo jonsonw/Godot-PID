@@ -155,6 +155,10 @@ const GP_MENUS: Dictionary = {
 		["menu.tool_settings", "tool_settings"],
 	],
 	"menu.help": [
+		# Stage 1 MVP tutorial (design §3, D3 re-entrant): sits ABOVE the codex as the
+		# first-run path's re-entry. / 阶段1 MVP 教程（方案 §3，D3 可重入）：作为首跑路径的
+		# 重入口，置于图鉴之上。
+		["menu.help_tutorial", "help_tutorial"],
 		# ADR-54 batch B: the knowledge codex — works with NO drawing open (independent
 		# meta-surface); sits above About as a real feature entry.
 		# ADR-54 批次 B：知识图鉴 —— 无打开图纸也完整可用（独立元界面）；作为真正的功能入口

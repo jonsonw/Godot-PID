@@ -39,17 +39,14 @@ var _gpPalette: GPCommandPalette = null
 func gpToggleCommandPalette() -> void:
 	if _gpPalette == null:
 		_gpPalette = GPCommandPalette.new()
-		# ADR-48 X-key rule: connect close_requested IMMEDIATELY after creation.
-		# ADR-48 X 键铁律：创建后立即连接 close_requested。
+		# ADR-48 X-key rule: connect close_requested IMMEDIATELY. / ADR-48 X 键铁律：创建后立即连接。
 		_gpPalette.close_requested.connect(func() -> void: _gpPalette.hide())
-		# One dispatch funnel: a palette pick re-enters gpOnMenu, exactly like a menu click.
-		# 分发单一漏斗：面板选定重入 gpOnMenu，与菜单点击完全一致。
+		# One dispatch funnel: a palette pick re-enters gpOnMenu like a menu click. 分发单一漏斗。
 		_gpPalette.gpActionPicked.connect(gpOnMenu)
-		# THE action pool: flatten GP_MENUS once. HEADLESS TRAP (W19 real-machine finding):
-		# the suite injected its own pool, so a missing call here was invisible at gate time
-		# and the palette opened EMPTY in the app.
-		# **动作池本体**：把 GP_MENUS 拍平一次。headless 陷阱（W19 真机发现）：测试套件注入的是
-		# 自己造的池，故此处漏调在门禁期不可见，而应用里面板打开是**空的**。
+		# THE action pool: flatten GP_MENUS once. HEADLESS TRAP (W19): the suite injected its
+		# own pool, so a missing call here was invisible at gate time and the palette opened
+		# EMPTY in the app. / **动作池本体**：拍平 GP_MENUS 一次。headless 陷阱（W19 真机发现）：
+		# 测试注入自己造的池，故此处漏调门禁期不可见，而应用里面板打开是**空的**。
 		_gpPalette.gpSetActions(GPCommandPalette.gpFlattenMenus(GPPIDMenuBar.GP_MENUS))
 		_gpPalette.gpBuild()
 		gpHost.add_child(_gpPalette)
@@ -230,8 +227,7 @@ func gpToggleReviewMarks() -> void:
 	if gpLayer.gpEditMode:
 		gpHost.gpSetState("status.marks_on")
 	else:
-		# Render-only viewer (no annotate capability): the layer stays, mouse passes through.
-		# 只读查看者（无批注能力）：浮层保留，鼠标穿透。
+		# Render-only viewer (no annotate): layer stays, mouse passes through. 只读查看者，鼠标穿透。
 		gpHost.gpSetState("status.marks_view")
 
 
@@ -292,9 +288,8 @@ func _gpToggleMinimap() -> void:
 func _gpCycleCanvasBg() -> void:
 	var gpBgObj: Object = gpHost.get_node_or_null("/root/Settings")
 	if gpBgObj != null:
-		# The cycle itself is a pure static on the canvas, so the menu and its test share
-		# one definition of "next".
-		# 循环本身是画布上的纯静态函数，故菜单与它的测试共用同一份「下一个」定义。
+		# The cycle is a pure static on the canvas — menu and test share one "next" definition.
+		# 循环是画布上的纯静态函数——菜单与测试共用同一份「下一个」定义。
 		var gpNext: String = GPCanvas2D.gpNextBgPreset(str(gpBgObj.gpCanvasBg))
 		gpBgObj.gpCanvasBg = gpNext
 		gpBgObj.gpApplyCanvasStyle()
@@ -338,25 +333,32 @@ func gpOnMenu(gpAction: String) -> void:
 		# ADR-54 批次 B：知识图鉴 —— 无需图纸，数据直取 io store / no sheet required, data straight from GPKnowledgeStore (io).
 		"help_codex":
 			GPKnowledgeCodex.gpOpen(gpHost)
+		"help_tutorial":
+			# Stage 1 MVP tutorial (D3 re-entrant): reach the controller through its GROUP,
+			# not the shell contract; RefCounted has no tree — the host (Node) lends it.
+			# 经**组**而非外壳契约找控制器；RefCounted 无树，由宿主（Node）出借。
+			var gpTut: Node = gpHost.get_tree().get_first_node_in_group(
+				GPTutorialController.GP_GROUP)
+			if gpTut != null:
+				(gpTut as GPTutorialController).gpStart()
+			else:
+				# Classic mode has no HUD overlay: say so, not a silent no-op. 经典模式明说而非无声空转。
+				gpHost.gpSetState("tutorial.unavailable")
 		"help_about":
 			# A10: was a dead item. A minimal, honest About box: name, version, licence.
 			# A10：此前是死项。极简而诚实的「关于」：名称、版本、许可。
 			gpShowAbout()
 		"encrypt_archive":
-			# W15 B5: set / change / unlock the archive password (manager-only inside).
-			# W15 B5：设置 / 更改 / 解锁存档密码（内部仅管理者）。
+			# W15 B5: set / change / unlock the archive password (manager-only inside). 存档密码，内部仅管理者。
 			GPEncryptDialog.gpOpen(gpHost)
 		"encrypt_backup":
-			# W16 B5: the plaintext backup (confirm + picker inside, manager-only).
-			# W16 B5：明文备份（内部含确认与路径选择，仅管理者）。
+			# W16 B5: the plaintext backup (confirm + picker inside, manager-only). 明文备份，仅管理者。
 			GPEncryptDialog.gpBackupOpen(gpHost)
 		"review_inbox":
-			# W15 B4: the comment inbox (role-aware actions inside).
-			# W15 B4：意见收件箱（动作按角色执法）。
+			# W15 B4: the comment inbox (role-aware actions inside). 意见收件箱，动作按角色执法。
 			GPCommentInbox.gpOpen(gpHost)
 		"review_gate":
-			# W15 B4: the issue gate for the ACTIVE sheet (also the signoff surface).
-			# W15 B4：当前图纸的出图预检（兼签出界面）。
+			# W15 B4: the issue gate for the ACTIVE sheet (also the signoff surface). 出图预检兼签出界面。
 			GPReviewGateDialog.gpOpenForActive(gpHost)
 		"review_chain":
 			# W15 B4: chain config — manager-only (refused honestly inside).

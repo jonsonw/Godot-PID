@@ -281,3 +281,92 @@ static func gpDrawLeader(gpCv: CanvasItem, gpLeader: PackedVector2Array, gpColor
 	var gpZ: float = maxf(gpZoom, 0.01)
 	var gpW: float = maxf(GP_LEADER_WIDTH_MM, GP_LEADER_MIN_PX / gpZ)
 	gpCv.draw_polyline(gpLeader, gpColor, gpW)
+
+
+# ---- creation sweep (phase 5 inc 3, DSP-style) -------------------------------------------------
+# A bright energy pulse that TRAVELS along the finished polyline from start to end, with a fading
+# tail — the construction read from builder games (Dyson Sphere Program). The phase-5-inc-2
+# uniform fade over the whole line was reported invisible in real use: motion is what the eye
+# catches, not brightness. Transient view-only decoration: never enters the document, the
+# command stack or any export (the GPRenderStyle.gpMotionEnabled discipline).
+# 创建扫光（阶段5 增量3，戴森球计划式）：亮脉冲沿完工折线**自起点行进至终点**并带渐隐尾迹
+# ——建造类游戏的施工观感。增量2 的「整线均匀淡出」实测不可见：眼睛捕捉的是运动而非亮度。
+# 纯视图瞬态装饰：绝不进文档、命令栈或任何导出（GPRenderStyle.gpMotionEnabled 纪律）。
+# [param gpPhase] 1.0 right after gpFlash() decaying to 0.0 / gpFlash() 后自 1.0 衰减至 0.0
+# Inc 5 C — construction FILL: [param gpBaseCol] is the edge's own ink colour; the slice the head
+# has already passed is re-inked at FULL strength on top of the ghosted base (edge_view dims its
+# base ink by GP_SWEEP_GHOST while the sweep runs), so segments light up one by one and stay lit.
+# 增量5 C —— 施工填充：[param gpBaseCol] 为该边自身墨色；头端已越过的段以**全强度**重绘于
+# 调暗基底之上（扫光期间 edge_view 以 GP_SWEEP_GHOST 调暗基底墨线），故逐段点亮且保持常亮。
+const GP_SWEEP_GHOST: float = 0.35
+
+static func gpDrawSweep(gpCv: CanvasItem, gpPts: PackedVector2Array, gpPhase: float,
+		gpZoom: float, gpBaseW: float, gpBaseCol: Color) -> void:
+	if gpCv == null or gpPts.size() < 2 or gpPhase <= 0.001:
+		return
+	var gpZ: float = maxf(gpZoom, 0.01)
+	var gpTotal: float = 0.0
+	var gpAcc: PackedFloat32Array = PackedFloat32Array([0.0])
+	for gpI: int in range(gpPts.size() - 1):
+		gpTotal += gpPts[gpI].distance_to(gpPts[gpI + 1])
+		gpAcc.append(gpTotal)
+	if gpTotal <= 0.0001:
+		return
+	# The head sweeps start->end as the phase decays; the tail trails behind it (bounded by
+	# the whole line so a short pipe still reads as one pass, not a blinking dot).
+	# 相位衰减时头端自起点扫向终点；尾迹拖在其后（受全线长度约束，短线也是一次完整扫过而非闪烁点）。
+	var gpHead: float = (1.0 - gpPhase) * gpTotal
+	# Lit-behind slice (inc 5 C): everything the head has passed re-inks at full strength over
+	# the ghosted base — segments light up one by one and STAY lit (DSP construction fill).
+	# 已点亮段（增量5 C）：头端越过的部分以全强度重绘于调暗基底之上——逐段点亮且**保持常亮**。
+	var gpLit: PackedVector2Array = _gpSlice(gpPts, gpAcc, 0.0, gpHead)
+	if gpLit.size() >= 2:
+		gpDrawInk(gpCv, gpLit, gpBaseCol, gpBaseW, PackedFloat32Array())
+	var gpTail: float = maxf(gpHead - minf(gpTotal, 90.0 / gpZ), 0.0)
+	var gpSub: PackedVector2Array = _gpSlice(gpPts, gpAcc, gpTail, gpHead)
+	if gpSub.size() < 2:
+		return
+	var gpGlow: Color = GPEdgeStyle.GP_SEL_OUTLINE
+	gpGlow.a = 0.45 * gpPhase
+	gpDrawInk(gpCv, gpSub, gpGlow, gpBaseW + 9.0 / gpZ, PackedFloat32Array())
+	var gpCore: Color = GPEdgeStyle.GP_SEL_OUTLINE.lightened(0.35)
+	gpCore.a = 0.95 * gpPhase
+	gpDrawInk(gpCv, gpSub, gpCore,
+		maxf(GPEdgeStyle.GP_MIN_PX / gpZ, gpBaseW + 2.0 / gpZ), PackedFloat32Array())
+
+
+# The sub-polyline covering arc-length [gpFrom, gpTo], endpoints interpolated exactly on their
+# segments. Empty when the window lies outside the line.
+# 覆盖弧长区间 [gpFrom, gpTo] 的子折线，端点在其所在段上精确插值。区间在线外时为空。
+static func _gpSlice(gpPts: PackedVector2Array, gpAcc: PackedFloat32Array,
+		gpFrom: float, gpTo: float) -> PackedVector2Array:
+	var gpOut: PackedVector2Array = PackedVector2Array()
+	for gpI: int in range(gpAcc.size() - 1):
+		var gpA: float = gpAcc[gpI]
+		var gpB: float = gpAcc[gpI + 1]
+		if gpB < gpFrom or gpA > gpTo:
+			continue
+		var gpLen: float = maxf(gpB - gpA, 0.0001)
+		var gpT0: float = clampf((gpFrom - gpA) / gpLen, 0.0, 1.0)
+		var gpT1: float = clampf((gpTo - gpA) / gpLen, 0.0, 1.0)
+		if gpOut.is_empty():
+			gpOut.append(gpPts[gpI].lerp(gpPts[gpI + 1], gpT0))
+		gpOut.append(gpPts[gpI].lerp(gpPts[gpI + 1], gpT1))
+	return gpOut
+
+
+# The DSP-style connection burst: an expanding ring from a point (phase 1.0 -> 0.0 drives the
+# radius outward and the alpha down). Screen-constant radius (divided by zoom like every other
+# screen-space floor). Shared by the edge endpoint burst (A) and the symbol spawn ripple (B).
+# 戴森球计划式连接爆环：自一点扩散的圆环（相位 1.0 -> 0.0 驱动半径外扩、透明度衰减）。
+# 屏幕恒定半径（与其余屏幕空间下限一样除以缩放）。边端点爆环（A）与图元落位涟漪（B）共用。
+static func gpDrawBurst(gpCv: CanvasItem, gpAt: Vector2, gpPhase: float, gpZoom: float) -> void:
+	if gpCv == null or gpPhase <= 0.001:
+		return
+	var gpZ: float = maxf(gpZoom, 0.01)
+	# From ~4 px to ~36 px on screen; the +3 floor keeps the very first frame a visible dot-ring.
+	# 屏幕上约 4px 扩至 36px；+3px 下限保证首帧也是一个可见的点环。
+	var gpR: float = 3.0 / gpZ + (1.0 - gpPhase) * 33.0 / gpZ
+	var gpC: Color = GPEdgeStyle.GP_SEL_OUTLINE
+	gpC.a = 0.7 * gpPhase
+	gpCv.draw_arc(gpAt, gpR, 0.0, TAU, 40, gpC, maxf(2.0 / gpZ, 0.5))

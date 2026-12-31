@@ -65,6 +65,13 @@ var gpHovered: bool = false
 # 本边抓取点正被拖拽（编辑态）时为真。驱动橙色高亮，使「选中」与「正在编辑」视觉分离。
 var gpEditing: bool = false
 
+# One-shot creation pulse (phase 5 inc 3, DSP-style): factor 1.0 right after gpFlash(), decaying
+# to 0 over 0.7s; drives the bright pulse TRAVELING the polyline in _draw() (painter-owned).
+# 创建脉冲一次性系数（阶段5 增量3，戴森球计划式）：gpFlash() 后即 1.0，0.7s 衰减到 0；驱动
+# _draw() 中**沿折线行进**的亮脉冲（绘制逻辑归 painter）。
+var _gpFlashT: float = 0.0
+var _gpFlashTween: Tween = null
+
 # Linetype shader material clone for this edge (dashed rendering). Solid edges render with a
 # plain (null) material. Captured once in _ready() so it survives the body-paint toggling.
 # 本边专用的线型着色器材质克隆（虚线渲染）。实线用普通（空）材质。于 _ready() 捕获一次，
@@ -103,6 +110,25 @@ func _ready() -> void:
 	gpInkLine.material = GPLinetypeMaterial.gpMake()
 	_gpLinetypeMat = gpInkLine.material as ShaderMaterial
 	add_child(gpInkLine)
+
+
+# One-shot creation glow: a bright sweep OVER the ink, decaying over 0.7s (§6b L2, motion-gated).
+# 创建一次性微光：叠于墨线之上的亮色扫过，0.7s 衰减（方案 §6b L2，受动效开关约束）。
+func gpFlash() -> void:
+	if gpStyle != null and not gpStyle.gpMotionEnabled:
+		return
+	if _gpFlashTween != null and _gpFlashTween.is_valid():
+		_gpFlashTween.kill()
+	_gpFlashT = 1.0
+	_gpFlashTween = create_tween()
+	# 0.7s: the pulse must have time to TRAVEL the whole line (inc 2's 0.45s uniform fade
+	# was too brief to register). / 0.7s：脉冲须有时间**行进**整条线（增量2 的 0.45s 均匀淡出过短）。
+	_gpFlashTween.tween_method(_gpSetFlash, 1.0, 0.0, 0.7)
+
+
+func _gpSetFlash(gpV: float) -> void:
+	_gpFlashT = gpV
+	queue_redraw()
 
 
 # Push per-frame view state from the binder. Returns TRUE when anything actually CHANGED, so the
@@ -225,14 +251,16 @@ func _draw() -> void:
 	elif gpHovered:
 		GPEdgePainter.gpDrawHalo(self, gpPts, GPEdgeStyle.GP_HOVER_HALO, gpW + 6.0 / gpZoom)
 
-	# Ink (static body): painted by THIS view's own _draw() so it always sits ABOVE the canvas
-	# background and BELOW the overlays (halo / selection / arrow / tag) drawn right after it.
-	# gpInkLine is only the synchronous drag-follow layer (gpApplyGeometry()); hide it here so the CPU
-	# body is the single authoritative render and the selected/hover outline stays on top.
-	# 墨线（静态主体）：由本视图「自身」_draw() 绘制，恒在画布背景之上、其后覆盖层
-	#（光晕 / 选中 / 箭头 / 位号）之下。gpInkLine 仅是拖拽同步跟随层（gpApplyGeometry()）；
-	# 此处隐藏它，使 CPU 主体成为唯一权威渲染、选中 / 悬停描边始终位于其之上。
-	GPEdgePainter.gpDrawInk(self, gpPts, gpCol, gpW, gpPat)
+	# Ink (static body): painted by THIS _draw() — above the background, below the overlays.
+	# gpInkLine is only the drag-follow layer, hidden here so the CPU body stays authoritative.
+	# 墨线由本 _draw() 绘制（背景之上、覆盖层之下）；gpInkLine 仅拖拽跟随层，此处隐藏以保权威渲染。
+	# Inc 5 C: while the sweep runs the base ink is GHOSTED, so the full-strength slice the sweep
+	# re-inks behind its head reads as "segments lighting up one by one" (DSP construction fill).
+	# 增量5 C：扫光进行期间基底墨线调暗，使扫光在头端身后重绘的全强度段读作「逐段点亮」。
+	var gpInkCol: Color = gpCol
+	if _gpFlashT > 0.001:
+		gpInkCol.a *= GPEdgePainter.GP_SWEEP_GHOST
+	GPEdgePainter.gpDrawInk(self, gpPts, gpInkCol, gpW, gpPat)
 	gpInkLine.visible = false
 
 	# Selected / editing: overlay a thin bright core stroke ON TOP of the ink so the WHOLE path
@@ -241,6 +269,19 @@ func _draw() -> void:
 	# 同时保留原色可见。
 	if gpEditing or gpSelected:
 		GPEdgePainter.gpDrawInk(self, gpPts, GPEdgeStyle.GP_SEL_OUTLINE, GPEdgeStyle.GP_MIN_PX / gpZoom, PackedFloat32Array())
+
+	# Creation sweep (inc 3 + inc 5 C): a bright head TRAVELS the finished polyline while the
+	# segments it passed re-ink at full strength over the ghosted base. Painter-owned,
+	# reuses GP_SEL_OUTLINE — zero new colours. / 创建扫光（增量3 + 增量5 C）：亮头沿折线行进，
+	# 越过之段以全墨重绘于调暗基底之上。绘制逻辑归 painter，复用 GP_SEL_OUTLINE —— 零新配色。
+	if _gpFlashT > 0.001:
+		GPEdgePainter.gpDrawSweep(self, gpPts, _gpFlashT, gpZoom, gpW, gpCol)
+		# Endpoint bursts (inc 4 A): only BOUND ends celebrate — a free end is an open
+		# pipe, not a connection. / 端点爆环（增量4 A）：仅已绑定端庆祝——自由端是开口而非连接。
+		if bool(gpFrom.get("bound", false)):
+			GPEdgePainter.gpDrawBurst(self, gpFrom.get("pos", Vector2.ZERO), _gpFlashT, gpZoom)
+		if bool(gpTo.get("bound", false)):
+			GPEdgePainter.gpDrawBurst(self, gpTo.get("pos", Vector2.ZERO), _gpFlashT, gpZoom)
 
 	# A free end is legal but must be visible, otherwise a half-built pipe looks finished.
 	# 悬空端合法但必须可见，否则一条只画了一半的管道看起来像是已完成。

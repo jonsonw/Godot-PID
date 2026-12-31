@@ -187,10 +187,17 @@ func _draw() -> void:
 		gpLine = "%s · %s" % [gpStars, I18n.gpTr("codex.uncollected")]
 	draw_string(gpFont, Vector2(gpRect.position.x, gpIdY), gpLine,
 			HORIZONTAL_ALIGNMENT_CENTER, gpRect.size.x, 13, GP_TEXT_MUTED)
-	# Provenance footer (author · license), or the unlock hint when locked.
-	# 溯源脚注（作者 · 许可证）；未收集时为解锁提示。
-	var gpFoot: String = I18n.gpTr("codex.locked_hint") if _gpLocked else "%s · %s" % [
+	# Provenance footer (author · license), or the unlock hint when locked. The hint honours
+	# the card's own "unlock_hint" (milestone cards unlock by BEHAVIOR, not placement —
+	# W20 stage 1) and falls back to the generic "place to unlock".
+	# 溯源脚注（作者 · 许可证）；未收集时为解锁提示。提示优先用卡自带的 "unlock_hint"
+	#（成就卡靠**行为**解锁而非放置 —— W20 阶段 1），缺省回退通用「放置后解锁」。
+	var gpFoot: String = "%s · %s" % [
 			str(_gpCard.get("author", "")), str(_gpCard.get("license", ""))]
+	if _gpLocked:
+		var gpHint: String = GPKnowledgePack.gpText(
+				_gpCard.get("unlock_hint", {}) as Dictionary, _gpLang)
+		gpFoot = gpHint if gpHint != "" else I18n.gpTr("codex.locked_hint")
 	draw_string(gpFont, Vector2(gpRect.position.x, gpIdY + 18.0), gpFoot,
 			HORIZONTAL_ALIGNMENT_CENTER, gpRect.size.x, 11, GP_TEXT_MUTED)
 

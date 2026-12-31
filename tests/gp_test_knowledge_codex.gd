@@ -248,3 +248,71 @@ func _gpAnyLabelContains(gpNode: Node, gpFragment: String) -> bool:
 		if _gpAnyLabelContains(gpC as Node, gpFragment):
 			return true
 	return false
+
+
+# ---------------------------------------------------------------------------
+# W20 stage 1: completion display + pack-head progress / W20 阶段 1：完成度展示 + 包头进度
+# ---------------------------------------------------------------------------
+# Settings discipline: mutate IN MEMORY only, always restore — gpBuild/gpBuildContent never
+# persists, so no settings.cfg residue is possible here.
+# Settings 纪律：仅内存态改动、一律还原 —— gpBuild/gpBuildContent 不持久化，此处零
+# settings.cfg 残留可能。
+func gpTestCompletionHeaderAndPackHead() -> void:
+	var gpPack: GPKnowledgePack = GPKnowledgePack.gpFromDict({
+		"schema_version": 1, "pack_name": "gp_test_pack",
+		"cards": [_gpCard("gp_test_card_a"), _gpCard("gp_test_card_b")]})
+	gpCheck(gpPack.gpIsValid(), "fixture pack is valid / 夹具卡包合法")
+	var gpSnap: Array[String] = Settings.gpUnlockedCards.duplicate()
+	# Empty unlock list = ALL collected (the builder's new-user honesty, counters follow).
+	# 空解锁清单 = 全部已收集（构建器的新手诚实语义，计数器同规则）。
+	Settings.gpUnlockedCards = []
+	var gpWinAll: Window = GPKnowledgeCodex.gpBuild([gpPack] as Array[GPKnowledgePack],
+			PackedStringArray())
+	gpCheck(_gpAnyLabelContains(gpWinAll, I18n.gpTr("codex.progress") % [2, 2]),
+			"empty unlock list reads 2/2 collected / 空解锁清单读作 2/2")
+	gpCheck(not _gpAnyLabelContains(gpWinAll, I18n.gpTr("codex.collect_hint")),
+			"no incentive hint on an all-collected board / 全收集看板无激励提示")
+	# One of two unlocked -> 1/2 + the incentive hint naming every unlock behavior.
+	# 两张解锁一张 -> 1/2 + 点名各解锁行为的激励提示。
+	Settings.gpUnlockedCards = ["gp_test_card_a"]
+	var gpWinHalf: Window = GPKnowledgeCodex.gpBuild([gpPack] as Array[GPKnowledgePack],
+			PackedStringArray())
+	gpCheck(_gpAnyLabelContains(gpWinHalf, I18n.gpTr("codex.progress") % [1, 2]),
+			"half collection reads 1/2 / 半收集读作 1/2")
+	gpCheck(_gpAnyLabelContains(gpWinHalf, I18n.gpTr("codex.collect_hint")),
+			"the incentive hint appears while locked cards remain / 尚有锁卡时出现激励提示")
+	gpWinAll.free()
+	gpWinHalf.free()
+	# Pack-head text: the PURE formatter follows the same collected semantics.
+	# 包头文本：**纯**格式化器走同一已收语义。
+	var gpEntries: Array = [{"card": _gpCard("gp_test_card_a")}, {"card": _gpCard("gp_test_card_b")}]
+	Settings.gpUnlockedCards = ["gp_test_card_a"]
+	gpEq(GPCodexProgress.gpPackHeadText("pump", [0, 1], gpEntries),
+			I18n.gpTr("codex.pack_label") % [GPCodexProgress.gpCategoryLabel("pump"), 1, 2],
+			"pack head counts collected per pack / 包头按包内已收计数")
+	Settings.gpUnlockedCards = []
+	gpEq(GPCodexProgress.gpCollectedOf(gpEntries), 2,
+			"empty unlock list counts all collected / 空解锁清单计全收")
+	# Restore. / 还原。
+	Settings.gpUnlockedCards = gpSnap
+
+
+func gpTestMilestonePackGroupRenders() -> void:
+	# A milestone card groups under its own category with the i18n label (unknown keys would
+	# fall back to the raw key — the pin proves the key exists).
+	# 成就卡按自身类别分组并使用 i18n 标签（未知键会回退裸键 —— 本钉证明键存在）。
+	var gpMilestone: Dictionary = _gpCard("gp_test_milestone_card")
+	(gpMilestone["match"] as Array)[0] = {"category": "milestone"}
+	gpMilestone["unlock_hint"] = {"zh": "完成行为解锁", "en": "Unlock by behavior"}
+	var gpPack: GPKnowledgePack = GPKnowledgePack.gpFromDict({
+		"schema_version": 1, "pack_name": "gp_test_pack", "cards": [gpMilestone]})
+	gpCheck(gpPack.gpIsValid(), "milestone fixture pack is valid / 成就夹具包合法")
+	var gpSnap: Array[String] = Settings.gpUnlockedCards.duplicate()
+	Settings.gpUnlockedCards = []
+	var gpWin: Window = GPKnowledgeCodex.gpBuild([gpPack] as Array[GPKnowledgePack],
+			PackedStringArray())
+	gpEq(_gpCountCards(gpWin), 1, "the milestone card renders on the board / 成就卡在看板渲染")
+	gpCheck(_gpAnyLabelContains(gpWin, I18n.gpTr("codex.cat_milestone")),
+			"the milestone pack head carries its i18n label / 成就包头携带 i18n 标签")
+	gpWin.free()
+	Settings.gpUnlockedCards = gpSnap

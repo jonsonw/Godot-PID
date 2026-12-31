@@ -445,13 +445,12 @@ func gpWriteProject(gpPath: String, gpIsAuto: bool = false) -> void:
 		return
 	gpHost.gpCurrentPath = gpFilePath
 	gpHost.gpRevisionGuard.gpRefreshAfterSave(gpFilePath) # W14: refresh session revision state / 刷新会话修订状态
-	# a successful save clears the unsaved-dirty flag so the title bar / project tree update.
-	# 保存成功清除未保存脏标记，使标题栏/工程树同步。
+	# A successful save clears the unsaved-dirty flag (title bar / project tree sync). 保存成功清除脏标记，使标题栏/工程树同步。
 	gpHost.gpDocManager.gpClearDirty()
-	# The FIRST successful save arms autosave: only now does a real path exist to protect
-	# (ADR-9). Subsequent saves keep it armed; arming is idempotent.
-	# **首次**成功保存启用自动保存：此时才存在值得保护的真实路径（ADR-9）。
-	# 后续保存保持启用；启用是幂等的。
+	# W20 stage 1: a successful save unlocks the "first save" milestone card (idempotent). W20 阶段 1：保存成功解锁「首存」成就卡（幂等）。
+	GPKnowledgeMilestones.gpUnlock(GPKnowledgeMilestones.GP_M_SAVE, gpHost.gpDocManager.gpBus)
+	# The FIRST successful save arms autosave: only now does a real path exist to protect (ADR-9); arming is idempotent.
+	# **首次**成功保存启用自动保存：此时才存在值得保护的真实路径（ADR-9）；启用是幂等的。
 	gpArmAutoSaveIfNeeded()
 	# Honour a pending quit from the close guard (path-less save-as on exit).
 	# 兑现关闭拦截留下的待退出（退出时无路径的另存为）。

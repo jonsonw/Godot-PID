@@ -1,22 +1,14 @@
 extends Node
 
-# Global settings singleton: persists UI font size, UI font family, symbol font
-# size, symbol font family and locale to user://settings.cfg and applies them to
-# the whole application.
-# 全局设置单例：把界面字号、界面字体、图元字号、图元字体与语言持久化到
-# user://settings.cfg，并应用到全应用。
+# Global settings singleton: persists font sizes / families / locale to user://settings.cfg
+# and applies them to the whole application. 全局设置单例：字号 / 字体 / 语言持久化并全应用。
 #
-# Fonts: resolved from the HOST by family name (SystemFont) instead of shipping
-# (45.6 MB combined) forced a ~17-21 MB .fontdata deserialize on every editor and
-# runtime start; they were also macOS system fonts, a redistribution risk for an
-# MIT-licensed project. SystemFont is resolved lazily by the OS, so startup pays
-# nothing up front and Chinese stays crisp via PingFang SC / Microsoft YaHei /
-# Noto Sans CJK SC.
-# 字体：改为按字体族名从宿主机解析（SystemFont），不再随包字体文件。此前内置的
-# ArialUnicode.ttf 与 HiraginoSansGB.ttc（合计 45.6 MB）会在每次编辑器与运行时启动时
-# 强制反序列化约 17~21 MB 的 .fontdata；且二者系 macOS 系统字体，对 MIT 许可项目存在
-# 再分发风险。SystemFont 由操作系统惰性解析，启动期零开销，中文经
-# PingFang SC / Microsoft YaHei / Noto Sans CJK SC 保持清晰。
+# Fonts: resolved from the HOST by family name (SystemFont) instead of shipping ArialUnicode.ttf /
+# HiraginoSansGB.ttc (45.6 MB combined → ~17-21 MB .fontdata deserialize per start; macOS system
+# fonts = a redistribution risk for an MIT project). Lazy resolution: zero startup cost, CJK stays
+# crisp (PingFang SC / Microsoft YaHei / Noto Sans CJK SC).
+# 字体：按字体族名从宿主机解析（SystemFont），不再随包字体（45.6 MB 启动反序列化 + MIT 再分发
+# 风险）。惰性解析：启动零开销，中文经 PingFang SC 等保持清晰。
 #
 # Coding rule: every variable must declare its type explicitly.
 # 编码规范：所有变量均显式声明类型。
@@ -90,14 +82,10 @@ var gpPipeTagRotate: bool = true
 # 绘制管线位号的字号。0 表示继承图元字号（gpSymbolFontSize）；正数则仅对位号覆盖。
 var gpPipeTagFontSize: int = 0
 
-# When true, both docks snap to their fixed floor widths on every resize so the
-# canvas (center) always absorbs the new width and stays maximal. When false, the
-# docks keep the widths the user set by dragging the splitters. The UI font size
-# is ALWAYS fixed (never scaled by window size) so text stays crisp and
-# predictable.
-# 为 true 时，两栏在每次缩放都吸附到固定下限宽度，使画布（中间）始终吸收新增宽度、
-# 保持最大；为 false 时，两栏保留用户拖拽分隔条设定的宽度。界面字号始终固定
-# （不随窗口缩放），文字清晰且可预期。
+# When true, both docks snap to their fixed floor widths on every resize so the canvas always
+# absorbs the new width; when false, the docks keep user-dragged widths. The UI font size is
+# ALWAYS fixed (never scaled by window size) so text stays crisp. 为 true 时两栏缩放即吸附下限宽
+#（画布吸收新增宽）；为 false 保留用户拖拽宽。界面字号恒定不随窗口缩放。
 var gpAutoScale: bool = true
 
 # When true, edge line weights stay constant in SCREEN pixels across zoom
@@ -121,11 +109,21 @@ var gpMotionEnabled: bool = true
 # 是否绘制背景网格？（A9）持久化：每次重启都自己回来的网格不算偏好，那是用户已经做过的决定。
 var gpShowGrid: bool = true
 
-# Show the navigation minimap overlay on the canvas? (W19) Persisted like the grid, but the
-# DEFAULT IS OFF: a first release conserves screen estate; the user opts in.
-# 在画布上显示导航小地图浮层？（W19）与网格一样持久化，但**默认关**：首发保守地保留屏幕
-# 空间，由用户自行开启。
+# Show the navigation minimap overlay on the canvas? (W19) Persisted like the grid, but DEFAULT
+# OFF: a first release conserves screen estate; the user opts in. 在画布上显示导航小地图？（W19）
+# 与网格一样持久化，但**默认关**：首发保守保留屏幕空间，由用户自行开启。
 var gpShowMinimap: bool = false
+
+# HUD mode (track 2): the 3A-style shell is THE DEFAULT; `false` keeps the classic CAD
+# layout for the whole session (assembly-time escape hatch, not a runtime toggle).
+# HUD 模式（轨道2）：3A 式外壳为默认；`false` 整会话保留经典布局（装配期逃生舱）。
+var gpHudMode: bool = true
+
+# HUD-surface UI state (chip drag offsets, intro-seen flag) — one escape-hatch dictionary
+# owned by HUD chrome; ConfigFile stores nested dictionaries natively. Keys:
+# "chip_tl"/"chip_tr"/"chip_bl"/"chip_status" → Vector2, "intro_seen" → bool.
+# HUD 表面 UI 状态（角簇拖拽偏移、引导已读）—— 单个逃生舱字典，模式归 HUD chrome 所有。
+var gpHudUi: Dictionary = {}
 
 # Backpack favorites / recents (A11). Stored as "a,b,c" because ConfigFile is happiest with
 # plain strings, and the lists are tiny.
@@ -330,6 +328,8 @@ func gpLoad() -> void:
 	gpMotionEnabled = bool(gpCfg.get_value("ui", "motion_enabled", true))
 	gpShowGrid = bool(gpCfg.get_value("ui", "show_grid", true))
 	gpShowMinimap = bool(gpCfg.get_value("ui", "show_minimap", false))
+	gpHudMode = bool(gpCfg.get_value("ui", "hud_mode", true))
+	gpHudUi = gpCfg.get_value("ui", "hud_ui", {}) as Dictionary
 	gpCanvasBg = str(gpCfg.get_value("ui", "canvas_bg", "212830"))
 	gpBagFavorites = _gpSplitList(str(gpCfg.get_value("ui", "bag_favorites", "")))
 	gpBagRecents = _gpSplitList(str(gpCfg.get_value("ui", "bag_recents", "")))
@@ -381,6 +381,8 @@ func gpSave() -> void:
 	gpCfg.set_value("ui", "motion_enabled", gpMotionEnabled)
 	gpCfg.set_value("ui", "show_grid", gpShowGrid)
 	gpCfg.set_value("ui", "show_minimap", gpShowMinimap)
+	gpCfg.set_value("ui", "hud_mode", gpHudMode)
+	gpCfg.set_value("ui", "hud_ui", gpHudUi)
 	gpCfg.set_value("ui", "canvas_bg", gpCanvasBg)
 	gpCfg.set_value("ui", "bag_favorites", ",".join(gpBagFavorites))
 	gpCfg.set_value("ui", "bag_recents", ",".join(gpBagRecents))

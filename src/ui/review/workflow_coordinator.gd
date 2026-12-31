@@ -133,6 +133,12 @@ static func gpSign(gpHost: GPShellHost, gpSheetId: String, gpSheetName: String) 
 		gpHost.gpCurrentUser, Time.get_datetime_string_from_system(), gpResult))
 	_gpApply(gpRes)
 	_gpNotify(gpHost, gpRes, gpSheetId, gpSheetName)
+	# W20 stage 1: reaching APPROVED the first time unlocks the "first review" milestone
+	# card (idempotent; set semantics make repeat approvals no-ops).
+	# W20 阶段 1：首次到达「审定」解锁「首审」成就卡（幂等；集合语义使重复审定为无操作）。
+	if str(gpRes.get("state", "")) == GPReviewWorkflow.GP_ST_APPROVED:
+		GPKnowledgeMilestones.gpUnlock(GPKnowledgeMilestones.GP_M_REVIEW,
+				gpHost.gpDocManager.gpBus)
 	GPAuditWriter.gpRecord(gpHost.gpCurrentUser, "review.flow.sign", gpSheetId, gpLevelId)
 	_gpMarkDirtyAndAnnounce(gpHost, "status.flow_signed",
 		[GPReviewWorkflow.gpLevelName(gpChain, gpLevelId)])

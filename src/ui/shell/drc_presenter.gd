@@ -236,6 +236,13 @@ func gpRefreshText() -> void:
 	gpPanel.gpRefreshText()
 
 
+# Emitted by gpRun when the result is fully clean — zero errors AND zero warnings
+# (design §6b: the readiness bar pulses once on this state flip; infos are not "green"
+# blockers). Only the EXPLICIT run emits it — the live sheet pass never steals the moment.
+# gpRun 结果完全干净时发射——零错误**且**零警告（方案 §6b：就绪度条在此状态翻转时
+# 脉冲一次；info 级不算「绿灯」门槛）。仅**显式运行**发射 —— 实时图纸扫描绝不冒领。
+signal gpAllGreen
+
 func gpRun() -> void:
 	if gpPanel == null:
 		return
@@ -248,9 +255,13 @@ func gpRun() -> void:
 			gpTabs.current_tab = gpI
 			break
 	var gpFound: Array[GPFinding] = gpPanel.gpFindings()
+	var gpErr: int = GPDrcEngine.gpCount(gpFound, GPFinding.GP_ERROR)
+	var gpWarn: int = GPDrcEngine.gpCount(gpFound, GPFinding.GP_WARNING)
+	if gpErr == 0 and gpWarn == 0:
+		gpAllGreen.emit()
 	_gpSetState("status.drc_done", [
-		GPDrcEngine.gpCount(gpFound, GPFinding.GP_ERROR),
-		GPDrcEngine.gpCount(gpFound, GPFinding.GP_WARNING),
+		gpErr,
+		gpWarn,
 		GPDrcEngine.gpCount(gpFound, GPFinding.GP_INFO),
 	])
 

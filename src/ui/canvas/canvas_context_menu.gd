@@ -909,10 +909,11 @@ func _gpRefuseDrop() -> void:
 	var gpDlg: AcceptDialog = AcceptDialog.new()
 	gpDlg.title = I18n.gpTr("canvas.ctx_drop_title")
 	gpDlg.dialog_text = I18n.gpTr("canvas.ctx_drop_needs_ports")
+	# Informational notice, not a modal gate: never claim root's single exclusive seat (the 2026-12-30 collision holder). 纯提示框而非模态闸：绝不申请 root 单一 exclusive 席位。
+	gpDlg.exclusive = false
 	gpCv.add_child(gpDlg)
 	gpDlg.popup_centered()
-	# Free on either outcome, else the dialog leaks and keeps the canvas alive.
-	# 两种结局都释放，否则对话框泄漏并使画布无法释放。
+	# Free on either outcome, else the dialog leaks and keeps the canvas alive. 两种结局都释放，否则对话框泄漏并使画布无法释放。
 	gpDlg.confirmed.connect(gpDlg.queue_free)
 	gpDlg.popup_hide.connect(gpDlg.queue_free)
 

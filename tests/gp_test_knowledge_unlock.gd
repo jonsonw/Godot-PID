@@ -323,3 +323,104 @@ func gpTestPanelLockedBB() -> void:
 	gpCheck(not gpBB.contains("机密"), "locked face hides the body / 锁态隐藏正文")
 	gpCheck(gpBB.contains(I18n.gpTr("codex.panel_locked_hint")),
 		"locked face carries the unlock hint / 锁态携带解锁提示")
+	# W20 stage 1: a card's OWN unlock_hint wins over the generic placement hint (milestone
+	# cards unlock by behavior, not placement).
+	# W20 阶段 1：卡自带的 unlock_hint 胜过通用放置提示（成就卡靠行为解锁，而非放置）。
+	var gpMilestone: Dictionary = {"id": "m-1", "tier": "verified",
+		"title": {"zh": "首存", "en": "First Save"},
+		"summary": {"zh": "s", "en": "s"}, "principle": {"zh": "p", "en": "p"},
+		"unlock_hint": {"zh": "首次保存后解锁", "en": "Unlocks after first save"}}
+	var gpHintBB: String = GPKnowledgeCardPanel.gpLockedBB(gpMilestone, "zh")
+	gpCheck(gpHintBB.contains("首次保存后解锁"),
+		"unlock_hint overrides the generic hint / unlock_hint 覆盖通用提示")
+	gpCheck(not gpHintBB.contains(I18n.gpTr("codex.panel_locked_hint")),
+		"generic hint absent when unlock_hint present / 有 unlock_hint 时无通用提示")
+
+
+# ---------------------------------------------------------------------------
+# W20 stage 1: milestone unlock loop / W20 阶段 1：里程碑解锁闭环
+# ---------------------------------------------------------------------------
+
+func gpTestMilestoneCardIdsExistInBuiltinPack() -> void:
+	var gpPack: GPKnowledgePack = GPKnowledgePack.gpFromDict(GPKnowledgePackCore.gpPackDict())
+	for gpM: String in GPKnowledgeMilestones.GP_MILESTONE_CARDS.keys():
+		var gpCardId: String = GPKnowledgeMilestones.gpCardIdFor(gpM)
+		gpCheck(gpCardId != "" and gpPack.gpCardById(gpCardId) != {},
+			"milestone %s maps to a builtin card / 里程碑 %s 映射到内置卡" % [gpM, gpM])
+
+
+func gpTestMilestoneCardsNeverMatchRealDefs() -> void:
+	# The milestone cards' ONLY match category is "milestone" — no shipped def carries it, so
+	# the placement funnel can never unlock them (behavior is the only path).
+	# 成就卡的唯一匹配类别是 "milestone" —— 随包 def 无一携带，放置漏斗永远解锁不了
+	#（行为是唯一路径）。
+	var gpAll: Array = GPKnowledgePack.gpFromDict(
+			GPKnowledgePackCore.gpPackDict()).gpCards()
+	var gpCards: Array = []
+	for gpC in gpAll:
+		if str((gpC as Dictionary).get("id", "")).begins_with("k-core-milestone"):
+			gpCards.append(gpC)
+	for gpD in GPSymbolLibrary.gpDefaultDefs():
+		var gpPayload: Dictionary = {"category": str(gpD.gpCategory),
+				"display_name": str(gpD.gpDisplayName)}
+		gpEq(GPKnowledgePack.gpResolveCardId(gpPayload, gpCards), "",
+			"placement never resolves a milestone card / 放置永不解析到成就卡")
+
+
+func gpTestMilestoneUnlockIdempotent() -> void:
+	# Snapshot + restore: gpUnlock persists via Settings.gpSave(), so the test MUST restore
+	# the user's real collection afterwards (no test residue in settings.cfg).
+	# 快照 + 还原：gpUnlock 经 Settings.gpSave() 持久化，测试后**必须**还原用户真实收集
+	#（settings.cfg 零测试残留）。
+	var gpSnapUnlocked: Array[String] = Settings.gpUnlockedCards.duplicate()
+	var gpSnapUnseen: Array[String] = Settings.gpCodexUnseen.duplicate()
+	var gpCardId: String = GPKnowledgeMilestones.gpCardIdFor(
+			GPKnowledgeMilestones.GP_M_SAVE)
+	if Settings.gpUnlockedCards.has(gpCardId):
+		Settings.gpUnlockedCards.erase(gpCardId)
+	GPKnowledgeMilestones.gpUnlock(GPKnowledgeMilestones.GP_M_SAVE)
+	gpCheck(Settings.gpUnlockedCards.has(gpCardId),
+		"first save milestone unlocks its card / 首存里程碑解锁其卡")
+	gpCheck(Settings.gpCodexUnseen.has(gpCardId),
+		"milestone unlock marks the card unseen / 里程碑解锁同时标记未读")
+	var gpCountAfterFirst: int = Settings.gpUnlockedCards.count(gpCardId)
+	GPKnowledgeMilestones.gpUnlock(GPKnowledgeMilestones.GP_M_SAVE)
+	gpEq(Settings.gpUnlockedCards.count(gpCardId), gpCountAfterFirst,
+		"refiring the milestone is a no-op / 重复触发里程碑为无操作")
+	# Unknown milestone: silent no-op on BOTH state lists.
+	# 未知里程碑：两个状态清单都是静默无操作。
+	var gpSizeU: int = Settings.gpUnlockedCards.size()
+	var gpSizeS: int = Settings.gpCodexUnseen.size()
+	GPKnowledgeMilestones.gpUnlock("definitely_not_a_milestone")
+	gpEq(Settings.gpUnlockedCards.size(), gpSizeU, "unknown milestone: no unlock / 未知里程碑：不解锁")
+	gpEq(Settings.gpCodexUnseen.size(), gpSizeS, "unknown milestone: no unseen / 未知里程碑：不标未读")
+	# Restore the user's real collection state. / 还原用户真实收集状态。
+	Settings.gpUnlockedCards = gpSnapUnlocked
+	Settings.gpCodexUnseen = gpSnapUnseen
+	Settings.gpSave()
+
+
+func gpTestBuiltinArchetypePins() -> void:
+	# The builtin pack's archetype wiring: explicit fields WIN over the category map, and an
+	# explicit UNREGISTERED declaration is the honest blank (never a borrowed fake animation).
+	# 内置包的原型接线：显式字段**恒优先**于类别映射，显式**未注册**声明 = 诚实空白
+	#（绝不借假动画）。
+	var gpPack: GPKnowledgePack = GPKnowledgePack.gpFromDict(GPKnowledgePackCore.gpPackDict())
+	gpEq(GPCodexAnimArchetypes.gpArchetypeForCard(
+			gpPack.gpCardById("k-core-check-valve")), GPCodexAnimArchetypes.GP_CHECK,
+		"check valve card rides the CHECK archetype / 止回阀卡走 check 原型（非类别映射的 gate）")
+	gpEq(GPCodexAnimArchetypes.gpArchetypeForCard(
+			gpPack.gpCardById("k-core-centrifugal-pump")), GPCodexAnimArchetypes.GP_PUMP,
+		"centrifugal pump card rides the PUMP archetype / 离心泵卡走 pump 原型")
+	gpEq(GPCodexAnimArchetypes.gpArchetypeForCard(
+			gpPack.gpCardById("k-core-reciprocating-pump")), "",
+		"reciprocating pump: explicit unregistered archetype = honest blank / 往复泵：显式未注册原型 = 诚实空白")
+	# The new symbol cards must resolve against their REAL shipped defs (the collection loop
+	# is only real when the match rules hit the shipped library).
+	# 新符号卡必须能对**真实随包 def** 解析（匹配规则命中随包库，收集闭环才算真）。
+	for gpPair: Array in [["k-core-globe-valve", "截止阀"], ["k-core-butterfly-valve", "蝶阀"],
+			["k-core-floating-head-exchanger", "浮头式管束换热器"],
+			["k-core-plate-exchanger", "板式换热器"], ["k-core-reciprocating-pump", "往复泵"]]:
+		var gpPayload: Dictionary = {"category": "general", "display_name": str(gpPair[1])}
+		gpEq(GPKnowledgePack.gpResolveCardId(gpPayload, gpPack.gpCards()), str(gpPair[0]),
+			"%s resolves from its shipped display name / %s 按随包显示名解析" % [gpPair[0], gpPair[1]])

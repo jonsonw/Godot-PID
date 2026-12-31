@@ -204,6 +204,7 @@ func _gpSyncSymbolViews(gpSelection: Array[String], gpConnectFrom: String,
  # 故 gpUpdateTransform() 执行时图必须已就位。
 			gpV.gpGraph = gpGraph
 			gpV.gpDefLookupCb = _gpLookupDef
+			gpV.gpZoom = gpZoom
 			gpV.gpSetMotionEnabled(gpStyle == null or gpStyle.gpMotionEnabled)
 			var gpMoved: bool = gpV.gpUpdateTransform()
  # The definition drives the painted geometry, so a rebind needs a repaint of BOTH
@@ -222,6 +223,7 @@ func _gpSyncSymbolViews(gpSelection: Array[String], gpConnectFrom: String,
 			var gpDef: GPSymbolDef = gpDefFor(gpN.gpSymbolId)
 			gpV.gpInit(gpN, gpDef, gpGraph, _gpLookupDef)
 			gpV.gpStyle = gpStyle
+			gpV.gpZoom = gpZoom
 			gpV.gpSetMotionEnabled(gpStyle == null or gpStyle.gpMotionEnabled)
 			# Tags are text: oversample them for the camera scale so an N mm tag is rasterised at
 			# its on-screen size instead of being magnified from N pixels. The property is an ENUM

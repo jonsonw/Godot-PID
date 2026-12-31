@@ -217,10 +217,42 @@ func gpDrawOverlay(gpCv: CanvasItem) -> void:
 	var gpEp: Vector2 = gpCv.gpScreenFromWorld(gpEnd.get("pos", Vector2.ZERO))
 	if GPSnapResolver.gpIsPort(gpEnd):
 		gpCv.draw_circle(gpEp, 5.0, Color(0.35, 0.85, 0.95, 0.55))
+	# Inc 5 D — cursor flow-glow: a soft breathing halo riding the live cursor end, the
+	# "connection in progress" tell (DSP-style). Reuses GP_SEL_OUTLINE — zero new colours.
+	# 增量5 D —— 光标流光：随行进光标端点呼吸的柔光晕，提示「连线进行中」（戴森球计划式）。
+	# 复用 GP_SEL_OUTLINE —— 零新配色。
+	# NO self-driven animation loop: a queue_redraw armed from inside _draw is consumed by the
+	# in-progress pass, and a deferred re-arm amplifies in headless (message-queue OOM, GUT
+	# 2026-12-30). The glow rides the redraws the gesture already causes (every cursor move);
+	# while the mouse rests, the last frame persists on screen — the halo stays visible.
+	# **不做**自驱动动画回路：_draw 内排队的重绘会被本次绘制消费，延迟重排在 headless 下
+	# 会放大（消息队列 OOM，GUT 2026-12-30）。光晕搭乘手势本就触发的重绘（每次光标移动）；
+	# 鼠标静止时最后一帧留存屏上 —— 光晕保持可见。
+	var gpGlow: Color = GPEdgeStyle.GP_SEL_OUTLINE
+	# Motion-gated: switch OFF -> a static halo at mid-phase (zero animation).
+	# 受动效总开关：关闭时画中值静态光晕（零动画）。
+	var gpBreath: float = 0.5
+	if Settings.gpMotionEnabled:
+		gpBreath = gpBreathPhase(Time.get_ticks_msec())
+	gpGlow.a = 0.18 + 0.30 * gpBreath
+	gpCv.draw_circle(gpEp, 14.0, gpGlow)
+	gpGlow.a = 0.35 + 0.45 * gpBreath
+	gpCv.draw_circle(gpEp, 5.5, gpGlow)
+	var gpCore: Color = GPEdgeStyle.GP_SEL_OUTLINE.lightened(0.35)
+	gpCore.a = 0.1 + 0.8 * gpBreath
+	gpCv.draw_circle(gpEp, 2.5, gpCore)
 
 
 func gpCursor() -> int:
 	return Input.CURSOR_CROSS
+
+
+# Breath phase of the cursor glow in [0, 1] — a 1.6 Hz sine over the epoch clock. Pure so the
+# shimmer rhythm is pinnable headlessly; the motion gate decides whether it is sampled at all.
+# 光标流光的呼吸相位，区间 [0, 1] —— 基于纪元时钟的 1.6Hz 正弦。纯函数使节奏可 headless 钉住；
+# 动效闸决定是否采样。
+static func gpBreathPhase(gpMsec: int) -> float:
+	return 0.5 + 0.5 * sin(TAU * 1.6 * gpMsec / 1000.0)
 
 
 # ============================ private ============================

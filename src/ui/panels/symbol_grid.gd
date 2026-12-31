@@ -30,6 +30,27 @@ const GP_V_SEP: float = 4.0
 # 就被排序。设置此值后，_gpCols() / _gpSort() 可直接使用真实停靠栏宽度。
 var gpAvailWidth: float = 0.0
 
+# SLOT MODE (2026-12-29, HUD track 2): game-inventory presentation — FIXED square slots
+# with a framed cell per symbol, instead of width-stretched tiles. The item itself is
+# untouched (it already draws a centered thumbnail and a hover fill); this grid only
+# changes the CELL geometry and paints the slot frame. Flipped per-grid by the HUD
+# coordinator; classic mode never sets it, so the dock look is unchanged there.
+# 槽格模式（2026-12-29，HUD 轨道2）：游戏背包式呈现 —— 每个图元一格**固定方形**带框槽格，
+# 替代拉伸铺满宽度的图块。条目自身不动（已居中绘制缩略图、悬停整格点亮）；本网格只改
+# 单元几何并绘制槽框。由 HUD 协调者逐格开启；经典模式从不置位，停靠栏观感不变。
+var gpSlotMode: bool = false
+
+# Slot edge in pixels (square). 46 px ≈ a Minecraft inventory slot at GUI scale 2 —
+# thumb stays legible and 3-4 slots fit a 160-px dock floor.
+# 槽格边长（像素，正方形）。46px ≈ GUI scale 2 下的我的世界背包槽；缩略图清晰，160px
+# 停靠栏下限内可排 3–4 格。
+const GP_SLOT_PX: float = 46.0
+
+# The slot frame (painted in _draw beneath the items). MC-style: darker floor, thin
+# light-top/dark-bottom bevel read at both light and dark chrome.
+# 槽框（在 _draw 中画在条目之下）。MC 式：深底 + 细亮上 / 暗下斜面边，明暗两主题均可读。
+var _gpSlotStyle: StyleBoxFlat = null
+
 
 # Tell the grid which width it should layout for.
 # 告诉网格应以哪个宽度进行布局。
@@ -55,6 +76,12 @@ func gpSetAvailWidth(gpW: float) -> void:
 # 单元格高度取自**唯一的度量拥有者**（GPSymbolPaletteItem）。网格绝不自行推导：此前它按
 # gpFontSize 自行推导、而条目按 gpSymbolFontSize 预留空间，二者不一致，导致类目重叠。
 func _gpCellSize() -> float:
+	# Slot mode: square cells — the SAME metric for width and height, so the pitch
+	# formulas in _gpCols / _get_minimum_size keep working unchanged.
+	# 槽格模式：正方形单元 —— 宽高取**同一**度量，_gpCols / _get_minimum_size 的步距
+	# 公式无需改动。
+	if gpSlotMode:
+		return GP_SLOT_PX
 	return GPSymbolPaletteItem.gpCellHeight(Settings.gpFontSize)
 
 
@@ -118,6 +145,26 @@ func _gpVisibleChildren() -> Array[Control]:
 func _notification(gpWhat: int) -> void:
 	if gpWhat == NOTIFICATION_SORT_CHILDREN:
 		_gpSort()
+	elif gpWhat == NOTIFICATION_DRAW:
+		_gpDrawSlots()
+
+
+# Slot mode only: paint one framed cell beneath every visible item (MC inventory look).
+# The stylebox is built lazily so the theme never has to exist at construction time.
+# 仅槽格模式：在每个可见条目之下绘制一格带框槽格（MC 背包观感）。样式盒惰性构建，
+# 构造期无需任何主题存在。
+func _gpDrawSlots() -> void:
+	if not gpSlotMode:
+		return
+	if _gpSlotStyle == null:
+		_gpSlotStyle = StyleBoxFlat.new()
+		var gpTint: Color = GPChromeStyle.GP_DOCK_BG
+		_gpSlotStyle.bg_color = Color(gpTint.r, gpTint.g, gpTint.b, 0.55)
+		_gpSlotStyle.border_color = GPChromeStyle.GP_BORDER
+		_gpSlotStyle.set_border_width_all(1)
+		_gpSlotStyle.set_corner_radius_all(4)
+	for gpC in _gpVisibleChildren():
+		draw_style_box(_gpSlotStyle, Rect2(gpC.position, gpC.size))
 
 
 # Place every visible child on a column-major grid, stretching each cell to fill
@@ -139,6 +186,12 @@ func _gpSort() -> void:
 	else:
 		gpAvail = maxf(gpAvail, gpMinWidth)
 	var gpCw: float = (gpAvail - GP_H_SEP * float(gpCols - 1)) / float(gpCols)
+	# Slot mode: FIXED square cells — no width stretching (that stretching is the classic
+	# dock look; the inventory look needs uniform slots).
+	# 槽格模式：**固定**正方形单元 —— 不拉伸铺宽（拉伸是经典停靠栏观感；背包观感需要
+	# 均一槽格）。
+	if gpSlotMode:
+		gpCw = GP_SLOT_PX
 	gpCw = maxf(gpCw, 1.0)
 	for gpI in range(gpN):
 		var gpChild: Control = gpVisible[gpI]
@@ -147,3 +200,7 @@ func _gpSort() -> void:
 		var gpX: float = float(gpCol) * (gpCw + GP_H_SEP)
 		var gpY: float = float(gpRow) * (_gpCellSize() + GP_V_SEP)
 		fit_child_in_rect(gpChild, Rect2(gpX, gpY, gpCw, _gpCellSize()))
+	# Slots are painted in _draw beneath the children — repaint after every re-sort.
+	# 槽框在 _draw 中画于子项之下 —— 每次重排后重绘。
+	if gpSlotMode:
+		queue_redraw()

@@ -55,11 +55,16 @@ func gpOnBodyDragged(_gpOffset: int) -> void:
 	if gpCur.size() < 2:
 		return
 	# Left splitter: its offset IS the left-dock width. Feed the new width to the palette
-	# grid so it recomputes its column count immediately.
-	# 左分隔条：偏移即左栏宽度。把新宽度传给图元网格，使其立即重算列数。
+	# grid so it recomputes its column count immediately. In HUD mode the dock lives in a
+	# free-floating panel: the split's stored width is stale there, and a forced reflow
+	# would pin the palette columns to it (the live chain is gpListRoot.resized instead).
+	# 左分隔条：偏移即左栏宽度。把新宽度传给图元网格，使其立即重算列数。HUD 模式下左栏
+	# 住在自由浮动面板里，分隔条的存储宽度已过期 —— 强制重排会把列数钉死在旧宽度上
+	#（HUD 的活链路是 gpListRoot.resized）。
 	gpHost.gpLeftWidthPx = clampf(float(gpCur[0]), GPShellHost.GP_LEFT_MIN,
 		gpBW - GPShellHost.GP_RIGHT_MIN - 80.0)
-	if gpHost.gpLeftDock != null and gpHost.gpLeftDock.has_method("gpReflow"):
+	if not Settings.gpHudMode and gpHost.gpLeftDock != null \
+			and gpHost.gpLeftDock.has_method("gpReflow"):
 		gpHost.gpLeftDock.gpReflow(gpHost.gpLeftWidthPx)
 	# Right splitter: its offset is the left+center span, so right width = body - offset.
 	# 右分隔条：偏移即左+中跨度，故右栏宽度 = 主体宽度 - 偏移。
@@ -119,7 +124,10 @@ func gpApplySplits() -> void:
 	# above gpL (otherwise a wide grid min would lock the dock at its old width).
 	# 先把图元网格最小宽钉到目标左栏宽，使左停靠栏合并最小宽等于 gpL、分隔条不会被
 	# 钳到 gpL 以上（否则网格的旧大最小宽会把停靠栏锁在旧宽度）。
-	if gpHost.gpLeftDock != null and gpHost.gpLeftDock.has_method("gpReflow"):
+	# HUD mode: skip the forced reflow — same stale-width trap as gpOnBodyDragged above.
+	# HUD 模式：跳过强制重排 —— 与上方 gpOnBodyDragged 同一款过期宽度陷阱。
+	if not Settings.gpHudMode and gpHost.gpLeftDock != null \
+			and gpHost.gpLeftDock.has_method("gpReflow"):
 		gpHost.gpLeftDock.gpReflow(gpL)
 	# Split 0 sits at the left dock's right edge; split 1 sits one right-dock
 	# width back from the body's right edge, leaving the center to fill the gap.

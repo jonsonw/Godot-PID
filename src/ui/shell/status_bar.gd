@@ -15,6 +15,29 @@ signal gpChangePasswordRequested
 
 var _gpUserChip: Button
 
+# Transient-message fade driver (phase 5 inc 2): restarted on every gpPulseState().
+# 瞬态消息淡出驱动（阶段5 增量2）：每次 gpPulseState() 重启。
+var _gpStateTween: Tween = null
+
+
+# One-shot state-message pulse (phase 5 inc 2): every status update restores FULL alpha,
+# holds ~2s for reading, then fades to a dim 0.45 — transient messages recede instead of
+# lingering as permanent noise; continuous labels (zoom / coords) are never touched.
+# Low-intensity by design (§6b): motion is a plain property tween, never a dialog.
+# 状态消息一次性脉冲（阶段5 增量2）：每次状态更新恢复**全亮**，停留约 2s 供阅读后淡至
+# 0.45 半暗 —— 瞬态消息自行退后而非永久残留；连续信息（缩放 / 坐标）绝不受影响。
+# 低强度是设计要求（§6b）：动效只是普通属性补间，绝不弹窗。
+func gpPulseState() -> void:
+	var gpState: Label = get_node_or_null(NodePath("StateLabel")) as Label
+	if gpState == null:
+		return
+	if _gpStateTween != null and _gpStateTween.is_valid():
+		_gpStateTween.kill()
+	gpState.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	_gpStateTween = create_tween()
+	_gpStateTween.tween_interval(2.0)
+	_gpStateTween.tween_property(gpState, "modulate:a", 0.45, 0.8)
+
 
 func _ready() -> void:
 	add_to_group(GP_GROUP)

@@ -7,14 +7,11 @@ extends GPShellHost
 # 主场景控制器：**只做装配**。CAD 风格布局（顶部菜单 / 左侧图元库 / 中心画布 / 右侧属性标签页 /
 # 底部状态栏）固化于 main.tscn。本脚本把静态节点接起来、构建协调者、并注入动态内容。
 #
-# WHAT STAYED / 留下了什么：
-# Only what the ROOT alone touches: its own furniture (outline / backpack / DRC panel / DRC
-# dialog / rule scheduler / rule overlay) and the cross-sheet controller it assembles. Every
-# member a coordinator reaches now lives in GPShellHost, so this file cannot silently become
-# the API again — an undeclared reach is a parse error, not a code review miss.
-# 只留**根类独享**的东西：它自己的陈设（大纲 / 背包 / DRC 面板 / DRC 弹窗 / 规则调度器 /
-# 规则角标）以及它装配的跨图纸控制器。协调者会触达的每个成员现在都在 GPShellHost 里，
-# 故本文件不可能再次悄悄变成 API —— 未声明的伸手是解析错误，而不是评审疏忽。
+# WHAT STAYED / 留下了什么：只留**根类独享**的陈设（大纲 / 背包 / DRC 面板 / DRC 弹窗 /
+# 规则调度器 / 规则角标）与它装配的跨图纸控制器。协调者触达的成员都在 GPShellHost，
+# 未声明的伸手是解析错误，而不是评审疏忽（contract rule 1）。
+# Only root-private furniture stays here; every member a coordinator reaches lives in
+# GPShellHost — an undeclared reach is a parse error, not a review miss.
 #
 # Coding rule: every variable declares its type explicitly.
 # 编码规范：所有变量均显式声明类型。
@@ -77,24 +74,27 @@ func _ready() -> void:
 	_gpAssembleMenu()
 	_gpAssembleFileDialog()
 	_gpBindWindowSignals()
+	# HUD（2026-12-29，轨道2）：协调者自 _ready 自装配（重挂载双栏/状态为 HUD 浮层、隐藏经典行、
+	# 窄 Callable 接管背包切换）。放最后——它移动上文取得的节点；gpHudMode=false 时为空操作。
+	# HUD (track 2): the coordinator self-assembles from _ready; LAST, for it moves nodes above.
+	var gpHudCoord: GPHudCoordinator = GPHudCoordinator.new()
+	# ⚠️ Inject the seam BEFORE add_child: the coordinator's _ready runs synchronously
+	# inside add_child and wires gpBagRequested only when the Callable is already valid.
+	# ⚠️ 缝口必须在 add_child **之前**注入：协调者的 _ready 在 add_child 内同步执行，
+	# 只有 Callable 已有效才接线 gpBagRequested（先加后注 = 背包按钮永无响应）。
+	gpHudCoord.gpBagToggle = Callable(self, "gpToggleBackpack")
+	add_child(gpHudCoord)
 
 
 # Owns the OS close guard + instantiates every coordinator. MUST run before the other
 # assembly steps, because all of them connect signals to these objects.
 # 负责 OS 关闭拦截 + 实例化全部协调者。必须先于其他装配步骤 —— 其余每步都要把信号连到这些对象上。
 func _gpAssembleCoordinators() -> void:
-	# 武装关闭拦截：接管 OS 关闭请求，使窗口不会自行退出。下方的
-	# _notification(NOTIFICATION_WM_CLOSE_REQUEST) 才拥有决定权（干净→退出，
-	# 脏→三选一）。缺此一行，引擎会在派发通知后立刻退出，未保存对话框虽被创建却
-	# 永无机会显示，改动被静默丢失。
-	# Intercept the OS window-close via the root Window's close_requested signal (the
-	# reliable, signal-based path in Godot 4). A plain _notification(NOTIFICATION_WM_CLOSE_
-	# REQUEST) on a Control root is NOT reliably delivered, so the three-way dialog would
-	# never appear on a red-X click.
-	# 用根 Window 的 close_requested 信号拦截 OS 关闭（Godot 4 中可靠、基于信号的做法）。
-	# 在 Control 根上用 _notification(NOTIFICATION_WM_CLOSE_REQUEST) 并不可靠地送达，
-	# 红叉点击时三选一对话框因此从不出现。close_requested 在真正的 Window 上触发，
-	# 由我们决定（干净→退出，脏→三选一）而非引擎自退。
+	# 武装关闭拦截（auto_accept_quit=false）：红叉走根 Window 的 close_requested 信号
+	# 而非 _notification（Control 根上后者不可靠送达），三选一对话框才有机会出现、
+	# 改动才不会静默丢失（干净→退出，脏→三选一）。
+	# Arm the close guard: intercept via the root Window's close_requested (a _notification
+	# on a Control root is not reliably delivered) so the three-way dialog ever shows.
 	get_tree().auto_accept_quit = false
 	gpFileCoord = GPFileCoordinator.new()
 	gpFileCoord.gpHost = self

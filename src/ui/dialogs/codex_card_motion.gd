@@ -86,6 +86,14 @@ static func gpPlayEntrance(gpGroups: Array) -> void:
 	for gpGroup in gpGroups:
 		var gpIdx: int = 0
 		for gpW in gpGroup as Array:
+			# A widget may have been FREED between the builder call and this deferred
+			# tree-enter (suite teardowns); skip it but KEEP its beat so the rhythm
+			# and the pin positions of later cards never move.
+			# 控件可能在构建调用与本延迟入树之间已被释放（套件清理）；跳过但**保留节拍**，
+			# 后续卡片的节奏与钉面绝不动。
+			if not is_instance_valid(gpW):
+				gpIdx += 1
+				continue
 			var gpCard: Control = gpW as Control
 			if gpCard != null and gpCard.is_inside_tree():
 				_gpKill(gpCard)

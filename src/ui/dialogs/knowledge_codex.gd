@@ -127,6 +127,9 @@ static func gpBuildContent(gpPacks: Array[GPKnowledgePack], gpSkipped: PackedStr
 	var gpHead: Label = Label.new()
 	gpHead.text = I18n.gpTr("codex.count") % [gpCount, gpPacks.size()]
 	gpV.add_child(gpHead)
+	# W20 stage 1: the completion header (overall collected / total + incentive hint).
+	# W20 阶段 1：完成度头（总已收 / 总数 + 收集激励提示）。
+	GPCodexProgress.gpAddHeader(gpV, gpEntries)
 
 	# Empty state: honest "nothing installed" + where packs live. Never a blank window.
 	# 空态：诚实的「什么都没装」+ 卡包落点。绝不开天窗。
@@ -215,7 +218,7 @@ static func gpBuildContent(gpPacks: Array[GPKnowledgePack], gpSkipped: PackedStr
 	for gpCat: String in gpCatOrder:
 		var gpArr: Array = gpCatCards.get(gpCat, []) as Array
 		var gpPackHead: Label = Label.new()
-		gpPackHead.text = I18n.gpTr("codex.pack_label") % [_gpCategoryLabel(gpCat), gpArr.size()]
+		gpPackHead.text = GPCodexProgress.gpPackHeadText(gpCat, gpArr, gpEntries)
 		gpSections.add_child(gpPackHead)
 		var gpGrid: GridContainer = GridContainer.new()
 		gpGrid.columns = 4
@@ -283,13 +286,6 @@ static func gpBuildContent(gpPacks: Array[GPKnowledgePack], gpSkipped: PackedStr
 	gpLocateBtn.pressed.connect(_gpOnLocate.bind(gpHost, gpWidgets, gpEntries, gpLocateInfo))
 	_gpAddSkippedFooter(gpV, gpSkipped)
 	return gpRoot
-
-
-# The localized label of a match category; an unknown key falls back to the KEY ITSELF
-# (honest — never a made-up name for a category we do not know).
-# 匹配类别的本地化标签；未知键回退为**键名本身**（诚实 —— 绝不给我们不认识的类别编名字）。
-static func _gpCategoryLabel(gpCat: String) -> String:
-	return I18n.gpTr("codex.cat_%s" % gpCat, gpCat)
 
 
 # Reverse lookup: the FIRST library def (load order) that matches THIS card's rules. The match

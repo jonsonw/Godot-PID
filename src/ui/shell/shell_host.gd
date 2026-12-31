@@ -290,8 +290,7 @@ var gpStateArgs: Array = []
 # GPMainWindow three-line copies, minus the copies. 兄弟中继：问外壳，外壳作答，无拷贝。
 
 
-# Set the status bar text by i18n key and optional format arguments; formatting runs only when
-# the %s counts match (mismatched callers degrade to plain text, 2026-12-10).
+# Set the status bar text by i18n key + optional format args; formatting runs only when the %s counts match (mismatched callers degrade to plain text, 2026-12-10).
 # 经 i18n 键与可选参数设置状态栏文本；仅 %s 数一致时格式化（不匹配的调用降级纯文本，2026-12-10）。
 func gpSetState(gpKey: String, gpArgs: Array = []) -> void:
 	gpStateKey = gpKey
@@ -301,6 +300,10 @@ func gpSetState(gpKey: String, gpArgs: Array = []) -> void:
 		gpStateLabel.text = gpFmt % gpArgs
 	else:
 		gpStateLabel.text = gpFmt
+	# 阶段5 增量2：每条瞬态消息触发淡出脉冲（恢复全亮 → 渐暗）。/ Phase 5 inc 2: pulse the fade on every transient message.
+	var gpBar: GPStatusBar = gpStatusBarChip()
+	if gpBar != null:
+		gpBar.gpPulseState()
 
 
 # The persistent status-bar user chip (v1.3.1), found by GROUP — the contract point the

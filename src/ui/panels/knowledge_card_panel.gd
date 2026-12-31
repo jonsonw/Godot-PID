@@ -167,9 +167,17 @@ static func gpLockedBB(gpCard: Dictionary, gpLang: String) -> String:
 	var gpTitle: String = GPKnowledgePack.gpText(
 			gpCard.get("title", {}) as Dictionary, gpLang)
 	var gpTier: String = str(gpCard.get("tier", ""))
+	# The hint honours the card's own "unlock_hint" (milestone cards unlock by BEHAVIOR,
+	# not placement — W20 stage 1); the generic placement hint is the fallback.
+	# 提示优先用卡自带的 "unlock_hint"（成就卡靠**行为**解锁而非放置 —— W20 阶段 1）；
+	# 通用放置提示为缺省回退。
+	var gpHint: String = GPKnowledgePack.gpText(
+			gpCard.get("unlock_hint", {}) as Dictionary, gpLang)
+	if gpHint == "":
+		gpHint = I18n.gpTr("codex.panel_locked_hint")
 	return "[b]%s[/b]\n%s %s\n\n[i]%s[/i]" % [gpTitle,
 			GPKnowledgeCodex.gpTierGem(gpTier), GPKnowledgeCodex.gpTierLabel(gpTier),
-			I18n.gpTr("codex.panel_locked_hint")]
+			gpHint]
 
 
 func _gpFindCard(gpPacks: Array, gpCardId: String) -> Dictionary:

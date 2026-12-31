@@ -200,7 +200,40 @@ static func gpPopupFitted(
 	if gpWin == null:
 		return
 	gpApply(gpWin, gpHost, gpMinLogical, gpMaxLogical, true, gpFrac)
+	if gpWin.exclusive:
+		gpReleaseExclusiveSeat(gpWin.get_window())
 	gpWin.popup_centered_clamped(gpWin.size, GP_MAX_FRAC)
+
+
+# ADR-48 single exclusive seat / ADR-48 单一 exclusive 子窗口席位。
+# The engine allows ONE exclusive child per parent Window, and every AcceptDialog /
+# ConfirmationDialog claims that seat by DEFAULT (probe: exclusive=true). When a second
+# dialog pops while an older one still holds the seat the engine errors out ("parent
+# window already has another exclusive child", 2026-12-30 user log: line attrs vs the
+# canvas refuse-drop notice). The popup entries below therefore HAND THE SEAT OVER:
+# whoever currently holds it is demoted to non-exclusive (stays visible, only loses the
+# modal input lock) before the new dialog claims it -- exactly the handover ADR-48
+# prescribes ("交接须先 exclusive=false").
+# 引擎允许每个父窗口只有一个 exclusive 子窗口，而所有 AcceptDialog / ConfirmationDialog
+# 默认都会申请该席位（探针实测 exclusive=true）。旧席位未释放时第二个对话框弹出会触发引擎
+# 报错（2026-12-30 用户日志：线属性面板 vs 画布「端口不足」提示）。故弹出入口先做席位交接：
+# 把现持席位者降级为非 exclusive（保持可见，仅失去模态输入锁），再由新对话框接管——
+# 正是 ADR-48 规定的交接语义。
+static func gpReleaseExclusiveSeat(gpHost: Window) -> void:
+	if gpHost == null:
+		return
+	var gpStack: Array[Node] = [gpHost]
+	while not gpStack.is_empty():
+		var gpN: Node = gpStack.pop_back()
+		for gpChild in gpN.get_children():
+			gpStack.push_back(gpChild)
+		# The host itself is the parent window, not a candidate seat holder.
+		# 宿主自身是父窗口，不是席位候选。
+		if gpN == gpHost:
+			continue
+		var gpWin: Window = gpN as Window
+		if gpWin != null and gpWin.visible and gpWin.exclusive:
+			gpWin.exclusive = false
 
 
 # Show a dialog sized to its CONTENT (ADR-37), clamped to a comfortable logical range and to the
@@ -234,6 +267,11 @@ static func gpPopupContentFitted(gpWin: Window, gpHost: Window, gpMinLogical: Ve
 	var gpContent: Vector2i = gpToWindowUnits(gpWin, gpWin.get_contents_minimum_size())
 	var gpWant: Vector2i = gpContentSize(gpContent, gpCeil, gpFloor, gpTop)
 	gpWin.size = gpWant
+	# Only when THIS dialog will claim the seat may we demote the current holder; a
+	# non-exclusive dialog must not silently unmodal anyone.
+	# 只有当本对话框将要申请席位时才降级现持者；非 exclusive 对话框不得悄悄解除他人模态。
+	if gpWin.exclusive:
+		gpReleaseExclusiveSeat(gpWin.get_window())
 	gpWin.popup_centered_clamped(gpWant, GP_MAX_FRAC)
 
 

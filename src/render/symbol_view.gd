@@ -130,18 +130,11 @@ func gpUpdateTransform() -> bool:
 	return _gpUpdateTransform()
 
 
-# Repaint BOTH layers: this node paints the label, the body child paints the glyph and the
-# ports. Without it, "overwrite a symbol definition" refreshes the label but leaves the old
-# geometry on screen.
-# 重绘「两层」：本节点画标签，body 子节点画字形与端口。少了它，「覆盖图元定义」
-# 只会刷新标签，而屏幕上仍留着旧几何。
-#
-# Why not override queue_redraw / 为何不覆写 queue_redraw：
-# Godot rejects it ("overrides a method from native class ... won't be called by the engine"),
-# and it would be a lie anyway: the engine would keep repainting only this node. An explicit
-# second entry point is honest about what it does.
-# Godot 会拒绝（"overrides a method from native class ... won't be called by the engine"），
-# 而且那样做本身就是假的：引擎仍只会重绘本节点。显式的第二个入口才如实表达其行为。
+# Repaint BOTH layers: this node paints the label, the body child paints glyph + ports — without
+# it, "overwrite a definition" refreshes the label but leaves stale geometry. NOT an override of
+# queue_redraw: Godot rejects native-class overrides and the engine would still repaint only this
+# node, so the explicit second entry is honest. / 重绘两层：本节点画标签，body 画字形与端口——否则
+# 覆盖定义只刷新标签而留旧几何。不覆写 queue_redraw：引擎拒绝且仍只重绘本节点，显式第二入口才诚实。
 func gpRepaint() -> void:
 	queue_redraw()
 	if _gpBody != null:
@@ -196,6 +189,11 @@ func _gpUpdateTransform() -> bool:
 func _draw() -> void:
 	if gpNode == null:
 		return
+	# Spawn ripple (inc 4 B): drawn BEFORE every early return below, so generators and no-label
+	# symbols celebrate too. Local origin = symbol centre. / 落位涟漪：画在下方一切早退之前，
+	# 生成器与无标签图元同样庆祝。局部原点即图元中心。
+	if _gpRippleT > 0.001:
+		GPEdgePainter.gpDrawBurst(self, Vector2.ZERO, _gpRippleT, gpZoom)
 	var gpLocale: String = gpStyle.gpLocale if gpStyle != null else "zh_CN"
 
 	# Stage 2 (D3): a GENERATOR:* definition's rendering is owned ENTIRELY by its generator
@@ -685,45 +683,39 @@ func _gpDrawCellTexts(gpCv: CanvasItem, gpCells: Array, gpScale: float) -> void:
 
 
 # ---- view-layer motion / 视图层动效 ----
-# Why motion lives in the VIEW and not in the graph / 为何动效放在视图而不放图里：
-# A drop pop or an alert pulse is a property of what the eye sees this second, not of the
-# drawing. Putting it into data would (a) turn every frame into a document change, (b) push
-# cosmetic state into undo steps and DEXPI exports, and (c) break the "same graph -> same bytes"
-# rule the exporters rely on. The animation therefore touches ONLY this node's `scale` and
-# `modulate`, neither of which takes part in gpToDict().
-# 落位回弹或告警脉冲是「此刻眼睛看到什么」的属性，不是图纸的属性。放进数据会：
-# (a) 把每一帧都变成文档变更；(b) 把装饰状态塞进撤销步与 DEXPI 导出；
-# (c) 破坏导出器依赖的「同一张图 → 同一份字节」。故动画只改本节点的 scale 与 modulate，
-# 二者都不参与 gpToDict()。
-# `_gpBody` is NOT animated on purpose: its scale carries the horizontal flip, and the binder
-# rewrites it on every sync, so a tween there would be overwritten mid-flight.
-# 刻意不动画 _gpBody：它的 scale 承载水平翻转，且绑定器每次同步都会重写，补间会被中途覆盖。
+# Why motion lives in the VIEW, not the graph: a pop or pulse is "what the eye sees this second",
+# not drawing data — into data it would (a) make every frame a document change, (b) push cosmetic
+# state into undo steps and DEXPI exports, (c) break "same graph -> same bytes". So animation
+# touches ONLY this node's `scale` and `modulate`. `_gpBody` is NOT animated on purpose: its
+# scale carries the horizontal flip and the binder rewrites it every sync.
+# 为何动效放视图而非图里：回弹/脉冲是「此刻眼睛看到什么」，不是图纸属性——进数据会 (a) 把每帧
+# 变成文档变更、(b) 把装饰态塞进撤销步与 DEXPI 导出、(c) 破坏「同图→同字节」。故动画只改本节点
+# 的 scale 与 modulate；_gpBody 刻意不动画——其 scale 承载翻转且绑定器每次同步都会重写。
 const GP_SPAWN_SEC: float = 0.16
 const GP_SPAWN_FROM: float = 0.92
+# Spawn ripple (inc 4 B, DSP-style): the ring keeps expanding 0.45s after the glyph settles. / 落位涟漪（增量4 B）：字形落定后圆环继续扩散 0.45s。
+const GP_RIPPLE_SEC: float = 0.45
 const GP_FLASH_IN_SEC: float = 0.10
 const GP_FLASH_OUT_SEC: float = 0.18
 const GP_FLASH_TINT: Color = Color(0.72, 0.88, 1.0, 1.0)
 const GP_ALERT_HALF_SEC: float = 0.5
 const GP_ALERT_ALPHA: float = 0.55
 
-# Whether this view may animate. Pushed from GPRenderStyle.gpMotionEnabled (data, not autoload).
-# 本视图是否允许播放动效。由 GPRenderStyle.gpMotionEnabled 推入（数据，而非读自动加载）。
+# May this view animate; pushed from GPRenderStyle.gpMotionEnabled (data, not autoload). / 是否允许动效；由渲染样式推入（数据，非读自动加载）。
 var gpMotionEnabled: bool = true
-
-# The one tween this view owns, so a new effect always replaces the old one instead of stacking.
-# 本视图唯一持有的补间，使新效果总是替换旧效果，而不是叠加。
+# The ONE tween this view owns: a new effect replaces the old instead of stacking. / 本视图唯一补间：新效果替换旧效果而非叠加。
 var _gpMotionTween: Tween = null
-
-# Whether an alert pulse is currently requested (survives a motion on/off toggle).
-# 当前是否被要求告警脉冲（跨动效开关保持）。
+# An alert pulse currently requested (survives a motion on/off toggle). / 当前是否被要求告警脉冲（跨动效开关保持）。
 var _gpAlertOn: bool = false
+# Canvas zoom (pushed by the binder every sync) — drives the screen-constant ripple. / 画布缩放（绑定器每次同步推入）——驱动屏幕恒定涟漪。
+var gpZoom: float = 1.0
+# Ripple phase: 1.0 right after gpPlaySpawn(), decaying to 0 (drives _draw's ring). / 涟漪相位：gpPlaySpawn() 后即 1.0 衰减至 0（驱动 _draw 圆环）。
+var _gpRippleT: float = 0.0
 
 
-# Enable / disable motion. Disabling MUST kill a running tween AND restore the animated
-# channels: otherwise turning the preference off freezes a symbol at the exact frame the tween
-# died on — a half-faded, slightly shrunk glyph that looks like a rendering bug.
-# 启用 / 禁用动效。禁用时**必须**停掉补间并复位动画通道：否则关掉偏好会把图元冻结在补间停止的
-# 那一帧 —— 一个半透明、略微缩小的字形，看起来就像渲染 bug。
+# Enable / disable motion. Disabling MUST kill a running tween AND restore the animated channels:
+# otherwise the toggle freezes a symbol mid-effect — a half-faded, shrunk glyph that reads as a bug.
+# 启用/禁用动效。禁用必须停补间并复位通道：否则切换把图元冻结在半途——半透明缩小的字形如渲染 bug。
 func gpSetMotionEnabled(gpOn: bool) -> void:
 	if gpMotionEnabled == gpOn:
 		return
@@ -736,28 +728,35 @@ func gpSetMotionEnabled(gpOn: bool) -> void:
 
 # One-shot pop when a symbol first appears. Skipped outside the tree: create_tween() binds to the
 # SceneTree, so calling it on a detached node is an engine error — and the headless suites build
-# views without a canvas.
-# 首次出现时的一次性回弹。不在树内时跳过：create_tween() 绑定 SceneTree，对游离节点调用是
-# 引擎错误 —— 而 headless 套件正是无画布地构造视图。
+# views without a canvas. / 首次出现时的一次性回弹。不在树内时跳过：create_tween() 绑定场景树，
+# 对游离节点调用是引擎错误——而 headless 套件正是无画布地构造视图。
 func gpPlaySpawn() -> void:
 	if not gpMotionEnabled or gpNode == null or not is_inside_tree():
 		return
 	_gpKillMotion()
 	scale = Vector2(GP_SPAWN_FROM, GP_SPAWN_FROM)
 	modulate = Color(1.0, 1.0, 1.0, 0.0)
+	# Frame-0 correctness: start state set DIRECTLY (same pattern as gpFlash) — a tween only
+	# steps next frame. / 第 0 帧正确性：起始态直接置位（与 gpFlash 同模式）——补间下一帧才步进。
+	_gpRippleT = 1.0
 	var gpT: Tween = create_tween()
 	_gpMotionTween = gpT
 	gpT.set_parallel(true)
 	gpT.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	gpT.tween_property(self, "scale", Vector2.ONE, GP_SPAWN_SEC)
 	gpT.tween_property(self, "modulate", Color.WHITE, GP_SPAWN_SEC)
+	# The ripple rides the SAME tween as a parallel member — one tween owner per view. / 涟漪搭同一条补间的并行成员——每视图一个补间持有者。
+	gpT.tween_method(_gpSetRipple, 1.0, 0.0, GP_RIPPLE_SEC)
 	gpT.chain().tween_callback(_gpOnMotionSettled)
 
 
-# One-shot flash: "the definition behind this instance just changed". Fires when a symbol is
-# re-saved, so every placed instance says so without a dialog.
-# 一次性闪光：「这个实例背后的定义刚变过」。图元重新保存时触发，使每个已放置实例都能表达这件事，
-# 而不必弹对话框。
+func _gpSetRipple(gpV: float) -> void:
+	_gpRippleT = gpV
+	queue_redraw()
+
+
+# One-shot flash: "the definition behind this instance just changed" — fires on a re-save so every
+# placed instance says so without a dialog. / 一次性闪光：定义刚变过——重存时触发，实例无需对话框即表达此事。
 func gpPlayFlash() -> void:
 	if not gpMotionEnabled or gpNode == null or not is_inside_tree() or _gpAlertOn:
 		return
@@ -769,10 +768,9 @@ func gpPlayFlash() -> void:
 	gpT.tween_callback(_gpOnMotionSettled)
 
 
-# Request / clear a repeating alert pulse (1 Hz). Nothing calls this yet by design: the DRC
-# engine (B1) is what will mark failing symbols, and it must not have to know about tweens.
-# 请求 / 清除 1Hz 的重复告警脉冲。目前刻意无人调用：将由 DRC 引擎（B1）标记不合格图元，
-# 而 DRC 不该知道补间的存在。
+# Request / clear a repeating 1 Hz alert pulse. Nothing calls this yet by design: the DRC engine
+# (B1) will mark failing symbols and must not know about tweens. / 请求/清除 1Hz 重复告警脉冲。
+# 刻意暂无调用者：将由 DRC 引擎（B1）标记不合格图元，而 DRC 不该知道补间的存在。
 func gpSetAlert(gpOn: bool) -> void:
 	if _gpAlertOn == gpOn:
 		return
@@ -783,9 +781,8 @@ func gpSetAlert(gpOn: bool) -> void:
 		_gpKillMotion()
 
 
-# Start the alert loop. Half-second fade out, half-second back — one full pulse per second, slow
-# enough to read as "attention" rather than "flicker".
-# 启动告警循环。半秒淡出、半秒回位 —— 每秒一次完整脉冲，慢到读作「注意」而非「闪烁」。
+# Start the alert loop: half-second fade out, half-second back — slow enough to read as
+# "attention" rather than "flicker". / 启动告警循环：半秒淡出、半秒回位——慢到读作「注意」而非「闪烁」。
 func _gpStartAlert() -> void:
 	_gpKillMotion()
 	var gpT: Tween = create_tween()
@@ -796,19 +793,22 @@ func _gpStartAlert() -> void:
 
 
 # Kill the tween and restore the animated channels, so a stopped effect can never leave the
-# symbol in a state that looks like a defect.
-# 停掉补间并复位动画通道，使停止的效果绝不会让图元停在一个看起来像缺陷的状态上。
+# symbol in a state that looks like a defect. / 停补间并复位动画通道：停止的效果绝不让图元停在看似缺陷的状态。
 func _gpKillMotion() -> void:
 	if _gpMotionTween != null and _gpMotionTween.is_valid():
 		_gpMotionTween.kill()
 	_gpMotionTween = null
 	scale = Vector2.ONE
 	modulate = Color.WHITE
+	# The ripple is an animated channel too — a killed tween must not freeze the ring. / 涟漪同为动画通道——补间被杀时圆环不得冻结。
+	if _gpRippleT != 0.0:
+		_gpRippleT = 0.0
+		queue_redraw()
 
 
 # Called when a one-shot effect finishes: drop the reference, but do NOT reset a loop's tint
-# (there is none to reset — a loop never finishes).
-# 一次性效果结束时调用：释放引用，但**不**复位循环的着色（循环根本不会结束，无需复位）。
+# (there is none to reset — a loop never finishes). / 一次性效果结束时调用：释放引用，但不复位
+# 循环的着色（循环根本不会结束，无需复位）。
 func _gpOnMotionSettled() -> void:
 	_gpMotionTween = null
 	if not _gpAlertOn:

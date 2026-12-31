@@ -475,6 +475,11 @@ func _gpOnConfirm() -> void:
 		return
 	GPSymbolLibrary.gpRegisterDefs(gpCanons)
 	gpImported.emit(gpFirstId)
+	# W20 stage 1: the first successful import unlocks the "first import" milestone card.
+	# No shell host here -> Settings-only persistence, honest (no bus, no fake toast).
+	# W20 阶段 1：首次成功导入解锁「首导」成就卡。此处无外壳宿主 -> 仅 Settings 持久化，
+	# 诚实（无总线、无伪造弹窗）。
+	GPKnowledgeMilestones.gpUnlock(GPKnowledgeMilestones.GP_M_IMPORT)
 	# Delayed close: one honest beat before the window goes away (same as the single dialog).
 	# 延迟关窗：窗口消失前一个如实的瞬间（与单文件对话框一致）。
 	_gpClosing = true
