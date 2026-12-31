@@ -35,15 +35,19 @@ GODOT="${BIN_DIR}/Godot_v${GODOT_VER}_linux.x86_64"
 "$GODOT" --headless --path . --export-release "Web" build/web/index.html
 
 # ---------------------------------------------------------------------
-# wasm 超出 Workers 静态资产单文件 25 MiB 硬限制（实测 38 MB）→ 走 R2：
-# 1) gzip 预压缩（38 MB -> ~10 MB）
+# wasm 超出 Workers 静态资产单文件 25 MiB 硬限制（实测 38 MB）→ 预压缩方案：
+# 1) gzip -9 压缩（38 MB -> ~10 MB），*.wasm.gz 低于 25 MiB 可入静态资产
 # 2) .assetsignore 排除原始 wasm（否则 wrangler deploy 校验阶段即失败）
-# 3) 上传 gzip 包到 R2 桶（worker.js 运行时流式转发并带 Content-Encoding）
+# 3) 客户端解压由 web_shell/index.html 的 fetch 补丁完成（DecompressionStream），
+#    ⚠️ 不要在服务端设 Content-Encoding——Workers 会剥离手动编码头（实测事故）
+# 4) 同步修正壳页 fileSizes（pck/wasm 体积随构建变化），保证进度条一致
 # ---------------------------------------------------------------------
-echo "[cf-build] 4/4 压缩 wasm 并上传 R2"
+echo "[cf-build] 4/4 压缩 wasm 并修正壳页体积"
 gzip -9 -c build/web/index.wasm > build/web/index.wasm.gz
 printf 'index.wasm\n' > build/web/.assetsignore
-npx wrangler r2 object put "godot-pid-assets/index.wasm.gz" --file build/web/index.wasm.gz --remote
+PCK_SIZE=$(wc -c < build/web/index.pck | tr -d ' ')
+WASM_GZ_SIZE=$(wc -c < build/web/index.wasm.gz | tr -d ' ')
+perl -pi -e "s/\"index\.pck\":\d+/\"index.pck\":$PCK_SIZE/; s/\"index\.wasm\":\d+/\"index.wasm\":$WASM_GZ_SIZE/" build/web/index.html
 ls -lh build/web/
 
 echo "[cf-build] 完成"

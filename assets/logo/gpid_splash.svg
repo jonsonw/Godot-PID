@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <!-- G-PID 启动画面字标（背景色由引擎 boot_splash/bg_color 提供，此图透明底） -->
+  <g fill="#e8eef4" font-family="'PingFang SC','Helvetica Neue',Arial,sans-serif">
+    <rect x="700" y="270" width="200" height="200" rx="28" fill="none" stroke="#38b2a3" stroke-width="14"/>
+    <circle cx="800" cy="370" r="52" fill="none" stroke="#e8eef4" stroke-width="12"/>
+    <line x1="800" y1="318" x2="800" y2="290" stroke="#e8eef4" stroke-width="12"/>
+    <line x1="748" y1="370" x2="776" y2="370" stroke="#e8eef4" stroke-width="12"/>
+    <text x="800" y="600" font-size="150" font-weight="700" text-anchor="middle" letter-spacing="6">G-PID</text>
+    <text x="800" y="670" font-size="42" fill="#9fb3c8" text-anchor="middle" letter-spacing="10">安全可信 AI · P&amp;ID 数据中枢</text>
+    <text x="800" y="730" font-size="30" fill="#5f7386" text-anchor="middle" letter-spacing="8">g-pid.com</text>
+  </g>
+</svg>

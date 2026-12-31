@@ -1,28 +1,20 @@
 {
   // =====================================================================
-  // Cloudflare Workers 部署配置（静态资产 + R2 混合）
-  // 链路：tools/cf_build_web.sh 导出 build/web/ 并 gzip wasm 上传 R2
+  // Cloudflare Workers 静态资产部署配置（纯静态，assets-only Worker）
+  // 链路：tools/cf_build_web.sh 导出 build/web/ 并 gzip wasm（.wasm.gz 入资产）
   //      → `npx wrangler deploy` 发布
-  // 路由：命中静态资产的请求直接返回（免费、不进 Worker）；
-  //      /index.wasm 超出资产单文件 25 MiB 硬限制，由 Worker 从 R2 流式转发。
+  // wasm 超限处理：原始 index.wasm 经 .assetsignore 排除；gzip 包 9.6MB < 25MiB
+  //      可入资产；客户端解压由 web_shell/index.html 的 fetch 补丁完成。
+  // 历史注记：R2 流式转发方案因 Workers 剥离手动 Content-Encoding 头而退役（实测事故）。
   // =====================================================================
   "name": "godot-pid",
   "compatibility_date": "2026-12-01",
-  // Worker 脚本：仅处理静态资产未命中的路径（当前只有 /index.wasm）
-  "main": "./worker.js",
   "assets": {
     // Godot Web 导出产物目录（index.wasm 经 .assetsignore 排除上传）
     "directory": "./build/web",
     // index.html 解析策略：/ 与 /index.html 自动归一
     "html_handling": "auto-trailing-slash",
-    // 未命中路径默认 404（实际由 worker.js 兜底）
+    // 未命中路径返回 404（Godot 单页应用无需 SPA 回退）
     "not_found_handling": "none"
-  },
-  "r2_buckets": [
-    // 存储 index.wasm.gz（绕过 25 MiB 资产限制）；桶需在仪表盘预先创建
-    {
-      "binding": "WASM_BUCKET",
-      "bucket_name": "godot-pid-assets"
-    }
-  ]
+  }
 }

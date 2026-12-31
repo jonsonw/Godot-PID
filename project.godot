@@ -19,6 +19,11 @@ config/description="基于 Godot 引擎的开源 P&ID（管道及仪表流程图
 config/version="0.1.0"
 run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
+config/icon="res://assets/logo/gpid_icon.png"
+boot_splash/bg_color=Color(0.043, 0.063, 0.09, 1)
+boot_splash/image="res://assets/logo/gpid_splash.png"
+boot_splash/show_image=true
+boot_splash/fullsize=false
 
 [autoload]
 

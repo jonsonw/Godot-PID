@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- G-PID 应用图标（深色圆角底 + 管道仪表图形 + 字标） -->
+  <rect width="512" height="512" rx="96" fill="#0b1218"/>
+  <g transform="translate(96,76)">
+    <rect x="60" y="0" width="200" height="200" rx="28" fill="none" stroke="#38b2a3" stroke-width="14"/>
+    <circle cx="160" cy="100" r="52" fill="none" stroke="#e8eef4" stroke-width="12"/>
+    <line x1="160" y1="48" x2="160" y2="20" stroke="#e8eef4" stroke-width="12"/>
+    <line x1="108" y1="100" x2="136" y2="100" stroke="#e8eef4" stroke-width="12"/>
+  </g>
+  <text x="256" y="440" fill="#e8eef4" font-size="96" font-weight="700" text-anchor="middle" letter-spacing="6" font-family="'PingFang SC','Helvetica Neue',Arial,sans-serif">G-PID</text>
+</svg>
