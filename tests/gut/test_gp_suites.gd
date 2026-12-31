@@ -142,7 +142,7 @@ const GP_METHOD_PREFIX: String = "gpTest"
 # 存在性镜像真实聚合 / 全幅嵌入钉 / 诚实占位 / 项目中心入口无 boot 根诚实无操作）。
 # （本常量统计 tests/gp_test_*.gd 的 GPGTest 套件；tests/gut/ 下的 GUT 原生套件
 # test_gp_*.gd —— 批次 3A 动效、批次 3B 材质 —— 不计入。）
-const GP_EXPECTED_SUITES: int = 155
+const GP_EXPECTED_SUITES: int = 156
 
 # Engine errors the legacy suites are *expected* to emit. GUT fails any test that leaves an
 # error unhandled, so these are marked handled explicitly (see _gpHandleExpectedErrors).

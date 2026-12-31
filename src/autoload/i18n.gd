@@ -630,6 +630,8 @@ const GP_STRINGS: Dictionary = {
 								 "en": "Library changed: %d symbol(s) differ from when this file was saved (%d instance(s) migrated, %d orphaned value(s) kept)" },
 	"lib.orphans_cleaned":     { "zh": "已清理 %d 项孤儿值", "en": "Discarded %d orphaned value(s)" },
 	"status.save_fail":        { "zh": "保存失败：%s",    "en": "Save failed: %s" },
+	"status.web_downloaded":   { "zh": "已触发浏览器下载：%s", "en": "Browser download started: %s" },
+	"status.web_pick_failed":  { "zh": "未选择文件或读取失败（%s）", "en": "No file selected, or reading failed (%s)" },
 	"status.revision_conflict": { "zh": "保存被拒绝：文件已被他人更新（修订不一致），请先「另存为」保留你的修改：%s", "en": "Save refused: the file was updated by someone else (revision mismatch). Use Save As to keep your changes: %s" },
 	"identity.login_title": { "zh": "登录 G-PID 工程", "en": "Sign in to G-PID Project" },
 	"identity.login_prompt": { "zh": "此工程为多人模式，请登录后继续。", "en": "This project is in multi-user mode; please sign in to continue." },
