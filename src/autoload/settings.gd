@@ -3,12 +3,11 @@ extends Node
 # Global settings singleton: persists font sizes / families / locale to user://settings.cfg
 # and applies them to the whole application. 全局设置单例：字号 / 字体 / 语言持久化并全应用。
 #
-# Fonts: resolved from the HOST by family name (SystemFont) instead of shipping ArialUnicode.ttf /
-# HiraginoSansGB.ttc (45.6 MB combined → ~17-21 MB .fontdata deserialize per start; macOS system
-# fonts = a redistribution risk for an MIT project). Lazy resolution: zero startup cost, CJK stays
-# crisp (PingFang SC / Microsoft YaHei / Noto Sans CJK SC).
-# 字体：按字体族名从宿主机解析（SystemFont），不再随包字体（45.6 MB 启动反序列化 + MIT 再分发
-# 风险）。惰性解析：启动零开销，中文经 PingFang SC 等保持清晰。
+# Fonts: desktop resolves from the HOST by family name (SystemFont, zero startup cost; shipping
+# ArialUnicode/Hiragino = 45.6 MB + MIT redistribution risk). WEB has no host fonts → the
+# "builtin" preset (assets/fonts Noto Sans SC, OFL) is forced everywhere (see _gpBuildFont).
+# 字体：桌面端按族名向宿主解析（SystemFont，零启动开销；随包 ArialUnicode 等 = 45.6 MB + MIT
+# 再分发风险）。Web 端拿不到宿主字体 → 强制走 "builtin" 内置 Noto Sans SC（OFL，见 _gpBuildFont）。
 #
 # Coding rule: every variable must declare its type explicitly.
 # 编码规范：所有变量均显式声明类型。
@@ -17,15 +16,13 @@ extends Node
 # 持久化设置文件的路径。
 const GP_CONFIG_PATH: String = "user://settings.cfg"
 
-# Font preset registry: key -> { "zh", "en", "res" | "names" }.
-# "res" = a bundled font file under res:// (preferred, host-independent).
-# "names"= OS font family names tried in order (cross-platform fallback).
-# 字体预设登记表：键 -> { "zh", "en", "res" | "names" }。
-# "res" = res:// 下的内置字体文件（首选，不依赖宿主）；
-# "names"= 系统字体族名（按序回退，跨平台）。
+# Font preset registry: key -> { "zh", "en", "res" (bundled file, host-independent) | "names"
+# (OS family names tried in order). 字体预设登记表：键 -> { "zh", "en", "res" 内置文件 | "names" 系统族名 }。
 const GP_FONT_PRESETS: Dictionary = {
 	"system":    { "zh": "系统默认（含中文）", "en": "System (with CJK)",
 				   "names": ["PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Helvetica Neue", "Arial"] },
+	"builtin":   { "zh": "内置 Noto Sans SC（Web）", "en": "Bundled Noto Sans SC (Web)",
+				   "res": "res://assets/fonts/NotoSansSC-Regular.otf" },
 	"pingfang":  { "zh": "苹方 PingFang SC", "en": "PingFang SC",
 				   "names": ["PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC"] },
 	"helvetica": { "zh": "Helvetica Neue", "en": "Helvetica Neue",
@@ -225,11 +222,12 @@ func gpResolveUiFont() -> Font:
 # 从磁盘加载设置并应用。
 func _ready() -> void:
 	gpLoad()
-	# Persist a one-time config migration immediately, so the corrected value is what the user
-	# sees in the settings dialog and what survives the next launch (see the mm migration note in
-	# gpLoad()). Without this the old pixel-era value would be re-migrated on every start.
-	# 立即持久化一次性配置迁移，使用户在设置对话框看到的就是修正后的值，并在下次启动时保持
-	#（见 gpLoad() 中的 mm 迁移说明）。否则旧像素值会在每次启动时被反复迁移。
+	# Web: repoint the engine fallback font (shared by unstyled Controls — the Latin-only
+	# built-in is what made Chinese tofu on web) at the bundled CJK font. Web 兜底字体指向内置中文字体。
+	if OS.has_feature("web"):
+		ThemeDB.fallback_font = gpLoadFont("builtin")
+	# Persist a one-time migration immediately: the corrected value is what the user sees and
+	# what survives the next launch (mm migration note in gpLoad()). 修正值即用户所见与所载。
 	if has_meta("gpSymbolFontMigrated"):
 		remove_meta("gpSymbolFontMigrated")
 		gpSave()
@@ -265,6 +263,9 @@ func gpLoadFont(p_gpKey: String) -> Font:
 	return gpFont
 
 func _gpBuildFont(p_gpKey: String) -> Font:
+	# Web: SystemFont never resolves (no host fonts) → force the bundled CJK font via cache. Web 拿不到宿主字体 → 经缓存强制内置中文字体。
+	if OS.has_feature("web") and p_gpKey != "builtin":
+		return gpLoadFont("builtin")
 	var gpSpec: Dictionary = GP_FONT_PRESETS.get(p_gpKey, GP_FONT_PRESETS["system"])
 	# 1) Bundled font file: host-independent, always available.
 	# 1) 内置字体文件：不依赖宿主，始终可用。
@@ -272,14 +273,10 @@ func _gpBuildFont(p_gpKey: String) -> Font:
 		var gpRes: Resource = load(gpSpec["res"])
 		if gpRes is FontFile:
 			return gpRes as FontFile
- # Not imported yet (very first launch before the import scan). In the editor
- # we can build it from raw bytes; in a headless/script run we fall back to the
- # engine default to avoid allocating a large glyph cache without a display.
- # 尚未导入（首次启动导入扫描前）。编辑器内可用原始字节构造；无显示的
- # headless 脚本运行则回退引擎默认，避免在无窗口环境分配大字形缓存而崩溃。
+		# Not imported yet (first editor launch): build from raw bytes via the io gateway (ADR-2).
+		# headless runs fall back to the engine default (no large glyph cache without a display).
+		# 尚未导入（编辑器首启）时经 io 网关读原始字节构造；headless 则回退引擎默认。
 		if OS.has_feature("editor"):
-			# Reading stops at the io gateway (ADR-2) instead of this autoload opening the file.
-			# 读文件止步于 io 网关（ADR-2），不再由本 autoload 亲自开文件。
 			var gpBytes: PackedByteArray = GPFileGateway.gpReadBytes(str(gpSpec["res"]))
 			if gpBytes.size() > 0:
 				var gpF: FontFile = FontFile.new()
@@ -298,9 +295,8 @@ func _gpBuildFont(p_gpKey: String) -> Font:
 	return ThemeDB.fallback_font
 
 
-# Normalize a persisted font preset key: unknown or removed keys fall back to
-# "system" so a stale config can never resurrect a bundled-font load.
-# 使陈旧配置无法再次触发内置字体加载。
+# Normalize a persisted font preset key: unknown keys fall back to "system" (stale-config guard).
+# 归一化持久化的字体预设键：未知键回落 "system"（防陈旧配置复活已移除的字体加载）。
 func _gpSanitizeFontKey(p_gpKey: String) -> String:
 	if GP_FONT_PRESETS.has(p_gpKey):
 		return p_gpKey
@@ -312,6 +308,11 @@ func _gpSanitizeFontKey(p_gpKey: String) -> String:
 func gpLoad() -> void:
 	var gpCfg: ConfigFile = ConfigFile.new()
 	if gpCfg.load(GP_CONFIG_PATH) != OK:
+		# First launch: web adopts the browser language once; saved choices always win. 首启：Web 采纳浏览器语言（保存值恒优先）。
+		# INLINED on purpose: autoload may only reference {autoload, core, io} — an app-layer probe is a violation. 刻意内联：app 层探针即越界。
+		if OS.has_feature("web"):
+			var gpLang: String = str(JavaScriptBridge.eval("navigator.language || 'zh-CN'", true))
+			gpLocale = "zh" if gpLang.begins_with("zh") else "en"
 		return
 	gpFontSize = gpCfg.get_value("ui", "font_size", 24)
 	gpLocale = gpCfg.get_value("ui", "locale", "zh")

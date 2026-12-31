@@ -88,13 +88,36 @@ func _gpBuild() -> void:
 	gpBtn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	gpBtn.pressed.connect(func() -> void: gpStartPressed.emit())
 	gpBox.add_child(gpBtn)
+	# Language toggle (2026-12-31): caption is INTENTIONALLY shown in the TARGET language
+	# ("English" while running zh) — standard UX, so no i18n key. Switching goes through
+	# I18n.gpSetLocale → gpLocaleChanged re-translates the whole shell, and the choice is
+	# persisted so the first-launch browser-language probe never overrides it.
+	# 语言切换（2026-12-31）：按钮文案**刻意**用目标语言显示（中文环境显示 "English"）——
+	# 标准做法，故不设 i18n 键。切换经 I18n.gpSetLocale → gpLocaleChanged 令整个外壳重翻，
+	# 选择即持久化，首启浏览器语言探针此后不再覆盖。
+	var gpLang: Button = Button.new()
+	gpLang.flat = true
+	gpLang.custom_minimum_size = Vector2(120.0, 24.0)
+	gpLang.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	gpLang.pressed.connect(_gpToggleLocale)
+	gpBox.add_child(gpLang)
 	I18n.gpLocaleChanged.connect(_gpRefreshTexts)
 
 
-# Refresh the four texts on locale change. / 语言切换时刷新四段文本。
+# Toggle zh/en, persist the choice, and let gpLocaleChanged re-translate everything.
+# 切换中英并持久化，由 gpLocaleChanged 驱动全界面重翻。
+func _gpToggleLocale() -> void:
+	var gpNext: String = "en" if I18n.gpLocale == "zh" else "zh"
+	Settings.gpLocale = gpNext
+	Settings.gpSave()
+	I18n.gpSetLocale(gpNext)
+
+
+# Refresh the five texts on locale change. / 语言切换时刷新五段文本。
 func _gpRefreshTexts(_gpLocale: String) -> void:
 	var gpBox: VBoxContainer = _gpPanel.get_child(0) as VBoxContainer
 	(gpBox.get_child(0) as Label).text = I18n.gpTr("hud.intro_title")
 	(gpBox.get_child(1) as Label).text = I18n.gpTr("hud.intro_body")
 	(gpBox.get_child(2) as Button).text = I18n.gpTr("hud.intro_tutorial")
 	(gpBox.get_child(3) as Button).text = I18n.gpTr("hud.intro_start")
+	(gpBox.get_child(4) as Button).text = "English" if I18n.gpLocale == "zh" else "中文"
