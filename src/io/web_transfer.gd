@@ -118,6 +118,18 @@ static func gpMimeFor(gpName: String) -> String:
 	return GP_MIMES.get("." + gpName.get_extension(), "application/octet-stream")
 
 
+# Collapse a web file-dialog result to its user:// spelling: on web the dialog returns the
+# IDBFS mount path (/home/web_user/...), which IS user:// — normalize so every writer keeps
+# one spelling. Non-web input (and already-normalized user:// paths) pass through untouched.
+# 把 Web 文件对话框的结果收敛为 user:// 拼写：Web 上对话框返回的是 IDBFS 挂载路径
+#（/home/web_user/...），它就是 user:// —— 归一化后所有写方只认一种拼写。非 Web 输入
+#（以及已是 user:// 拼写的路径）原样通过。
+static func gpToStagedPath(gpPath: String) -> String:
+	if not gpIsWeb() or not gpPath.begins_with("/home/web_user/"):
+		return gpPath
+	return GP_STAGE_DIR + gpPath.get_file()
+
+
 # Sanitize a browser-provided file name: strip path tricks and reserved characters,
 # keep CJK and dots (extension must survive — downstream routing keys on it).
 # 清洗浏览器提供的文件名：剥掉路径花招与保留字符，保留中文与点号（扩展名必须存活

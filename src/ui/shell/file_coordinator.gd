@@ -155,9 +155,9 @@ func gpOnUnsavedDiscard(gpAction: StringName, gpDlg: ConfirmationDialog) -> void
 # ============================ 工程存盘 / 打开 ============================ 保存当前工程。除非 gpForcePick 为真（另存为），否则复用上次的路径。
 func gpSaveProject(gpForcePick: bool) -> void:
 	if gpForcePick or gpHost.gpCurrentPath == "":
-		# Web: no host filesystem — the name picker degrades to the user:// (IndexedDB) list. / Web：无宿主文件系统 —— 名称选择退化为 user://（IndexedDB）列表。
+		# Web: no host filesystem — open the picker inside the user:// (IndexedDB) virtual FS. ACCESS_RESOURCES cannot browse user:// (engine restriction); ACCESS_FILESYSTEM lands on the /home/web_user IDBFS mount. / Web：无宿主文件系统 —— 选择器开在 user://（IndexedDB）虚拟目录内。ACCESS_RESOURCES 摸不到 user://（引擎限制）；ACCESS_FILESYSTEM 落在 /home/web_user 的 IDBFS 挂载上。
 		if GPWebTransfer.gpIsWeb():
-			gpHost.gpFileDialog.access = FileDialog.ACCESS_RESOURCES
+			gpHost.gpFileDialog.current_dir = "user://"
 		gpHost.gpPendingFileAction = "save"
 		gpHost.gpFileDialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 		_gpApplyDialogFilters("")
@@ -227,10 +227,9 @@ func gpPickImportDexpiPath() -> void:
 # Ask where to write an export container. Export is NOT save-as: the current path is untouched and the in-memory drawing is not modified.
 # 询问导出容器写到哪里。导出不是另存为：当前路径不变，内存中的图纸也不被修改。
 func gpPickExportPath(gpKind: String) -> void:
-	# Web: exports must land somewhere writable — user:// via the resources view, then a browser download fires in gpOnFileSelected (export_ branch).
-	# Web：导出必须落在可写位置 —— 经资源视图落 user://，随后在 gpOnFileSelected （export_ 分支）触发浏览器下载。
+	# Web: exports must land somewhere writable — the user:// (IndexedDB) virtual FS, then a browser download fires in gpOnFileSelected (export_ branch). / Web：导出必须落在可写位置 —— user://（IndexedDB）虚拟目录，随后在 gpOnFileSelected（export_ 分支）触发浏览器下载。
 	if GPWebTransfer.gpIsWeb():
-		gpHost.gpFileDialog.access = FileDialog.ACCESS_RESOURCES
+		gpHost.gpFileDialog.current_dir = "user://"
 	gpHost.gpPendingFileAction = "export_" + gpKind
 	gpHost.gpFileDialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 	_gpApplyDialogFilters(gpKind)
@@ -299,6 +298,8 @@ func _gpSuggestedExportName(gpKind: String) -> String:
 
 # Forward the file-dialog result to the right handler. / 把文件对话框的结果转交给对应处理。
 func gpOnFileSelected(gpPath: String) -> void:
+	# Web: collapse the IDBFS mount spelling (/home/web_user/...) to user:// once at the funnel — every downstream writer keeps one spelling. / Web：在汇流点把 IDBFS 挂载拼写（/home/web_user/...）收敛为 user:// —— 所有下游写方只认一种拼写。
+	gpPath = GPWebTransfer.gpToStagedPath(gpPath)
 	if gpHost.gpPendingFileAction == "save":
 		gpWriteProject(gpPath)
 		# Web: the written file lives in user:// (IndexedDB) — also trigger a browser download so the engineer still ends up with a real .pid.json on their own disk.

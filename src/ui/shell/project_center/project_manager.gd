@@ -431,18 +431,14 @@ func _gpOnDeleteConfirmed() -> void:
 
 # ==================== create & import / 新建与导入 ====================
 
-# New project: pick a save path, then create + open. The FileDialog only PICKS a path (ui is allowed); the file is written by the io layer (gpCreateArchiveV4). / 新建工程：选保存路径，然后创建 + 打开。FileDialog 只负责**选路径**（ui 允许）；文件由 io 层写出（gpCreateArchiveV4）。
+# New project: pick a save path, then create + open. The FileDialog only PICKS a path (ui is allowed); the file is written by the io layer (gpCreateArchiveV4). On web the picker lands in the user:// (IndexedDB) virtual FS — ACCESS_RESOURCES cannot browse user:// (engine restriction), and browsers forbid writing arbitrary local folders. / 新建工程：选保存路径，然后创建 + 打开。FileDialog 只负责**选路径**（ui 允许）；文件由 io 层写出（gpCreateArchiveV4）。Web 上选择器落在 user://（IndexedDB）虚拟目录——ACCESS_RESOURCES 摸不到 user://（引擎限制），浏览器也禁止写任意本地文件夹。
 func _gpOnNewProject() -> void:
 	if _gpRefuseIfDenied(GPPermissions.gpCanCreateProject()):
 		return
 	if gpSaveDialog == null:
 		gpSaveDialog = FileDialog.new()
 		gpSaveDialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
-		# Web: browsers forbid writing to arbitrary local folders — the name picker degrades to the user:// (IndexedDB) list, same as gpSaveProject; archives persist across sessions. / Web：浏览器禁止写任意本地文件夹 —— 名称选择退化为 user://（IndexedDB）列表，与 gpSaveProject 同式；存档跨会话持久化。
-		if GPWebTransfer.gpIsWeb():
-			gpSaveDialog.access = FileDialog.ACCESS_RESOURCES
-		else:
-			gpSaveDialog.access = FileDialog.ACCESS_FILESYSTEM
+		gpSaveDialog.access = FileDialog.ACCESS_FILESYSTEM
 		gpSaveDialog.filters = PackedStringArray(["*.pid.json"])
 		gpSaveDialog.current_dir = GPProjectLibrary.gpDefaultScanDir()
 		gpSaveDialog.file_selected.connect(_gpOnNewPathSelected)
@@ -451,6 +447,8 @@ func _gpOnNewProject() -> void:
 
 
 func _gpOnNewPathSelected(gpPath: String) -> void:
+	# Web: collapse the IDBFS mount spelling (/home/web_user/...) to user:// — one spelling for every writer. / Web：把 IDBFS 挂载拼写（/home/web_user/...）收敛为 user:// —— 所有写方只认一种拼写。
+	gpPath = GPWebTransfer.gpToStagedPath(gpPath)
 	var gpCreate: GPIOResult = GPProjectLibrary.gpCreateArchiveV4(
 		gpPath, gpPath.get_file().trim_suffix(GPProjectLibrary.GP_ARCHIVE_SUFFIX))
 	if not gpCreate.gpOk:
