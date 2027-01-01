@@ -15,6 +15,10 @@ func _init() -> void:
 	gpWeb = GPWebTransfer.new()
 	gpWeb.gpStaged.connect(gpOnFileSelected)
 	gpWeb.gpPickFailed.connect(_gpOnWebPickFail)
+	# FS Access handle writes report their own honest status lines. / FS Access 句柄写入各自如实上报状态行。
+	gpWeb.gpFsWritten.connect(func() -> void:
+		gpHost.gpSetState("status.web_saved_local", [gpHost.gpCurrentPath.get_file()]))
+	gpWeb.gpFsSaveFailed.connect(_gpOnWebPickFail)
 
 # Autosave POLICY + its timer. gpAutoSave holds the STATE (armed? which cadence); the Timer is the MECHANISM. Armed only after the first successful manual save (ADR-9).
 # 自动保存**策略** + 计时器。gpAutoSave 持有**状态**（是否启用？用哪档节拍）；Timer 是**机制**。 仅在首次手动保存成功后启用（ADR-9）。
@@ -302,11 +306,13 @@ func gpOnFileSelected(gpPath: String) -> void:
 	gpPath = GPWebTransfer.gpToStagedPath(gpPath)
 	if gpHost.gpPendingFileAction == "save":
 		gpWriteProject(gpPath)
-		# Web: the written file lives in user:// (IndexedDB) — also trigger a browser download so the engineer still ends up with a real .pid.json on their own disk.
-		# Web：写好的文件在 user://（IndexedDB）里 —— 同时触发一次浏览器下载， 让工程师本机仍拿到真实的 .pid.json。
+		# Web: deliver the written file — through the live FS-Access handle to the REAL local disk when one exists (from web create), else a browser download. "local" reports via gpFsWritten.
+		# Web：交付写好的文件 —— 有存活的 FS Access 句柄（Web 创建时取得）则流式写**真实本地磁盘**， 否则浏览器下载。"local" 的结果经 gpFsWritten 上报。
 		var gpWebSavePath: String = GPProjectIO.gpEnsurePidExt(gpPath)
-		if GPWebTransfer.gpIsWeb() and GPWebTransfer.gpDownloadStaged(gpWebSavePath):
-			gpHost.gpSetState("status.web_downloaded", [gpWebSavePath.get_file()])
+		if GPWebTransfer.gpIsWeb():
+			var gpMode: String = gpWeb.gpDeliverStaged(gpWebSavePath)
+			if gpMode == "download":
+				gpHost.gpSetState("status.web_downloaded", [gpWebSavePath.get_file()])
 	elif gpHost.gpPendingFileAction == "open":
 		gpReadProject(gpPath)
 	elif gpHost.gpPendingFileAction == "import":
@@ -320,9 +326,11 @@ func gpOnFileSelected(gpPath: String) -> void:
 		gpDoImportDexpi(gpPath)
 	elif gpHost.gpPendingFileAction.begins_with("export_"):
 		gpDoExport(gpPath, gpHost.gpPendingFileAction.trim_prefix("export_"))
-		# Web: best-effort download of whatever the exporter wrote (no-op when it failed). / Web：尽力下载导出器写出的文件（写出失败时自动跳过）。
-		if GPWebTransfer.gpIsWeb() and GPWebTransfer.gpDownloadStaged(gpPath):
-			gpHost.gpSetState("status.web_downloaded", [gpPath.get_file()])
+		# Web: deliver what the exporter wrote — handle when the extension matches, else download (no-op when the export failed). / Web：交付导出产物 —— 扩展名匹配则走句柄，否则下载（导出失败自动跳过）。
+		if GPWebTransfer.gpIsWeb():
+			var gpMode: String = gpWeb.gpDeliverStaged(gpPath)
+			if gpMode == "download":
+				gpHost.gpSetState("status.web_downloaded", [gpPath.get_file()])
 
 
 # Serialize the active graph (with embedded user packs) and write it to disk. The actual file mechanics live in GPProjectIO (single source of truth for *.pid.json); this method only owns UI-side concerns (embedding packs, status, path bookkeeping).

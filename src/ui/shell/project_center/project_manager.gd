@@ -1,8 +1,7 @@
 class_name GPProjectManager
 extends Control
 
-# The project manager MAIN SCREEN (W13 feedback 2026-11-09): Godot-PM layout adapted to P&ID; at boot the manager IS the app (boot_root.gpEnterManager); opening a project swaps in the editor. LAYOUT: top = brand + tabs + session chip (W16n); toolbar = 创建/导入/扫描/筛选/排序; body = cards (scan ∪ recents) + rail (打开/重命名/显示/身份与成员/删除; A10 reserved slot); bottom = scan dir + honest count. Cards show PROJECT attributes, never an engine version; static chrome rides gpTextBindings.
-# 项目管理器**主屏**（W13 实机反馈 2026-11-09）：Godot 管理器布局适配 P&ID；启动时管理器**就是**应用；打开工程换入编辑器。布局：顶栏＝品牌＋Tab＋会话铭牌（W16n）；工具栏＝创建/导入/扫描/筛选/排序；主体＝卡片（扫描∪最近）＋动作栏（打开/改名/显示/身份与成员/删除；A10 预留）；底栏＝扫描目录＋如实计数。卡片显**工程属性**，绝不显引擎版本；静态陈设挂语言批刷。
+# The project manager MAIN SCREEN (W13 feedback 2026-11-09): Godot-PM layout adapted to P&ID; at boot the manager IS the app (boot_root.gpEnterManager); opening a project swaps in the editor. LAYOUT: top = brand + tabs + session chip (W16n); toolbar = 创建/导入/扫描/筛选/排序; body = cards (scan ∪ recents) + rail; bottom = scan dir + honest count. / 项目管理器**主屏**（W13 实机反馈 2026-11-09）：Godot 管理器布局适配 P&ID；启动时管理器**就是**应用；打开工程换入编辑器。布局：顶栏＝品牌＋Tab＋会话铭牌；工具栏＝创建/导入/扫描/筛选/排序；主体＝卡片＋动作栏；底栏＝扫描目录＋如实计数。
 
 signal gp_open_project_requested(gpArchivePath: String)
 
@@ -26,22 +25,18 @@ var gpSideIdentityBtn: Button
 var gpSessionChip: GPManagerSessionChip
 var gpSaveDialog: FileDialog
 var gpOpenDialog: FileDialog
-# Web-only browser picker (import); created lazily on first use. / 仅 Web 用的浏览器选择器（导入）；首次使用时惰性创建。
+# Web-only browser picker (import + web create); created lazily on first use. / 仅 Web 用的浏览器选择器（导入 + Web 创建）；首次使用时惰性创建。
 var gpWeb: GPWebTransfer = null
 var gpRenameDialog: AcceptDialog
 var gpRenameEdit: LineEdit
 var gpDeleteDialog: ConfirmationDialog
 var gpCtxMenu: PopupMenu
-# Locale bindings for static texts: {node, prop, key, suffix?}.
-# 静态文案的语言绑定：{node, prop, key, suffix?}。
+# Locale bindings for static texts: {node, prop, key, suffix?}. / 静态文案的语言绑定：{node, prop, key, suffix?}。
 var gpTextBindings: Array[Dictionary] = []
 
 
 func _ready() -> void:
-	# set_anchors_AND_OFFSETS_preset: anchors alone keep a fresh control at 0x0 — the
-	# content then piles up min-size in the top-left (W13 on-device bug 2026-11-09).
-	# set_anchors_AND_OFFSETS_preset：只设锚点时新控件仍是 0 尺寸，内容按最小尺寸堆在
-	# 左上角（W13 实机缺陷 2026-11-09）。
+	# set_anchors_AND_OFFSETS_preset: anchors alone keep a fresh control at 0x0 — content piles up min-size top-left (W13 on-device bug). / set_anchors_AND_OFFSETS_preset：只设锚点时新控件仍是 0 尺寸，内容按最小尺寸堆在左上角（W13 实机缺陷）。
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_gpBuildUi()
 	gpApplyStaticTexts()
@@ -49,8 +44,7 @@ func _ready() -> void:
 	I18n.gpLocaleChanged.connect(_gpOnLocaleChanged)
 
 
-# Paint the chrome background, same tone family as the editor shell.
-# 画 chrome 背景，与编辑器外壳同一色调族。
+# Paint the chrome background, same tone family as the editor shell. / 画 chrome 背景，与编辑器外壳同一色调族。
 func _draw() -> void:
 	GPChromeStyle.gpDraw(self, GPChromeStyle.GP_CHROME_BG, 0)
 
@@ -157,15 +151,13 @@ func _gpBuildUi() -> void:
 	gpSideIdentityBtn.pressed.connect(_gpOnIdentitySelected)
 	gpRail.add_child(gpSideIdentityBtn)
 	gpTextBindings.append({"node": gpSideIdentityBtn, "prop": "text", "key": "pc.identity"})
-	# Delete = destructive on user data: own button + context entry, ALWAYS behind a
-	# confirmation. / 删除＝破坏性动作：独立按钮＋右键项，**永远**过确认弹窗。
+	# Delete = destructive on user data: own button + context entry. / 删除＝对用户数据的破坏性动作：独立按钮 + 右键项。
 	gpSideDeleteBtn = Button.new()
 	gpSideDeleteBtn.pressed.connect(_gpOnDeleteSelected)
 	gpRail.add_child(gpSideDeleteBtn)
 	gpTextBindings.append({"node": gpSideDeleteBtn, "prop": "text", "key": "pc.delete"})
 	gpTextBindings.append({"node": gpSideDeleteBtn, "prop": "tooltip_text", "key": "pc.delete_tip"})
-	# Reserved slot for the future 项目运营管理 entry (A10: ships with the module, not before).
-	# 将来「项目运营管理」入口的预留栏位（A10：随模块落地，绝不提前造假按钮）。
+	# Reserved slot for the future project-operations entry (A10). / 预留槽位：将来的项目运营管理入口（A10）。
 	var gpRailSpacer: Control = Control.new()
 	gpRailSpacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	gpRail.add_child(gpRailSpacer)
@@ -195,8 +187,7 @@ func _gpTabLabel(gpKey: String, gpActive: bool, gpSuffix: String) -> Label:
 	return gpLbl
 
 
-# Batch-apply every bound static text from the active locale.
-# 按当前语言整批套用所有绑定的静态文案。
+# Batch-apply every bound static text from the active locale. / 按当前语言批刷所有绑定的静态文案。
 func gpApplyStaticTexts() -> void:
 	for gpBind in gpTextBindings:
 		var gpText: String = I18n.gpTr(str(gpBind.get("key", "")))
@@ -210,19 +201,14 @@ func _gpOnLocaleChanged(_gpLocale: String) -> void:
 	gpSessionChip.gpRefresh()
 
 
-# W16n: the chip signed out — surface it on the honest status line.
-# W16n：铭牌退出登录 —— 如实上状态行。
+# W16n sign-out: surface it on the honest status line. / W16n 退出登录：如实上状态行。
 func _gpOnSignedOut() -> void:
 	gpCountLabel.text = I18n.gpTr("identity.logged_out")
 
 
 # ==================== list rebuild / 列表重建 ====================
 
-# Rebuild the card list: scan ∪ recents (io merge) -> filter -> sort -> cards.
-# Corrupt archives still get a card (fallback title) — hiding a broken archive is the
-# worse failure.
-# 重建卡片列表：扫描 ∪ 最近（io 合并）-> 筛选 -> 排序 -> 卡片。
-# 坏档同样出卡（兜底标题）—— 把坏档藏起来才是更糟的失败。
+# Rebuild the cards: scan ∪ recents -> filter -> sort; corrupt archives still get a card — hiding a broken archive is the worse failure. / 重建卡片：扫描 ∪ 最近 -> 筛选 -> 排序；坏档同样出卡 —— 把坏档藏起来才是更糟的失败。
 func gpRefreshCards() -> void:
 	gpEntries = GPProjectLibrary.gpMergeProjectLists(
 		GPProjectLibrary.gpScanDirectory(GPProjectLibrary.gpDefaultScanDir()),
@@ -252,8 +238,7 @@ func gpRefreshCards() -> void:
 		gpCountLabel.text = I18n.gpTr("pc.status_count") % [gpShown.size(), gpEntries.size()]
 
 
-# Filter (title / file name / path contains, case-insensitive) + sort (recent | name).
-# 筛选（标题 / 文件名 / 路径包含，忽略大小写）+ 排序（最近 | 名称）。
+# Filter (title / file name / path contains), case-insensitive. / 筛选（标题 / 文件名 / 路径包含），不分大小写。
 func _gpFilteredEntries() -> Array[Dictionary]:
 	var gpOut: Array[Dictionary] = []
 	var gpNeedle: String = gpFilterText.to_lower()
@@ -313,8 +298,7 @@ func _gpOnOpenSelected() -> void:
 	gpOnCardOpen(gpSelectedPath)
 
 
-# W14 T4b: open the identity panel on the selected archive (fresh dialog per request, R7).
-# W14 T4b：对选中存档打开身份面板（弹窗按次重建，R7）。
+# W14 T4b: identity entry on the SELECTED archive; rides _gpSetRailEnabled like siblings. / W14 T4b：身份入口作用于**选中**存档；随兄弟按钮走选中联动。
 func _gpOnIdentitySelected() -> void:
 	if gpSelectedPath.is_empty():
 		return
@@ -324,9 +308,7 @@ func _gpOnIdentitySelected() -> void:
 	gpPanel.popup_centered(Vector2i(580, 440))
 
 
-# Rename: dialog collects the new display name; the io layer rewrites the archive in
-# place. Failures surface in the count label (the honest status line).
-# 重命名：对话框收集新显示名；io 层原地改写存档。失败如实显示在计数标签（诚实状态行）。
+# Rename: dialog collects the new name; the io layer rewrites the archive in place; failures surface on the count label. / 重命名：对话框收新名；io 层原地改写存档；失败如实显示在计数标签。
 func _gpOnRenameSelected() -> void:
 	if _gpRefuseIfDenied(GPPermissions.gpCanRenameProject()):
 		return
@@ -346,9 +328,7 @@ func _gpOnRenameSelected() -> void:
 
 
 func _gpOnRenameConfirmed() -> void:
-	# W16p drop-the-key collides with W16 transparent rename — the bridge unlocks
-	# inline on io.crypto_locked, retries, and re-locks (manager never holds the key).
-	# W16p 落锁与 W16 透明改名相撞 —— 桥在锁定拒绝时内联解锁、重试、再落锁。
+	# W16p drop-the-key collides with W16 transparent rename — the bridge unlocks inline on the lock denial, retries, and re-locks. / W16p 落锁与 W16 透明改名相撞 —— 桥在锁定拒绝时内联解锁、重试、再落锁。
 	GPRenameUnlockBridge.gpTry(gpCountLabel, self, gpSelectedPath, gpRenameEdit.text,
 		gpRefreshCards)
 
@@ -360,9 +340,7 @@ func _gpOnRevealSelected() -> void:
 
 # ==================== context menu & delete / 右键菜单与删除（W13 反馈 2026-11-11） ====================
 
-# The card popup lives on the manager (cards are short-lived). Items are built at popup
-# time so a locale switch between refreshes still reads correctly.
-# 卡片右键弹窗住管理器层（卡片短命）。菜单项在弹出时构建 —— 刷新之间切语言也正确。
+# Card popup lives on the manager (cards are short-lived); items are built at popup time so a locale switch between refreshes still reads correctly. / 卡片右键弹窗住管理器层（卡片短命）；菜单项弹出时构建 —— 刷新间切语言也正确。
 func gpOnCardContext(gpPath: String, gpScreenPos: Vector2) -> void:
 	if gpPath.is_empty():
 		return
@@ -376,8 +354,7 @@ func gpOnCardContext(gpPath: String, gpScreenPos: Vector2) -> void:
 	gpCtxMenu.add_item(I18n.gpTr("pc.ctx_reveal"), 2)
 	gpCtxMenu.add_separator()
 	gpCtxMenu.add_item(I18n.gpTr("pc.ctx_delete"), 3)
-	# popup() takes a Rect2i, not a point: set the window position, then show.
-	# popup() 吃 Rect2i 不吃点：先设窗口位置，再弹出。
+	# popup() takes a Rect2i, not a point: set the window position, then show. / popup() 吃 Rect2i 不吃点：先设窗口位置，再弹出。
 	gpCtxMenu.position = gpScreenPos
 	gpCtxMenu.popup()
 
@@ -390,10 +367,7 @@ func _gpOnCtxItem(gpId: int) -> void:
 		3: _gpOnDeleteSelected()
 
 
-# Honest refusal line shared by all gated entries. Today NEVER taken (every gate returns
-# true); the reverse-verification tests flip gpForceDeny to prove the wiring is live.
-# 所有受闸入口共用的诚实拒绝行。今天**永不**触发（每道闸都放行）；反向验证测试翻转
-# gpForceDeny 证明接线是活的。
+# Honest refusal line shared by all gated entries; today never taken (every gate returns true) — reverse-verification tests flip gpForceDeny to prove the wiring is live. / 所有受闸入口共用的诚实拒绝行；今天永不触发（每道闸都放行）——反向验证测试翻转 gpForceDeny 证明接线是活的。
 func _gpRefuseIfDenied(gpAllowed: bool) -> bool:
 	if gpAllowed:
 		return false
@@ -431,10 +405,18 @@ func _gpOnDeleteConfirmed() -> void:
 
 # ==================== create & import / 新建与导入 ====================
 
-# New project: pick a save path, then create + open. The FileDialog only PICKS a path (ui is allowed); the file is written by the io layer (gpCreateArchiveV4). On web the picker lands in the user:// (IndexedDB) virtual FS — ACCESS_RESOURCES cannot browse user:// (engine restriction), and browsers forbid writing arbitrary local folders. / 新建工程：选保存路径，然后创建 + 打开。FileDialog 只负责**选路径**（ui 允许）；文件由 io 层写出（gpCreateArchiveV4）。Web 上选择器落在 user://（IndexedDB）虚拟目录——ACCESS_RESOURCES 摸不到 user://（引擎限制），浏览器也禁止写任意本地文件夹。
+# New project: pick a save path, then create + open. The FileDialog only PICKS a path (ui is allowed); the file is written by the io layer (gpCreateArchiveV4). Web: Chromium's FS Access API pops the NATIVE save panel writing the REAL local file (the archive's canonical copy still lives in user:// — IndexedDB, and later saves keep syncing to it); browsers without the API degrade to the user:// dialog. / 新建工程：选保存路径，然后创建 + 打开。FileDialog 只负责**选路径**（ui 允许）；文件由 io 层写出（gpCreateArchiveV4）。Web：Chromium 的 FS Access API 弹**原生**保存面板写**真实本地文件**（存档正本仍在 user:// —— IndexedDB，后续保存持续同步）；不支持该 API 的浏览器退化 user:// 对话框。
 func _gpOnNewProject() -> void:
 	if _gpRefuseIfDenied(GPPermissions.gpCanCreateProject()):
 		return
+	if GPWebTransfer.gpIsWeb() and GPWebTransfer.gpFsSaveAvailable():
+		_gpEnsureWeb().gpFsPickAndCreate("untitled.pid.json", ".json")
+		return
+	_gpPopupSaveDialog()
+
+
+# Shared save-dialog tail (desktop create + web degrade): on web it lands in the user:// (IndexedDB) virtual FS. / 共用保存对话框尾段（桌面创建 + Web 退化）：Web 上落在 user://（IndexedDB）虚拟目录。
+func _gpPopupSaveDialog() -> void:
 	if gpSaveDialog == null:
 		gpSaveDialog = FileDialog.new()
 		gpSaveDialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
@@ -444,6 +426,27 @@ func _gpOnNewProject() -> void:
 		gpSaveDialog.file_selected.connect(_gpOnNewPathSelected)
 		add_child(gpSaveDialog)
 	gpSaveDialog.popup_centered(Vector2i(720, 480))
+
+
+# The panel returned a handle (the user may have renamed the file — the final name rules): create the canonical copy under user://, open it, then stream the bytes to the real local file; the JS write rides a window global, so the scene swap freeing the manager cannot abort it. / 面板返回句柄（用户可能已改名——以最终名为准）：先在 user:// 建正本并打开，再把字节流到真实本地文件；JS 写走 window 全局，场景切换释放管理器也不会中断落盘。
+func _gpOnFsCreated(gpName: String) -> void:
+	var gpPath: String = "user://" + GPWebTransfer.gpSanitizeName(gpName)
+	var gpCreate: GPIOResult = GPProjectLibrary.gpCreateArchiveV4(gpPath, gpPath.get_file().trim_suffix(GPProjectLibrary.GP_ARCHIVE_SUFFIX))
+	if not gpCreate.gpOk:
+		gpCountLabel.text = gpCreate.gpText(I18n.gpTr)
+		return
+	gpSelectedPath = gpPath
+	gpRefreshCards()
+	gpWeb.gpFsWriteStaged(gpPath)
+	gpOnCardOpen(gpPath)
+
+
+# FS Access failed: cancel is silent; anything else reports honestly and degrades to the user:// dialog. / FS Access 失败：取消静默；其余如实上报并退化 user:// 对话框。
+func _gpOnWebCreateFail(gpReason: String) -> void:
+	if gpReason == "cancelled":
+		return
+	gpCountLabel.text = I18n.gpTr("status.web_pick_failed") % [gpReason]
+	_gpPopupSaveDialog()
 
 
 func _gpOnNewPathSelected(gpPath: String) -> void:
@@ -465,12 +468,7 @@ func _gpOnImportProject() -> void:
 		return
 	# Web: FileAccess cannot reach real disk — the browser picker (READ-ONLY local access) stages the pick into user:// (IndexedDB), then the same registration runs. / Web：FileAccess 摸不到真实磁盘 —— 浏览器选择器（本地只读入口）把选中文件暂存进 user://（IndexedDB），随后沿用同一登记路径。
 	if GPWebTransfer.gpIsWeb():
-		if gpWeb == null:
-			gpWeb = GPWebTransfer.new()
-			gpWeb.gpStaged.connect(_gpOnImportPathSelected)
-			gpWeb.gpPickFailed.connect(func(gpR: String) -> void:
-				gpCountLabel.text = I18n.gpTr("status.web_pick_failed") % [gpR])
-		gpWeb.gpPickAndStage(PackedStringArray([".pid.json"]))
+		_gpEnsureWeb().gpPickAndStage(PackedStringArray([".pid.json"]))
 		return
 	if gpOpenDialog == null:
 		gpOpenDialog = FileDialog.new()
@@ -480,6 +478,17 @@ func _gpOnImportProject() -> void:
 		gpOpenDialog.file_selected.connect(_gpOnImportPathSelected)
 		add_child(gpOpenDialog)
 	gpOpenDialog.popup_centered(Vector2i(720, 480))
+
+
+# Lazy web channel (import staging, pick failures, FS Access signals all land here). / 惰性 Web 通道（导入暂存、选择失败、FS Access 信号均汇于此）。
+func _gpEnsureWeb() -> GPWebTransfer:
+	if gpWeb == null:
+		gpWeb = GPWebTransfer.new()
+		gpWeb.gpStaged.connect(_gpOnImportPathSelected)
+		gpWeb.gpPickFailed.connect(func(gpR: String) -> void: gpCountLabel.text = I18n.gpTr("status.web_pick_failed") % [gpR])
+		gpWeb.gpFsOpened.connect(_gpOnFsCreated)
+		gpWeb.gpFsSaveFailed.connect(_gpOnWebCreateFail)
+	return gpWeb
 
 
 func _gpOnImportPathSelected(gpPath: String) -> void:

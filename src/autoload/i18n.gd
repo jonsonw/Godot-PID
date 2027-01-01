@@ -631,6 +631,7 @@ const GP_STRINGS: Dictionary = {
 	"lib.orphans_cleaned":     { "zh": "已清理 %d 项孤儿值", "en": "Discarded %d orphaned value(s)" },
 	"status.save_fail":        { "zh": "保存失败：%s",    "en": "Save failed: %s" },
 	"status.web_downloaded":   { "zh": "已触发浏览器下载：%s", "en": "Browser download started: %s" },
+	"status.web_saved_local":  { "zh": "已保存到本地磁盘：%s", "en": "Saved to your local disk: %s" },
 	"status.web_pick_failed":  { "zh": "未选择文件或读取失败（%s）", "en": "No file selected, or reading failed (%s)" },
 	"status.revision_conflict": { "zh": "保存被拒绝：文件已被他人更新（修订不一致），请先「另存为」保留你的修改：%s", "en": "Save refused: the file was updated by someone else (revision mismatch). Use Save As to keep your changes: %s" },
 	"identity.login_title": { "zh": "登录 G-PID 工程", "en": "Sign in to G-PID Project" },
@@ -1007,6 +1008,7 @@ const GP_STRINGS: Dictionary = {
 	"wizard.route_bitmap":    { "zh": "不做图片识别/描摹 —— 请提供 DXF", "en": "No image tracing — provide DXF instead" },
 	"wizard.route_mixed":     { "zh": ".json 包请逐个导入（多个 .svg 支持批量）", "en": "Import .json packs one at a time (multiple .svg files support batching)" },
 	"wizard.conflict_blocked": { "zh": "存在重名条目 —— 请改名后重试（导入不覆盖）", "en": "Name clash — rename before retrying (import never overwrites)" },
+	"wizard.web_pick_failed": { "zh": "浏览器选择失败或已取消（%s）", "en": "Browser pick failed or was cancelled (%s)" },
 	# Editor toolbar / 编辑器工具条
 	"make_symbol.tool_select": { "zh": "选择", "en": "Select" },
 	"make_symbol.tool_port":   { "zh": "加端点", "en": "Add Port" },

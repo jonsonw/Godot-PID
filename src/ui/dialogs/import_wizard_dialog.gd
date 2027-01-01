@@ -1,18 +1,9 @@
 class_name GPSymbolImportWizard
 extends Window
-# Copyright © 2026 Jonson Wang
-# The unified import wizard (W18 T2/T3, ADR-52 D3): ONE entry point for every import route —
-# a ROUTER, not a second decision point. Id allocation, normalization, never-overwrite and
-# category clamping are ALL unchanged behind it. / 统一导入向导（W18 T2/T3）：所有导入路由的
-# 唯一入口 —— 只做路由，不做第二决策点；id 分配、归一、绝不覆盖、类别钳制全部原样。
-#
-# Route table / 路由表（永不死路）：.json / .svg×1 -> 既有导入对话框 · .svg×N -> T1 批量 ·
-# .dxf -> 应用内解析（模型空间直画几何优先单图元；图元库型按块拆入批量联系表）· .dwg ->
-# ODA 指引 · .pdf / 位图 -> 拒绝 + 指引 · 未知 -> io 嗅探。拖放（DP-4）落在根窗口、连接随
-# 向导清理，浏览 FileDialog 兜底。批量确认（T3）：只确认**勾选行**（逐行勾选框，默认全选），
-# 其间任一冲突阻止整包；id 按类别经 gpAllocateBatch 分配（原子、预览即确认）；整批落为单包。
-# 窗口准则（ADR-48 + X 键铁律）：创建即隐藏，只经 gpPopupContentFitted 显示，主体一就位即
-# 接线 close_requested —— X 即取消。编码规范：所有变量均显式声明类型。
+# The unified import wizard (W18 T2/T3, ADR-52 D3): ONE router entry for every import route; id allocation, normalization, never-overwrite and category clamping are ALL unchanged behind it.
+# 统一导入向导（W18 T2/T3，ADR-52 D3）：所有导入路由的唯一路由入口；id 分配、归一、绝不覆盖、类别钳制全部原样。
+# Routes（永不死路）：.json / .svg×1 -> 既有导入对话框 · .svg×N -> T1 批量 · .dxf -> 应用内解析（模型空间直画几何优先单图元；图元库型按块拆入批量联系表）· .dwg -> ODA 指引 · .pdf / 位图 -> 拒绝 + 指引 · 未知 -> io 嗅探。拖放（DP-4）落在根窗口；Web 浏览走浏览器多选选择器，桌面 FileDialog 兜底。
+# 批量确认（T3）：只确认**勾选行**（逐行勾选框，默认全选），其间任一冲突阻止整包；id 按类别经 gpAllocateBatch 分配（原子、预览即确认）；整批落为单包。窗口准则（ADR-48 + X 键铁律）：创建即隐藏，只经 gpPopupContentFitted 显示，主体一就位即接线 close_requested —— X 即取消。
 
 # Emitted after a batch is persisted AND registered (single-file routes re-emit the import
 # dialog's signal, so hosts connect ONCE). / 批量落盘并注册后发出（单文件路由转发信号）。
@@ -35,15 +26,15 @@ var _gpOk: Button = null
 var _gpEntries: Array[Dictionary] = []
 # True while the delayed close after a successful batch is pending (guards the timer).
 var _gpClosing: bool = false
+# Web-only browser multi picker; created lazily on first browse. / 仅 Web 用的浏览器多选选择器；首次浏览时惰性创建。
+var _gpWeb: GPWebTransfer = null
 
 
 # Open the wizard (static convenience): embed into gpOwnerWin, build, show fitted.
 # 打开向导（静态便捷方法）：嵌入 gpOwnerWin，构建后按内容适配显示。
 static func gpOpen(gpOwnerWin: Window) -> GPSymbolImportWizard:
 	var gpDlg: GPSymbolImportWizard = GPSymbolImportWizard.new()
-	# ADR-48: Window.visible defaults to TRUE in Godot 4 — created-hidden must be explicit or
-	# the half-built body is renderable between add_child and the popup.
-	# ADR-48：Window.visible 默认为 TRUE —— 创建即隐藏必须显式，否则半成品主体可被渲染。
+	# ADR-48: Window.visible defaults to TRUE in Godot 4 — created-hidden must be explicit or the half-built body is renderable between add_child and the popup. / ADR-48：Window.visible 默认为 TRUE —— 创建即隐藏必须显式，否则半成品主体可被渲染。
 	gpDlg.visible = false
 	gpDlg.gpOwner = gpOwnerWin
 	gpOwnerWin.add_child(gpDlg)
@@ -93,9 +84,7 @@ func _gpBuild() -> void:
 	# X-key iron law: wire close_requested the moment the body exists — X = cancel.
 	# X 键铁律：主体一就位即接线 close_requested —— X 即取消。
 	close_requested.connect(_gpOnCancel)
-	# Drag entry: the OS drop lands on the root window; when the wizard is freed the
-	# connection is cleaned up automatically (freed-target discipline).
-	# 拖放入口：OS 拖放落在根窗口；向导释放后连接自动清理（释放目标纪律）。
+	# Drag entry: the OS drop lands on the root window; the connection is cleaned up automatically when the wizard is freed (freed-target discipline). / 拖放入口：OS 拖放落在根窗口；向导释放后连接自动清理（释放目标纪律）。
 	get_tree().root.files_dropped.connect(_gpOnFilesDropped)
 
 
@@ -144,15 +133,15 @@ func _gpBuildActions(gpRoot: VBoxContainer) -> void:
 	gpOk.pressed.connect(_gpOnConfirm)
 
 
-# Browse fallback: multi-select FileDialog over routable formats + an all-files entry.
-# 浏览兜底：覆盖可路由格式的多选 FileDialog + 「所有文件」项。
+# Browse fallback: multi-select FileDialog over routable formats + an all-files entry. Web: the browser MULTI picker (the only window onto the real disk) stages picks into user:// and re-enters the SAME route table. / 浏览兜底：覆盖可路由格式的多选 FileDialog + 「所有文件」项。Web：浏览器**多选**选择器（通向真实磁盘的唯一窗口）把所选暂存进 user:// 后重回同一张路由表。
 func _gpBrowse() -> void:
 	if _gpClosing or gpOwner == null:
 		return
+	if GPWebTransfer.gpIsWeb():
+		_gpWebBrowse()
+		return
 	var gpDlg: FileDialog = FileDialog.new()
-	# The wizard is already root's exclusive child; a second exclusive sibling pops the
-	# engine error — FileDialog must NOT be exclusive.
-	# 向导已是 root 的 exclusive 子窗口；第二个 exclusive 兄弟触发引擎报错 —— 必须显式关闭。
+	# The wizard is already root's exclusive child; a second exclusive sibling pops the engine error — FileDialog must NOT be exclusive. / 向导已是 root 的 exclusive 子窗口；第二个 exclusive 兄弟触发引擎报错 —— 必须显式关闭。
 	gpDlg.exclusive = false
 	gpDlg.file_mode = FileDialog.FILE_MODE_OPEN_FILES
 	gpDlg.access = FileDialog.ACCESS_FILESYSTEM
@@ -170,12 +159,17 @@ func _gpBrowse() -> void:
 	gpDlg.popup_centered(Vector2i(720, 480))
 
 
+# Web browse: browser multi picker -> staged user:// paths -> the shared route handler; failures land on the hint line. / Web 浏览：浏览器多选 -> 暂存 user:// 路径 -> 共用路由处理器；失败上提示行。
+func _gpWebBrowse() -> void:
+	if _gpWeb == null:
+		_gpWeb = GPWebTransfer.new()
+		_gpWeb.gpStagedMany.connect(_gpOnFilesDropped)
+		_gpWeb.gpPickFailed.connect(func(gpR: String) -> void: _gpSay("wizard.web_pick_failed"))
+	_gpWeb.gpPickMultiAndStage(PackedStringArray([".json", ".svg", ".dxf", ".dwg"]))
+
+
 # ---------------------------------------------------------------------------
-# Route table / 路由表
-# The classifier and the static router live in GPSymbolImportRoutes (core-pure, testable
-# without any Window); the wizard only maps the route kind to a message or a hand-off.
-# 分类器与静态路由器在 GPSymbolImportRoutes（core 纯、无需实例化窗口即可钉测）；
-# 向导只负责把路由类别映射到文案或交接。
+# Route table: classifier + static router live in GPSymbolImportRoutes (core-pure); the wizard only maps a route kind to a message or a hand-off. / 路由表：分类器与静态路由器在 GPSymbolImportRoutes（core 纯）；向导只把路由类别映射到文案或交接。
 # ---------------------------------------------------------------------------
 
 func _gpOnFilesDropped(gpPaths: PackedStringArray) -> void:
@@ -188,10 +182,8 @@ func _gpOnFilesDropped(gpPaths: PackedStringArray) -> void:
 		"svgn":
 			_gpOpenBatch(gpPaths)
 		"dxf":
-			# Library dxf (named blocks) -> ONE pack of N symbols -> batch sheet; a single-symbol
-			# drawing keeps the single path; failure keeps the CLI guidance — never a dead end.
-			# 图元库 DXF（命名块）-> N 块合一包 -> 批量联系表；单 symbol 图纸走单文件路径；
-			# 失败保留 CLI 指引 —— 永不死路。
+			# Library dxf (named blocks) -> ONE pack of N symbols -> batch sheet; a single-symbol drawing keeps the single path; failure keeps the CLI guidance — never a dead end.
+			# 图元库 DXF（命名块）-> N 块合一包 -> 批量联系表；单 symbol 图纸走单文件路径；失败保留 CLI 指引 —— 永不死路。
 			var gpRes: GPIOResult = GPSymbolPackImport.gpReadSource(str(gpRoute.get("path", "")))
 			if gpRes.gpIsOk():
 				var gpDraft: GPSymbolPackDraft = gpRes.gpPayload as GPSymbolPackDraft
@@ -209,10 +201,8 @@ func _gpOnFilesDropped(gpPaths: PackedStringArray) -> void:
 		"bitmap":
 			_gpSay("wizard.route_bitmap")
 		_:
-			# A single unknown file goes to io: the content sniff (leading { -> JSON pack)
-			# either imports it or comes back as an honest failure shown verbatim.
-			# 单个未知扩展名文件交给 io：内容嗅探（首字符 { -> JSON 包）要么导入它，
-			# 要么带回诚实的失败原样呈现。
+			# A single unknown file goes to io: the content sniff (leading { -> JSON pack) either imports it or comes back as an honest failure shown verbatim.
+			# 单个未知扩展名文件交给 io：内容嗅探（首字符 { -> JSON 包）要么导入它，要么带回诚实的失败原样呈现。
 			if gpPaths.size() == 1:
 				_gpHandOff(gpPaths[0])
 			else:
@@ -236,13 +226,8 @@ func _gpHandOff(gpPath: String) -> void:
 # Shared single-dialog tail (dxf route passes a pre-read result to avoid a second read).
 # 单文件对话框公共尾段（dxf 路由传入已读结果避免二次读盘）。
 func _gpOpenSingle(gpRes: GPIOResult, gpPath: String) -> void:
-	# Hand-off order matters: queue_free is DEFERRED to frame end, so the wizard still
-	# occupies root's single exclusive-child slot when the import dialog opens — release
-	# the slot first or the engine pops "parent window already has another exclusive
-	# child" (2026-12-18, user log).
-	# 交接顺序关键：queue_free 是**帧末延迟**执行，导入对话框打开时向导仍占着 root 唯一的
-	# exclusive 子窗口席位 —— 必须先释放席位，否则引擎报错「parent window already has
-	# another exclusive child」（2026-12-18 用户日志）。
+	# Hand-off order matters: queue_free is DEFERRED to frame end, so the wizard still occupies root's single exclusive-child slot when the import dialog opens — release the slot first or the engine pops "parent window already has another exclusive child" (2026-12-18, user log).
+	# 交接顺序关键：queue_free 是**帧末延迟**执行，导入对话框打开时向导仍占着 root 唯一的 exclusive 子窗口席位 —— 必须先释放席位，否则引擎报错（2026-12-18 用户日志）。
 	exclusive = false
 	# 刻意不写类型标注：不为可能永不打开的对话框在启动期解析子树（与宿主同一纪律）。
 	# Deliberately UNTYPED: never resolve the dialog subtree at startup for a dialog the
@@ -284,9 +269,7 @@ func _gpOpenBatch(gpPaths: PackedStringArray) -> void:
 	_gpShowBatch(gpText)
 
 
-# Library-DXF route: ONE pack of N block symbols -> per-block batch rows via core
-# GPImportBatch.gpRowsFromPack (row shape identical to the SVG batch).
-# 图元库 DXF 路由：N 块合一包 -> 经 core 拆为逐块批行（行结构与 SVG 批量一致）。
+# Library-DXF route: ONE pack of N block symbols -> per-block batch rows via core GPImportBatch.gpRowsFromPack (row shape identical to the SVG batch). / 图元库 DXF 路由：N 块合一包 -> 经 core 拆为逐块批行（行结构与 SVG 批量一致）。
 func _gpOpenPackBatch(gpDraft: GPSymbolPackDraft, gpPath: String, gpDetail: String) -> void:
 	_gpEntries.clear()
 	for gpRow in GPImportBatch.gpRowsFromPack(gpDraft):
@@ -318,10 +301,8 @@ func _gpBuildRows() -> void:
 		_gpRows.add_child(_gpBuildRow(gpE))
 
 
-# One contact-sheet row: select checkbox + glyph preview + editable name + category select
-# (+ failure code). A broken row cannot be selected; selection syncs the OK state.
-# 联系表一行：勾选框 + 字形预览 + 可编辑名称 + 类别选择（+ 失败码）。坏行不可勾选；
-# 勾选联动 OK 态。
+# One contact-sheet row: select checkbox + glyph preview + editable name + category select (+ failure code); a broken row cannot be selected, selection syncs the OK state.
+# 联系表一行：勾选框 + 字形预览 + 可编辑名称 + 类别选择（+ 失败码）；坏行不可勾选，勾选联动 OK 态。
 func _gpBuildRow(gpE: Dictionary) -> Control:
 	var gpRow: HBoxContainer = HBoxContainer.new()
 	gpRow.add_theme_constant_override("separation", 8)
@@ -415,10 +396,8 @@ func _gpTakenIds() -> Array[String]:
 	return gpOut
 
 
-# Confirm: validate selected rows (DP-2 whole-pack block) -> gpAllocateBatch per category
-# (atomic) -> canonicalize -> persist ONE pack (DP-1) -> register once -> re-emit and close.
-# 确认：校验勾选行（DP-2 整包阻止）-> 按类别 gpAllocateBatch（原子）-> 归一 -> 单包落盘
-#（DP-1）-> 一次性注册 -> 转发信号并体面关窗。
+# Confirm: validate selected rows (DP-2 whole-pack block) -> atomic gpAllocateBatch per category -> canonicalize -> persist ONE pack (DP-1) -> register once -> re-emit and close.
+# 确认：校验勾选行（DP-2 整包阻止）-> 按类别原子 gpAllocateBatch -> 归一 -> 单包落盘（DP-1）-> 一次性注册 -> 转发信号并体面关窗。
 func _gpOnConfirm() -> void:
 	if _gpClosing:
 		return
@@ -429,8 +408,7 @@ func _gpOnConfirm() -> void:
 	if gpOkEntries.is_empty():
 		return
 	var gpTaken: Array[String] = _gpTakenIds()
-	# Pass 1 — honest whole-pack validation (DP-2): empty names, in-batch duplicates and
-	# library clashes each mark their row red; nothing is written on any failure.
+	# Pass 1 — honest whole-pack validation (DP-2): empty names, in-batch duplicates and library clashes each mark their row red; nothing is written on any failure.
 	# 第 1 遍 —— 诚实的整包校验（DP-2）：空名、批内重复与库中撞名各自标红；任一失败绝不写盘。
 	var gpSeen: Dictionary = {}
 	var gpBlocked: bool = false
@@ -452,10 +430,8 @@ func _gpOnConfirm() -> void:
 	if gpBlocked:
 		_gpHint.text = I18n.gpTr("wizard.conflict_blocked")
 		return
-	# Pass 2+3 (data pipeline) live in GPImportBatch (core): ONE atomic gpAllocateBatch call
-	# per category group, defs canonicalized before anything touches disk or the library.
-	# 第 2+3 遍（数据管线）在 GPImportBatch（core）：每类别**一次**原子 gpAllocateBatch，
-	# 裸 def 在触碰磁盘或图元库**之前**归一。
+	# Pass 2+3 (data pipeline) live in GPImportBatch (core): ONE atomic gpAllocateBatch call per category group, defs canonicalized before anything touches disk or the library.
+	# 第 2+3 遍（数据管线）在 GPImportBatch（core）：每类别**一次**原子 gpAllocateBatch，裸 def 在触碰磁盘或图元库**之前**归一。
 	var gpBatch: Dictionary = GPImportBatch.gpBuildBatch(gpOkEntries, gpTaken)
 	var gpCanons: Array[GPSymbolDef] = []
 	for gpC in gpBatch.get("canons") as Array:
@@ -475,13 +451,9 @@ func _gpOnConfirm() -> void:
 		return
 	GPSymbolLibrary.gpRegisterDefs(gpCanons)
 	gpImported.emit(gpFirstId)
-	# W20 stage 1: the first successful import unlocks the "first import" milestone card.
-	# No shell host here -> Settings-only persistence, honest (no bus, no fake toast).
-	# W20 阶段 1：首次成功导入解锁「首导」成就卡。此处无外壳宿主 -> 仅 Settings 持久化，
-	# 诚实（无总线、无伪造弹窗）。
+	# W20 stage 1: the first successful import unlocks the "first import" milestone card; no shell host here -> Settings-only persistence, honest. / W20 阶段 1：首次成功导入解锁「首导」成就卡；此处无外壳宿主 -> 仅 Settings 持久化，诚实。
 	GPKnowledgeMilestones.gpUnlock(GPKnowledgeMilestones.GP_M_IMPORT)
-	# Delayed close: one honest beat before the window goes away (same as the single dialog).
-	# 延迟关窗：窗口消失前一个如实的瞬间（与单文件对话框一致）。
+	# Delayed close: one honest beat before the window goes away (same as the single dialog). / 延迟关窗：窗口消失前一个如实的瞬间（与单文件对话框一致）。
 	_gpClosing = true
 	_gpOk.disabled = true
 	_gpHint.text = I18n.gpTr("wizard.batch_done") % gpCanons.size()
