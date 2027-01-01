@@ -1,17 +1,8 @@
 class_name GPProjectManager
 extends Control
 
-# The project manager MAIN SCREEN (W13 feedback 2026-11-09): Godot-PM layout adapted to
-# P&ID; at boot the manager IS the app (boot_root.gpEnterManager); opening a project
-# swaps in the editor. LAYOUT: top = brand + tabs + session chip (W16n); toolbar =
-# 创建/导入/扫描/筛选/排序; body = cards (scan ∪ recents) + rail (打开/重命名/显示/
-# 身份与成员/删除; A10 reserved slot); bottom = scan dir + honest count. Cards show
-# PROJECT attributes, never an engine version; static chrome rides gpTextBindings.
-# 项目管理器**主屏**（W13 实机反馈 2026-11-09）：Godot 管理器布局适配 P&ID；启动时
-# 管理器**就是**应用；打开工程换入编辑器。布局：顶栏＝品牌＋Tab＋会话铭牌（W16n）；
-# 工具栏＝创建/导入/扫描/筛选/排序；主体＝卡片（扫描∪最近）＋动作栏（打开/改名/显示/
-# 身份与成员/删除；A10 预留）；底栏＝扫描目录＋如实计数。卡片显**工程属性**，绝不显
-# 引擎版本；静态陈设挂语言批刷。
+# The project manager MAIN SCREEN (W13 feedback 2026-11-09): Godot-PM layout adapted to P&ID; at boot the manager IS the app (boot_root.gpEnterManager); opening a project swaps in the editor. LAYOUT: top = brand + tabs + session chip (W16n); toolbar = 创建/导入/扫描/筛选/排序; body = cards (scan ∪ recents) + rail (打开/重命名/显示/身份与成员/删除; A10 reserved slot); bottom = scan dir + honest count. Cards show PROJECT attributes, never an engine version; static chrome rides gpTextBindings.
+# 项目管理器**主屏**（W13 实机反馈 2026-11-09）：Godot 管理器布局适配 P&ID；启动时管理器**就是**应用；打开工程换入编辑器。布局：顶栏＝品牌＋Tab＋会话铭牌（W16n）；工具栏＝创建/导入/扫描/筛选/排序；主体＝卡片（扫描∪最近）＋动作栏（打开/改名/显示/身份与成员/删除；A10 预留）；底栏＝扫描目录＋如实计数。卡片显**工程属性**，绝不显引擎版本；静态陈设挂语言批刷。
 
 signal gp_open_project_requested(gpArchivePath: String)
 
@@ -35,6 +26,8 @@ var gpSideIdentityBtn: Button
 var gpSessionChip: GPManagerSessionChip
 var gpSaveDialog: FileDialog
 var gpOpenDialog: FileDialog
+# Web-only browser picker (import); created lazily on first use. / 仅 Web 用的浏览器选择器（导入）；首次使用时惰性创建。
+var gpWeb: GPWebTransfer = null
 var gpRenameDialog: AcceptDialog
 var gpRenameEdit: LineEdit
 var gpDeleteDialog: ConfirmationDialog
@@ -86,9 +79,7 @@ func _gpBuildUi() -> void:
 	gpTop.add_child(gpTopSpacer)
 	gpTop.add_child(_gpTabLabel("pc.tab_projects", true, ""))
 	gpTop.add_child(_gpTabLabel("pc.tab_assets", false, " · W21+"))
-	# W16n: the manager session chip — the list finally shows WHO is signed in; the
-	# sign-out lands the honest status line. / 管理器会话铭牌 —— 列表终于显示「谁在登录
-	# 态」；退出登录如实上状态行。
+	# W16n: the manager session chip — the list finally shows WHO is signed in; sign-out lands the honest status line. / 管理器会话铭牌 —— 列表终于显示「谁在登录态」；退出登录如实上状态行。
 	gpSessionChip = GPManagerSessionChip.new()
 	gpTop.add_child(gpSessionChip)
 	gpSessionChip.gp_signed_out.connect(_gpOnSignedOut)
@@ -161,10 +152,7 @@ func _gpBuildUi() -> void:
 	gpSideRevealBtn.pressed.connect(_gpOnRevealSelected)
 	gpRail.add_child(gpSideRevealBtn)
 	gpTextBindings.append({"node": gpSideRevealBtn, "prop": "text", "key": "pc.reveal"})
-	# W14 T4b: identity entry on the SELECTED archive — the panel reads/edits its
-	# plaintext header, rides _gpSetRailEnabled like siblings (2026-11-18 fix: a self-lit
-	# button + silent return was "click does nothing"). / 身份入口作用于**选中**存档：
-	# 面板读写明文头部；随兄弟按钮走选中联动（自亮+静默返回＝「点了没反应」已修）。
+	# W14 T4b: identity entry on the SELECTED archive — the panel reads/edits its plaintext header, rides _gpSetRailEnabled like siblings (2026-11-18 fix: a self-lit button + silent return was "click does nothing"). / 身份入口作用于**选中**存档：面板读写明文头部；随兄弟按钮走选中联动（自亮+静默返回＝「点了没反应」已修）。
 	gpSideIdentityBtn = Button.new()
 	gpSideIdentityBtn.pressed.connect(_gpOnIdentitySelected)
 	gpRail.add_child(gpSideIdentityBtn)
@@ -308,10 +296,7 @@ func gpOnCardSelected(gpPath: String) -> void:
 
 func _gpSetRailEnabled(gpOn: bool) -> void:
 	gpSideOpenBtn.disabled = not gpOn
-	# Rename/Delete are permission-gated mutations: a button may be enabled by selection
-	# but disabled by the gate (the real permission system only edits GPPermissions).
-	# 改名/删除是受权限闸管控的变更动作：选中让它可用，闸门可以让它不可用
-	#（真正的权限系统落地时只改 GPPermissions）。
+	# Rename/Delete are permission-gated mutations: a button may be enabled by selection but disabled by the gate (the real permission system only edits GPPermissions). / 改名/删除是受权限闸管控的变更动作：选中让它可用，闸门可以让它不可用（真正的权限系统落地时只改 GPPermissions）。
 	gpSideRenameBtn.disabled = not gpOn or not GPPermissions.gpCanRenameProject()
 	gpSideRevealBtn.disabled = not gpOn
 	gpSideDeleteBtn.disabled = not gpOn or not GPPermissions.gpCanDeleteProject()
@@ -416,9 +401,7 @@ func _gpRefuseIfDenied(gpAllowed: bool) -> bool:
 	return true
 
 
-# Delete: confirm, then hand the file to the io layer (trash by default). The io result
-# surfaces on the honest status line; refresh happens on success only.
-# 删除：确认后交 io 层执行（默认入废纸篓）。io 结果如实上状态行；仅成功后刷新。
+# Delete: confirm, then hand the file to the io layer (trash by default); the io result surfaces on the honest status line, refresh on success only. / 删除：确认后交 io 层执行（默认入废纸篓）；io 结果如实上状态行，仅成功后刷新。
 func _gpOnDeleteSelected() -> void:
 	if _gpRefuseIfDenied(GPPermissions.gpCanDeleteProject()):
 		return
@@ -448,17 +431,18 @@ func _gpOnDeleteConfirmed() -> void:
 
 # ==================== create & import / 新建与导入 ====================
 
-# New project: pick a save path, then create + open. The FileDialog only PICKS a path
-# (ui is allowed); the file is written by the io layer (gpCreateArchiveV4).
-# 新建工程：选保存路径，然后创建 + 打开。FileDialog 只负责**选路径**（ui 允许）；
-# 文件由 io 层写出（gpCreateArchiveV4）。
+# New project: pick a save path, then create + open. The FileDialog only PICKS a path (ui is allowed); the file is written by the io layer (gpCreateArchiveV4). / 新建工程：选保存路径，然后创建 + 打开。FileDialog 只负责**选路径**（ui 允许）；文件由 io 层写出（gpCreateArchiveV4）。
 func _gpOnNewProject() -> void:
 	if _gpRefuseIfDenied(GPPermissions.gpCanCreateProject()):
 		return
 	if gpSaveDialog == null:
 		gpSaveDialog = FileDialog.new()
 		gpSaveDialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
-		gpSaveDialog.access = FileDialog.ACCESS_FILESYSTEM
+		# Web: browsers forbid writing to arbitrary local folders — the name picker degrades to the user:// (IndexedDB) list, same as gpSaveProject; archives persist across sessions. / Web：浏览器禁止写任意本地文件夹 —— 名称选择退化为 user://（IndexedDB）列表，与 gpSaveProject 同式；存档跨会话持久化。
+		if GPWebTransfer.gpIsWeb():
+			gpSaveDialog.access = FileDialog.ACCESS_RESOURCES
+		else:
+			gpSaveDialog.access = FileDialog.ACCESS_FILESYSTEM
 		gpSaveDialog.filters = PackedStringArray(["*.pid.json"])
 		gpSaveDialog.current_dir = GPProjectLibrary.gpDefaultScanDir()
 		gpSaveDialog.file_selected.connect(_gpOnNewPathSelected)
@@ -477,12 +461,18 @@ func _gpOnNewPathSelected(gpPath: String) -> void:
 	gpOnCardOpen(gpPath)
 
 
-# Import: an existing archive anywhere on disk joins the list via the recent store —
-# the file itself is not copied nor opened (Godot semantics: import registers).
-# 导入：磁盘上任意位置的既有存档经最近列表进入本列表 —— 文件既不复制也不打开
-#（Godot 语义：导入＝登记）。
+# Import: an existing archive joins the list via the recent store — the file itself is not copied nor opened (Godot semantics: import registers). / 导入：既有存档经最近列表进入本列表 —— 文件既不复制也不打开（Godot 语义：导入＝登记）。
 func _gpOnImportProject() -> void:
 	if _gpRefuseIfDenied(GPPermissions.gpCanCreateProject()):
+		return
+	# Web: FileAccess cannot reach real disk — the browser picker (READ-ONLY local access) stages the pick into user:// (IndexedDB), then the same registration runs. / Web：FileAccess 摸不到真实磁盘 —— 浏览器选择器（本地只读入口）把选中文件暂存进 user://（IndexedDB），随后沿用同一登记路径。
+	if GPWebTransfer.gpIsWeb():
+		if gpWeb == null:
+			gpWeb = GPWebTransfer.new()
+			gpWeb.gpStaged.connect(_gpOnImportPathSelected)
+			gpWeb.gpPickFailed.connect(func(gpR: String) -> void:
+				gpCountLabel.text = I18n.gpTr("status.web_pick_failed") % [gpR])
+		gpWeb.gpPickAndStage(PackedStringArray([".pid.json"]))
 		return
 	if gpOpenDialog == null:
 		gpOpenDialog = FileDialog.new()
