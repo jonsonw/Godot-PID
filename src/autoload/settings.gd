@@ -328,24 +328,47 @@ func _gpLoadTheme() -> Theme:
 	return gpT
 
 
-# Web theme fix: the plain-Node scene root (Boot) blocks Window→Control theme propagation, so root-theme items are unreachable and every Control resolves the engine default theme's Latin font. Attach the shared theme to the scene's top Controls (font items were injected by gpApplyFontSize). Web only — desktop keeps its current rendering path.
-# Web 主题修复：普通 Node 场景根阻断 Window→Control 主题传播，根主题项不可达，控件一律解析 到引擎默认主题的拉丁字体。将共享主题挂到场景顶层 Control（字体项已由 gpApplyFontSize 注入）。 仅 Web 执行——桌面维持现行渲染路径。
+# Web theme fix: the plain-Node scene root (Boot) blocks Window→Control theme propagation and a Window never inherits from its parent Control, so without help every screen/dialog resolves the engine default theme's Latin font. Web only — desktop keeps its current rendering path.
+# Web 主题修复：普通 Node 场景根阻断 Window→Control 主题传播，且 Window 永不从父 Control 继承——不加干预时所有界面/弹窗都解析到引擎默认主题的拉丁字体。 仅 Web 执行——桌面维持现行渲染路径。
 func _gpWebFontFix() -> void:
-	var gpTheme: Theme = _gpLoadTheme()
-	var gpNoto: Font = gpLoadFont("builtin")
-	for gpT: String in GP_FONT_ITEM_TYPES:
-		for gpItem: String in GP_FONT_ITEM_TYPES[gpT]:
-			gpTheme.set_font(gpItem, gpT, gpNoto)
-	var gpScene: Node = get_tree().current_scene
-	if gpScene == null:
-		return
-	if gpScene is Control:
-		if (gpScene as Control).theme == null:
-			(gpScene as Control).theme = gpTheme
-		return
-	for gpC: Node in gpScene.get_children():
-		if gpC is Control and (gpC as Control).theme == null:
-			(gpC as Control).theme = gpTheme
+	# Latch everything already in the tree (startup-built scene), then keep latching latecomers: screens and dialogs built AFTER boot were exactly what the old one-shot fix missed (workspace HUD and login dialogs re-tofu'd on web).
+	# 先补挂已进树的全部节点（启动期装配的场景），再持续挂后来者：开机**之后**才构建的界面与弹窗正是旧的一次性修复漏掉的部分（Web 上进项目后工作区 HUD 与登录弹窗再次豆腐）。
+	_gpWebLatchDeep(get_tree().root)
+	get_tree().node_added.connect(_gpWebLatchNode)
+
+
+# The shared web theme (gp_dark palette + explicit CJK font items), built once: when the .tres is missing load() returns a FRESH Theme each call, so per-call mutation would be silently lost.
+# Web 共享主题（gp_dark 调色板 + 显式中文字体项），只构建一次：.tres 缺失时 load() 每次回退新实例，逐次注入会静默丢失。
+var _gpWebTheme: Theme = null
+
+func _gpWebSharedTheme() -> Theme:
+	if _gpWebTheme == null:
+		var gpT: Theme = _gpLoadTheme()
+		var gpNoto: Font = gpLoadFont("builtin")
+		for gpType: String in GP_FONT_ITEM_TYPES:
+			for gpItem: String in GP_FONT_ITEM_TYPES[gpType]:
+				gpT.set_font(gpItem, gpType, gpNoto)
+		_gpWebTheme = gpT
+	return _gpWebTheme
+
+
+# Web theme latch: a Window NEVER inherits its theme from the parent Control, and the plain-Node scene root (Boot) blocks root-theme propagation — so every post-boot screen/dialog resolved the engine default Latin font (tofu). Latch the shared theme onto every entering Window and every Control whose parent is not a Control; controls nested under a themed Control inherit by propagation, and re-latching the SAME shared Theme resource is a visual no-op.
+# Web 主题闸：Window 永不从父 Control 继承主题，普通 Node 场景根（Boot）又阻断根主题传播——开机后构建的界面/弹窗一律落到引擎默认拉丁字体（豆腐）。凡进树的 Window 与「父节点非 Control」的 Control 一律挂共享主题；已处于带主题 Control 之下的走传播继承，且重复挂的是同一份共享主题资源，视觉零差异。
+func _gpWebLatchNode(p_gpNode: Node) -> void:
+	if p_gpNode is Window:
+		var gpWin: Window = p_gpNode as Window
+		if gpWin.theme == null:
+			gpWin.theme = _gpWebSharedTheme()
+	elif p_gpNode is Control and not (p_gpNode.get_parent() is Control):
+		var gpCtl: Control = p_gpNode as Control
+		if gpCtl.theme == null:
+			gpCtl.theme = _gpWebSharedTheme()
+
+
+func _gpWebLatchDeep(p_gpNode: Node) -> void:
+	_gpWebLatchNode(p_gpNode)
+	for gpChild: Node in p_gpNode.get_children():
+		_gpWebLatchDeep(gpChild)
 
 
 # Apply locale through the I18n singleton. / 通过 I18n 单例应用语言。
