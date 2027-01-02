@@ -18,6 +18,7 @@ signal gpPaletteRequested # ⌘K pressed → coordinator toggles the W19 palette
 
 # 背包 pressed → coordinator toggles the symbol backpack (chip-button path). / 背包按下 → 协调者切换图元背包（chip 按钮路径）。
 signal gpBagRequested
+signal gpManagerRequested # 项目 pressed → coordinator relays to boot root gpShowManager. / 项目 → 协调者中继给 boot root 的 gpShowManager。
 
 signal gpWorkbenchToggled(gpOn: bool) # F2 workbench; coordinator mirrors into the status bar. / F2 工作台；协调者镜像进状态栏。
 
@@ -65,7 +66,6 @@ func gpBuild(gpStatusBar: Control, gpLeftDock: Control) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_gpBuildClusterBar()
-	_gpBuildClusterBottomLeft()
 	_gpBuildStatusStrip(gpStatusBar)
 	_gpBuildLeftPanel(gpLeftDock)
 	gpPropPanel = GPHudPropertyPanel.new()
@@ -109,18 +109,18 @@ func _gpBuildClusterBar() -> void:
 	var gpGearBtn: Button = _gpIconButton("menu.tool_settings", "res://assets/icons/gear.svg")
 	gpGearBtn.pressed.connect(_gpOnActionPressed.bind("tool_settings"))
 	gpBox.add_child(gpGearBtn)
-
-
-func _gpBuildClusterBottomLeft() -> void:
-	var gpBox: HBoxContainer = _gpClusterBox("bl")
-	# ▸ 图元库 — toggles the left slide-in palette. / ▸ 图元库 —— 切换左侧滑入图元库。
+	# 图元库 / 背包 / 项目 — merged from the old bottom-left chip + corner pill (user ruling
+	# 2027-01-02); the whole bar stays grip-draggable. / 图元库 / 背包 / 项目 —— 自原左下芯片
+	# 与右下胶囊并入（用户裁定 2027-01-02）；整条仍可把手拖拽。
 	var gpLibBtn: Button = _gpTextButton("hud.library", I18n.gpTr("hud.library"))
 	gpLibBtn.pressed.connect(gpToggleLibrary)
 	gpBox.add_child(gpLibBtn)
-	# 背包 — chip-button path (the B KEY now toggles the library in HUD mode). / 背包 —— chip 按钮路径（HUD 模式 B 键已改绑图元库）。
 	var gpBagBtn: Button = _gpTextButton("hud.bag", I18n.gpTr("hud.bag"))
 	gpBagBtn.pressed.connect(func() -> void: gpBagRequested.emit())
 	gpBox.add_child(gpBagBtn)
+	var gpProjBtn: Button = _gpTextButton("hud.projects", I18n.gpTr("pc.switch_btn"))
+	gpProjBtn.pressed.connect(func() -> void: gpManagerRequested.emit())
+	gpBox.add_child(gpProjBtn)
 
 
 # Bottom strip hosts the REPARENTED status bar; gpSetState contract intact. / 底部状态条收纳**重挂载**的状态栏；gpSetState 契约不变。
@@ -384,10 +384,9 @@ func _gpLayout() -> void:
 	# Four corner chips + the status strip: position AFTER the chips have their content,
 	# using each chip's own minimum size (see _gpChips comment for why presets are avoided).
 	# 四角簇 + 状态条：在 chip 有内容**之后**按各自最小尺寸定位（为何不用预设见 _gpChips 注）。
-	_gpPlaceChip("bl", Vector2(GP_MARGIN, gpH - GP_MARGIN), -1.0, true)
-	# Merged action bar: SCREEN CENTRE default (user ruling 2027-01-02); a persisted drag
-	# offset always wins. / 合并动作条：默认**屏幕居中**（用户裁定 2027-01-02）；持久化拖拽偏移恒优先。
-	_gpPlaceChip("bar", Vector2(gpW * 0.5, gpH * 0.5), 0.0, false, true)
+	# Merged action bar: TOP-CENTRE default (user ruling 2027-01-02, supersedes the earlier
+	# screen-centre); a persisted drag offset always wins. / 合并动作条：默认**顶部居中**（用户裁定 2027-01-02，取代此前屏幕居中）；持久化拖拽偏移恒优先。
+	_gpPlaceChip("bar", Vector2(gpW * 0.5, GP_MARGIN), 0.0)
 	_gpPlaceChip("status", Vector2(gpW * 0.5, gpH - 8.0), 0.0, true)
 	_gpLeftPanel.gpApplyGeometry(Rect2(0.0, GP_TOP_BAND, GP_LEFT_W,
 		gpH - GP_TOP_BAND - GP_BOTTOM_BAND))
@@ -397,11 +396,9 @@ func _gpLayout() -> void:
 
 
 # Place one chip: min size + PERSISTED drag offset (Settings.gpHudUi "chip_<key>"),
-# clamped on-screen. gpAnchorX: -1 left / +1 right / 0 centered; gpBottom = bottom edge;
-# gpCenterY = vertical centre (the merged action bar's default). / 放置一枚 chip：最小尺寸 +
-# 持久化偏移，钳制屏内。gpAnchorX：-1 左 / +1 右 / 0 居中；gpBottom = 底边；gpCenterY = 垂直居中（合并动作条的默认）。
-func _gpPlaceChip(gpKey: String, gpAt: Vector2, gpAnchorX: float, gpBottom: bool = false,
-		gpCenterY: bool = false) -> void:
+# clamped on-screen. gpAnchorX: -1 left / +1 right / 0 centered; gpBottom = bottom edge.
+# 放置一枚 chip：最小尺寸 + 持久化偏移，钳制屏内。gpAnchorX：-1 左 / +1 右 / 0 居中；gpBottom = 底边。
+func _gpPlaceChip(gpKey: String, gpAt: Vector2, gpAnchorX: float, gpBottom: bool = false) -> void:
 	var gpChip: Control = _gpChips.get(gpKey, null) as Control
 	if gpChip == null:
 		return
@@ -410,8 +407,7 @@ func _gpPlaceChip(gpKey: String, gpAt: Vector2, gpAnchorX: float, gpBottom: bool
 	var gpDrag: Vector2 = gpAll.get("chip_" + gpKey, Vector2.ZERO) as Vector2
 	var gpX: float = gpAt.x - (gpChip.size.x if gpAnchorX > 0.0
 		else gpChip.size.x * 0.5 if gpAnchorX == 0.0 else 0.0) + gpDrag.x
-	var gpY: float = gpAt.y - (gpChip.size.y if gpBottom
-		else gpChip.size.y * 0.5 if gpCenterY else 0.0) + gpDrag.y
+	var gpY: float = gpAt.y - (gpChip.size.y if gpBottom else 0.0) + gpDrag.y
 	# Clamp inside the window so a drag can never park a chip off-view.
 	# 钳制在窗口内，拖拽永远不会把 chip 停到屏外。
 	gpX = clampf(gpX, 0.0, maxf(0.0, size.x - gpChip.size.x))
@@ -486,8 +482,12 @@ func _gpRefreshTexts(_gpLocale: String) -> void:
 		# The three text buttons mirror the locale onto their captions as well.
 		# 三个文本按钮的标题也随语言切换刷新。
 		var gpK: String = str(gpBtn.get_meta("gpKey"))
+		# The projects caption reads pc.switch_btn (key shared with the classic pill).
+		# 项目按钮文案读 pc.switch_btn（与经典胶囊共用键）。
 		if gpK == "hud.library" or gpK == "hud.bag" or gpK == "hud.views":
 			gpBtn.text = I18n.gpTr(gpK)
+		elif gpK == "hud.projects":
+			gpBtn.text = I18n.gpTr("pc.switch_btn")
 	if _gpViewsPopup != null:
 		for gpIdx: int in range(_gpViewsPopup.item_count):
 			var gpMeta: String = str(_gpViewsPopup.get_item_metadata(gpIdx))

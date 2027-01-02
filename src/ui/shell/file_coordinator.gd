@@ -28,6 +28,7 @@ var gpAutoSaveTimer: Timer = null
 # True while the exit three-way dialog is open. Autosave is paused then so it cannot overwrite the file behind a "Don't Save" choice — the guard must be able to honour a discard.
 # 退出三选一打开期间为真。此时暂停自动保存，使其不会在用户选「不保存」时从背后改写文件 —— 护栏必须能兑现「丢弃」这一选择。
 var _gpExitPromptOpen: bool = false
+var _gpWebQuick: Timer = null # Web quick-save debounce (one-shot 2.5 s). / Web 快存防抖（单发 2.5 秒）。
 
 # True while the list-export directory picker is open. A separate flag from gpPendingFileAction because the dir_selected signal has no action payload.
 # 清单导出目录选择器打开期间为真。与 gpPendingFileAction 分开， 因为 dir_selected 信号不携带动作负载。
@@ -46,6 +47,27 @@ func gpSetupAutoSave() -> void:
 	# Re-time the moment the dirty flag flips, so a fresh edit drops the wait to the 1-minute cadence instead of sitting out the idle 5-minute one.
 	# 脏标记翻转的瞬间即重新计时，使新改动把等待降到 1 分钟节拍，而不必熬满空闲的 5 分钟。
 	gpHost.gpDocManager.gpBus.gpDirtyChanged.connect(gpOnDirtyChanged)
+	# WEB QUICK-SAVE (2027-01-02 user loss report): desktop ADR-9 arms autosave only after
+	# the first manual save, but a web user who never presses Ctrl+S loses EVERYTHING on
+	# refresh. On web every edit debounce-writes the canonical copy (user:// + localStorage
+	# mirror + live FS handle) a couple of seconds later — the "drawn = saved" mental model.
+	# WEB 快速保存（2027-01-02 丢失报告）：桌面 ADR-9 在首次手动保存后才启用自动保存，而
+	# 从不按 Ctrl+S 的 Web 用户刷新即全部丢失。Web 上每次编辑后防抖数秒写正本（user:// +
+	# localStorage 镜像 + 存活 FS 句柄）—— 落实「画了＝存了」的心智模型。
+	if GPWebTransfer.gpIsWeb():
+		_gpWebQuick = Timer.new()
+		_gpWebQuick.one_shot = true
+		_gpWebQuick.wait_time = 2.5
+		_gpWebQuick.timeout.connect(_gpOnWebQuickSave)
+		gpHost.add_child(_gpWebQuick)
+
+
+# Debounced web quick-save: restart the countdown on every dirty flip. / 防抖 Web 快存：每次脏翻转都重启倒计时。
+func _gpOnWebQuickSave() -> void:
+	if _gpExitPromptOpen or gpHost.gpCurrentPath == "":
+		return
+	print("[G-PID] web quick-save -> ", gpHost.gpCurrentPath)
+	gpWriteProject(gpHost.gpCurrentPath, true)
 
 
 # Arm autosave the first time a manual save succeeds, then start the countdown. / 首次手动保存成功时启用自动保存，然后开始计时。
@@ -90,6 +112,11 @@ func gpOnAutoSaveTick() -> void:
 
 # Dirty flag flipped: re-time the countdown so the cadence tracks the document state. / 脏标记翻转：重新计时，使节拍跟随文档状态。
 func gpOnDirtyChanged(_gpDirty: bool) -> void:
+	# Web: the quick-save debounce runs regardless of the ADR-9 arm state. / Web：快存防抖不受 ADR-9 启用态约束。
+	if GPWebTransfer.gpIsWeb() and gpHost.gpCurrentPath != "":
+		if _gpWebQuick != null:
+			_gpWebQuick.start()
+		return
 	if _gpExitPromptOpen or not gpAutoSave.gpIsArmed():
 		return
 	gpRescheduleAutoSave()
@@ -370,7 +397,9 @@ func gpWriteProject(gpPath: String, gpIsAuto: bool = false) -> void:
 	gpHost.gpRevisionGuard.gpRefreshAfterSave(gpFilePath) # W14: refresh session revision state / 刷新会话修订状态
 	# Web: mirror the archive out or the save dies with the tab (IDBFS syncs only at quit).
 	# Web：把存档镜像出去，否则保存随标签页消失（IDBFS 仅退出时同步）。
-	GPWebMirror.gpMirrorFile(gpFilePath)
+	var gpMirror: String = GPWebMirror.gpMirrorFile(gpFilePath)
+	if GPWebTransfer.gpIsWeb():
+		print("[G-PID] saved ", gpFilePath, " mirror=", gpMirror)
 	# Web: stream the fresh bytes through the live FS Access handle too, or the REAL local
 	# file stays at its creation-time empty snapshot forever (the user-reported defect).
 	# Web：把新字节经存活的 FS Access 句柄同步流出，否则真实本地文件将永远停留在创建

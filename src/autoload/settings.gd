@@ -162,7 +162,9 @@ func _ready() -> void:
 	# Web：**先**恢复镜像的 user:// 文件 —— settings.cfg 也在其中，必须在 gpLoad 读取前
 	# 落盘（Godot Web 仅在优雅退出时同步 IDBFS，否则刷新会清掉所有写入；模板探针实锤，
 	# 见 GPWebMirror）。
-	GPWebMirror.gpRestoreAll()
+	var gpRestored: int = GPWebMirror.gpRestoreAll()
+	if gpRestored > 0:
+		print("[G-PID] web mirror restored ", gpRestored, " file(s)")
 	gpLoad()
 	# Web: repoint the engine fallback font (unstyled Controls share it; the Latin-only built-in caused web tofu) at the bundled CJK font, then attach the shared theme to the scene's top Controls (the plain-Node scene root blocks Window→Control propagation — see _gpWebFontFix).
 	# Web：兜底字体指向内置中文字体（无样式控件共用它），并把共享主题挂到场景顶层 Control （普通 Node 场景根阻断 Window→Control 传播——见 _gpWebFontFix）。

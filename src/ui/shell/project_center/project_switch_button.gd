@@ -19,6 +19,13 @@ const GP_BOOT_GROUP: String = "gp_boot_root"
 
 
 func _ready() -> void:
+	# HUD mode: the pill's action lives in the merged action bar (gpManagerRequested) —
+	# hiding avoids two entries to the same place. / HUD 模式：胶囊动作已并入动作条
+	#（gpManagerRequested）—— 隐藏避免同一入口出现两次。
+	if Settings.gpHudMode:
+		visible = false
+		set_process(false)
+		return
 	# Bottom-right corner, above all regular controls. anchors AND offsets: anchors alone
 	# leave a fresh control at 0x0 (same W13 bug as the manager screen); margin 16 = the
 	# old "+/-16 nudge", now resize-stable.

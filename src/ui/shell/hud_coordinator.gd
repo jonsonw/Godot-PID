@@ -152,6 +152,13 @@ func _ready() -> void:
 		gpChrome.gpBagRequested.connect(func() -> void:
 			_gpDismissIntro()
 			gpBagToggle.call())
+	# 项目 button (merged into the action bar): relay to the boot root's manager swap,
+	# which owns the unsaved-work confirmation. / 动作条里的「项目」按钮：中继给 boot root
+	# 的换屏入口（未保存确认住在那里）。
+	gpChrome.gpManagerRequested.connect(func() -> void:
+		var gpBoot: GPBootRoot = gpHost.get_tree().get_first_node_in_group("gp_boot_root") as GPBootRoot
+		if gpBoot != null:
+			gpBoot.gpShowManager())
 	gpChrome.gpWorkbenchToggled.connect(_gpOnWorkbenchToggled)
 	# M-key sheet map: lazily created on first press (see _gpEnsureSheetMap).
 	# M 键图纸地图：首次按下时惰性创建（见 _gpEnsureSheetMap）。

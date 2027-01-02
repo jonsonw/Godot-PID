@@ -77,6 +77,8 @@ func _ready() -> void:
 	# 打开的存档；文件仍在则直接续开进编辑器而非管理器。主动退回管理器时清除记录。
 	if OS.has_feature("web"):
 		var gpLast: String = Settings.gpLastArchive
+		print("[G-PID] web boot resume candidate=", gpLast,
+			" exists=", GPFileGateway.gpFileExists(gpLast) if gpLast != "" else false)
 		if gpLast != "" and GPFileGateway.gpFileExists(gpLast):
 			gpEnterEditor(gpLast)
 			return
