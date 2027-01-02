@@ -44,6 +44,14 @@ static func gpWriteProject(gpGraph: GPPIDGraph, gpPath: String, gpAuthor: String
 	# W14（ADR-40 D6）：每次保存都向头部盖内容修订（乐观并发兜底；链机制归 GPRevision）。
 	var gpOut: Dictionary = gpGraph.gpToDict()
 	_gpCarryProjectSections(gpOut, gpFilePath, [])
+	# ADR-41 (2027-01-02 fix): v4 is THE container form — a single-sheet save must not
+	# strip the version key, or the manager card honestly degrades to "旧格式 / 无法识别"
+	# (probe: create peeks version=4, one gpWriteProject later version=0 with the graph
+	# body intact). Stamping keeps the graph body untouched; reads ignore the extra keys.
+	# ADR-41（2027-01-02 修复）：v4 是**唯一**容器形态 —— 单图纸保存不得剥掉版本键，
+	# 否则管理器卡片如实降级为「旧格式 / 无法识别」（探针：创建后 peek version=4，经一次
+	# gpWriteProject 后 version=0 而图体完好）。盖章不动图体；读取端忽略多余键。
+	GPProjectContainerV4.gpStampV4(gpOut)
 	GPRevision.gpStampRevision(gpOut, gpAuthor, gpAt, gpPriorRevisions)
 	# W15 B5: encryption-aware write — an already-encrypted target stays encrypted
 	# (session password), a plaintext target stays plaintext JSON (byte stability).
