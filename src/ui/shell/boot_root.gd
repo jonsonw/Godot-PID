@@ -140,18 +140,37 @@ func gpEnterManager() -> void:
 # the same seam), then swap.
 # 管理器「打开」：在此统一记一次最近列表（带参启动的打开也走同一缝口），随后换屏。
 func gpOpenFromManager(gpArchivePath: String) -> void:
-	GPProjectLibrary.gpRecentTouch(gpArchivePath)
+	# Web spelling convergence (2027-01-02 remote report): card/recents entries may carry
+	# the pre-normalization "x.json" while the user's real drawing lives in the canonical
+	# sibling "x.pid.json" (old-build saves appended the suffix). Load the NEWER of the
+	# two so the session's loaded file and every later save share ONE spelling — otherwise
+	# the revision gate compares two different files and refuses every save forever.
+	# Web 拼写收敛（2027-01-02 远端报告）：卡片/最近列表可能携带规范化前的 "x.json"，而
+	# 用户的真实图纸在规范兄弟档 "x.pid.json"（旧构建保存时追加后缀）。载入**较新**者，
+	# 使会话载入文件与后续所有保存共用**同一**拼写 —— 否则修订闸在两个不同文件之间
+	# 比对，会永久拒绝每次保存。
+	var gpPath: String = gpArchivePath
+	if OS.has_feature("web"):
+		gpPath = GPWebTransfer.gpNormalizeArchiveName(gpArchivePath)
+		if gpPath != gpArchivePath and GPFileGateway.gpFileExists(gpArchivePath) \
+				and GPFileGateway.gpFileExists(gpPath):
+			if GPFileGateway.gpModifiedMsec(gpArchivePath) > GPFileGateway.gpModifiedMsec(gpPath):
+				print("[G-PID] card open divergence -> stub newer, keep ", gpArchivePath)
+				gpPath = gpArchivePath
+			else:
+				print("[G-PID] card open divergence -> canonical ", gpPath)
+	GPProjectLibrary.gpRecentTouch(gpPath)
 	# W16 fix: a LOCKED encrypted archive must take the container password BEFORE the
 	# editor swap — the load chain is container-aware but never prompts (the editor
 	# opened EMPTY), and the in-editor unlock entry was a dead end (it needs a LOADED
 	# archive). / W16 修复：**锁定**的加密档必须在换屏**之前**索取容器密码 —— 读档链
 	# 已容器感知但从不引导（编辑器只会开成空壳），而编辑器内的解锁入口又依赖
 	#「已载入存档」，两头死路。
-	if GPCryptoContainer.gpIsEncrypted(gpArchivePath) \
-			and not GPCryptoContainer.gpIsUnlocked(gpArchivePath):
-		GPUnlockDialog.gpOpen(self, gpArchivePath, gpEnterEditor.bind(gpArchivePath))
+	if GPCryptoContainer.gpIsEncrypted(gpPath) \
+			and not GPCryptoContainer.gpIsUnlocked(gpPath):
+		GPUnlockDialog.gpOpen(self, gpPath, gpEnterEditor.bind(gpPath))
 		return
-	gpEnterEditor(gpArchivePath)
+	gpEnterEditor(gpPath)
 
 
 # Swap to the editor, optionally loading an archive right after the _ready cascade has

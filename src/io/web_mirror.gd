@@ -39,25 +39,65 @@ static func gpAvailable() -> bool:
 	return bool(JavaScriptBridge.eval("typeof localStorage === 'object'", true))
 
 
-# Restore every mirrored file whose user:// counterpart is missing (a fresh session's
-# MEMFS is empty, so this IS the continuity). Returns the restored count.
-# 恢复所有 user:// 侧缺失的镜像文件（新会话 MEMFS 为空，故恢复即延续性）。返回恢复数。
+# Restore every mirrored file into user://. A MISSING counterpart is always restored
+# (a fresh session's MEMFS is empty, so this IS the continuity). For an EXISTING
+# *.pid.json archive the two last_saved_at headers decide (2027-01-02 remote report):
+# IndexedDB only receives writes at a graceful quit, so its copy can be DAYS older than
+# the mirror (tab-close saves) — the stale IDB copy must not shadow the newer mirror,
+# or the user's work vanishes on every refresh ("cannot save" report). Returns the
+# restored count.
+# 恢复所有镜像文件进 user://。user:// 侧**缺失**的照常恢复（新会话 MEMFS 为空，恢复即
+# 延续性）。对**已存在**的 *.pid.json 存档由双方 last_saved_at 头部裁决（2027-01-02 远端
+# 报告）：IndexedDB 只在优雅退出时收写，其副本可能比镜像（关标签页前的保存）**旧数日**
+# —— 陈旧 IDB 副本不得压住较新镜像，否则用户工作每次刷新即消失（「无法保存」报告）。
+# 返回恢复数。
 static func gpRestoreAll() -> int:
 	if not gpAvailable():
 		return 0
 	var gpRestored: int = 0
 	for gpName: String in _gpNames():
 		var gpPath: String = "user://" + gpName
-		if FileAccess.file_exists(gpPath):
-			continue
 		var gpB64: String = str(JavaScriptBridge.eval(
 			GP_LS_GET.replace("__KEY__", _gpKey(gpName)), true))
 		var gpBytes := Marshalls.base64_to_raw(gpB64)
 		if gpBytes.is_empty():
 			continue
+		if FileAccess.file_exists(gpPath):
+			# Precedence check only applies to project archives (they carry last_saved_at);
+			# other mirrored files (settings / recents) keep the historical skip.
+			# 优先级裁决只适用于工程存档（携带 last_saved_at）；其余镜像文件
+			#（设置 / 最近列表）沿用历史跳过行为。
+			if not gpName.ends_with(GPProjectLibrary.GP_ARCHIVE_SUFFIX):
+				continue
+			var gpDiskAt: String = _gpSavedAtOf(_gpReadText(gpPath))
+			var gpMirrorAt: String = _gpSavedAtOf(gpBytes.get_string_from_utf8())
+			if gpDiskAt != "" and gpDiskAt >= gpMirrorAt:
+				continue # disk is current or newer / 盘上是最新或更新
+			print("[G-PID] web mirror overwrite: disk saved_at=", gpDiskAt,
+				" mirror saved_at=", gpMirrorAt, " file=", gpName)
 		if GPAtomicFile.gpWriteBytesAtomic(gpPath, gpBytes).gpIsOk():
 			gpRestored += 1
+			print("[G-PID] web mirror restored ", gpName)
 	return gpRestored
+
+
+# The archive's last_saved_at header ("" when absent / unparsable). ISO strings compare
+# lexicographically. / 存档的 last_saved_at 头部（缺失 / 不可解析为空串）。ISO 串可字典序比较。
+static func _gpSavedAtOf(gpText: String) -> String:
+	if gpText.is_empty():
+		return ""
+	var gpParsed: Variant = JSON.parse_string(gpText)
+	if not (gpParsed is Dictionary):
+		return ""
+	return str((gpParsed as Dictionary).get("last_saved_at", ""))
+
+
+# Whole-file text read; "" on any failure. / 整文件文本读取；任何失败返回空串。
+static func _gpReadText(gpPath: String) -> String:
+	var gpF := FileAccess.open(gpPath, FileAccess.READ)
+	if gpF == null:
+		return ""
+	return gpF.get_as_text()
 
 
 # Mirror one user:// file out. Returns "" off-web / unreadable, "large" over the cap,

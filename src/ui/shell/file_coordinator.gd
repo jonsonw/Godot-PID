@@ -391,6 +391,10 @@ func gpWriteProject(gpPath: String, gpIsAuto: bool = false) -> void:
 		gpWriteResult = GPProjectIO.gpWriteProjectResult(gpHost.gpActiveGraph(), gpFilePath,
 			gpHost.gpCurrentUser, Time.get_datetime_string_from_system(), gpHost.gpLoadedRevisions)
 	if not gpWriteResult.gpIsOk():
+		# Console diagnostics (2027-01-02): write failures were toast-only, leaving remote
+		# "cannot save" reports undiagnosable. / 控制台诊断（2027-01-02）：写入失败此前只有
+		# toast，远端「无法保存」报告无从定位。
+		print("[G-PID] save FAILED code=", gpWriteResult.gpCode, " path=", gpFilePath)
 		gpHost.gpSetState("status.save_fail", [gpFilePath])
 		return
 	gpHost.gpCurrentPath = gpFilePath
@@ -479,6 +483,7 @@ func gpReadProject(gpPath: String) -> void:
 	gpHost.gpActiveCanvas().gpShapeSel.clear()
 	gpHost.gpActiveCanvas().queue_redraw()
 	gpHost.gpCurrentPath = gpPath; gpHost.gpIdentity.gpOnProjectLoaded(gpPath) # W14: login prompt on multi-member projects / 多人工程提示登录
+	gpHost.gpLoadedPath = gpPath # the save gate compares only the spelling it loaded / 保存闸只与实际载入的拼写比对
 	Settings.gpTouchLastArchive(gpPath) # web refresh auto-resume key. / Web 刷新续开键。
 	gpHost.gpSetState("status.loaded_with_packs", [gpPath, gpNewGraph.gpUserSymbolPacks.size()])
 

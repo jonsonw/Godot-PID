@@ -42,6 +42,15 @@ static func gpLockPath(gpArchivePath: String) -> String:
 # Acquire the lock. Returns false on ANY problem — never fatal, opening proceeds.
 # 取锁。任何问题都返回 false —— 绝不致命，打开照常进行。
 static func gpAcquire(gpArchivePath: String, gpUser: String) -> bool:
+	# Web early-out (2027-01-02): user:// is per-tab private until a graceful quit, so a
+	# lock file there guards nothing cross-session; and OS.get_unique_id() is UNAVAILABLE
+	# on Web (an engine ERROR printed at every call — the console spam in the remote
+	# report). Best-effort lock degrades to "acquired", matching its advisory nature.
+	# Web 提前返回（2027-01-02）：user:// 在优雅退出前按标签页私有，锁文件守不住跨会话；
+	# 且 Web 上 OS.get_unique_id() **不可用**（每次调用刷引擎 ERROR —— 远端报告里的控制台
+	# 刷屏来源）。尽力而为锁降级为「已取」，与其建议性定位一致。
+	if OS.has_feature("web"):
+		return true
 	var gpPayload: Dictionary = {
 		"machine": OS.get_unique_id(),
 		"user": gpUser,
@@ -54,6 +63,8 @@ static func gpAcquire(gpArchivePath: String, gpUser: String) -> bool:
 # Release the lock — ONLY if it is ours (a stale foreign lock must survive a polite exit).
 # 释放锁 —— 仅当锁是自己的（礼貌退出不得顺带删掉僵尸的外来锁）。
 static func gpRelease(gpArchivePath: String) -> void:
+	if OS.has_feature("web"):
+		return # nothing was acquired (see gpAcquire) / 未取过锁（见 gpAcquire）
 	var gpPath: String = gpLockPath(gpArchivePath)
 	if not FileAccess.file_exists(gpPath):
 		return
@@ -73,6 +84,8 @@ static func gpRelease(gpArchivePath: String) -> void:
 # 打开时检查。返回机器可读发现：空串 = 无锁；mine = 本进程自己的锁（无害）；
 # foreign = 活会话持有（建议分图编辑）；stale = 陈旧外来锁已按僵尸回收。
 static func gpCheckOnOpen(gpArchivePath: String) -> String:
+	if OS.has_feature("web"):
+		return "" # no cross-session lock exists on Web (see gpAcquire) / Web 上无跨会话锁（见 gpAcquire）
 	var gpPath: String = gpLockPath(gpArchivePath)
 	if not FileAccess.file_exists(gpPath):
 		return ""

@@ -44,6 +44,18 @@ func gpGateSave(gpFilePath: String) -> bool:
 	if GPAtomicFile.gpHasTempRemains(gpFilePath):
 		GPAtomicFile.gpDiscardTempRemains(gpFilePath)
 		gpHost.gpSetState("status.tmp_cleaned", [gpFilePath])
+	# Divergence guard (2027-01-02 remote report): a session that LOADED a pre-normalization
+	# spelling ("x.json") writes into the canonical sibling ("x.pid.json", gpEnsurePidExt
+	# appends). Comparing the sibling's header against the loaded baseline would refuse
+	# EVERY save forever, so a cross-spelling save passes — the write lands in the
+	# canonical copy, semantics equal to Save As.
+	# 分叉守卫（2027-01-02 远端报告）：载入了规范化前拼写的会话（"x.json"）会写进规范
+	# 兄弟档（"x.pid.json"，gpEnsurePidExt 追加式）。拿兄弟档头部对比载入基线会**永久**
+	# 拒绝每次保存，故跨拼写保存放行 —— 写入落在正本，语义等同另存为。
+	if gpHost.gpLoadedPath != "" and gpHost.gpLoadedPath != gpFilePath:
+		print("[G-PID] save gate cross-spelling: loaded=", gpHost.gpLoadedPath,
+			" target=", gpFilePath)
+		return true
 	# No loaded baseline (legacy archive / brand-new path): nothing to compare against.
 	# 无载入基线（旧档 / 全新路径）：无从比对。
 	if gpHost.gpLoadedRevision == "":
@@ -55,6 +67,11 @@ func gpGateSave(gpFilePath: String) -> bool:
 		return true
 	var gpDiskRev: String = str((gpDiskHeader.gpPayload as Dictionary).get("revision", ""))
 	if gpDiskRev != "" and gpDiskRev != gpHost.gpLoadedRevision:
+		# Console diagnostics (2027-01-02): the refusal used to be toast-only, so a remote
+		# failure was undiagnosable from the pasted log. / 控制台诊断（2027-01-02）：拒绝
+		# 此前只有 toast，远端失败从贴来的日志里无从定位。
+		print("[G-PID] save gate REFUSED disk=", gpDiskRev.substr(0, 12),
+			" session=", gpHost.gpLoadedRevision.substr(0, 12), " path=", gpFilePath)
 		gpHost.gpSetState("status.revision_conflict", [gpFilePath])
 		return false
 	return true
@@ -65,6 +82,10 @@ func gpGateSave(gpFilePath: String) -> bool:
 # 从**刚写出**的头部刷新会话修订状态，使下一次保存的链从本次盖章继续
 #（其乐观校验也因此保持有意义）。
 func gpRefreshAfterSave(gpFilePath: String) -> void:
+	# The save target IS the session's spelling from now on: after a cross-spelling
+	# transition save, subsequent saves compare the canonical file normally again.
+	# 自此刻起保存目标即会话拼写：跨拼写过渡保存之后，后续保存恢复对正本的常规比对。
+	gpHost.gpLoadedPath = gpFilePath
 	var gpFreshHeader: GPIOResult = GPProjectIO.gpReadHeader(gpFilePath)
 	if not gpFreshHeader.gpIsOk():
 		return

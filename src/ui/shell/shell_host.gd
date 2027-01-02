@@ -159,12 +159,13 @@ var gpCurrentPath: String = ""
 # 供协调者（file_coordinator、身份面板、登录对话框）读写的成员；它们进契约，
 # 是因为**根类自己**从不触碰。
 
-# The archive header revision AS LOADED into this session (ADR-40 D6). The save path
-# compares it against the on-disk header before overwriting; "" = legacy archive / new
-# file (no optimistic check). Refreshed after every successful save.
-# 本会话载入时的存档头部修订（ADR-40 D6）。保存路径在覆盖前与盘上头部比对；
-# 空串＝旧档 / 新文件（不做乐观校验）。每次保存成功后刷新。
+# Session-loaded archive state (ADR-40 D6): the header revision the save gate compares
+# against disk ("" = no optimistic check) and the PATH actually loaded — the gate may
+# only compare the SAME spelling, or a pre-normalization fork refuses every save forever
+# (2027-01-02 remote). / 会话载入状态（ADR-40 D6）：保存闸的修订基线（空串＝不做乐观校验）
+# 与**实际载入路径** —— 闸只可与同一拼写比对，否则旧分叉会永久拒绝每次保存（远端报告）。
 var gpLoadedRevision: String = ""
+var gpLoadedPath: String = ""
 
 # The revision list carried through the session, so each save's chain continues from the
 # last stamp instead of restarting (bounded by GPRevision.GP_MAX_REVISIONS on write).

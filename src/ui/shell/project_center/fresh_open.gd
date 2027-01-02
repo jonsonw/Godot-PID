@@ -52,6 +52,7 @@ func gpRun(gpPath: String) -> void:
 	# 文档管理器切到新图（重置脏标记并向总线通告）。
 	gpHost.gpDocManager.gpSetGraph(gpHost.gpActiveGraph())
 	gpHost.gpCurrentPath = gpPath
+	gpHost.gpLoadedPath = gpPath # the save gate compares only the spelling it loaded / 保存闸只与实际载入的拼写比对
 	# W14 identity hook — the EMPTY-archive path used to skip it entirely: no login gate
 	# on multi-member rosters, no open lock (on-device gap 2026-11-18). Same one-liner
 	# as the sheeted path in file_coordinator.
