@@ -176,9 +176,9 @@ func _gpMakeClose(gpIdx: int, gpTotal: int) -> Button:
 	# fallback, so a text ✕ rendered tofu). Same ImageTexture paint as gpMakeCloseIcon.
 	# 自绘 X 图标（fontTools 探针：NotoSansSC **没有** U+2715 —— Web 无系统回落，文字 ✕
 	# 即豆腐）。与 gpMakeCloseIcon 同款 ImageTexture 画法。
-	gpX.icon = gpMakeCloseIcon(10)
-	gpX.flat = true
+	gpX.icon = gpMakeCloseIcon(12)
 	gpX.expand_icon = true
+	gpX.flat = true
 	gpX.focus_mode = Control.FOCUS_NONE
 	gpX.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	gpX.add_theme_color_override("icon_normal_color", Color(1.0, 1.0, 1.0, 0.6))
@@ -188,14 +188,16 @@ func _gpMakeClose(gpIdx: int, gpTotal: int) -> Button:
 	# Top-right corner overlay; STOP so the press never reaches the parent tab button.
 	# 右上角叠放；STOP —— 按压绝不落到父标签按钮上。
 	gpX.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Explicit anchors (a bare set_anchors_preset never resizes a fresh control).
-	# 显式锚点（裸 set_anchors_preset 不会让新控件落位）。
+	# Explicit anchors (a bare set_anchors_preset never resizes a fresh control); a 16x16
+	# hot zone — finger-friendly (2027-01-02: the 10px x was too small to click).
+	# 显式锚点（裸 set_anchors_preset 不会让新控件落位）；16×16 热区 —— 便于点按
+	#（2027-01-02：10px 的 ✕ 太难点中）。
 	gpX.anchor_left = 1.0
 	gpX.anchor_right = 1.0
-	gpX.offset_left = -12.0
-	gpX.offset_top = 0.0
+	gpX.offset_left = -18.0
+	gpX.offset_top = -3.0
 	gpX.offset_right = -2.0
-	gpX.offset_bottom = 11.0
+	gpX.offset_bottom = 13.0
 	gpX.tooltip_text = I18n.gpTr("hud.tab_close_tip")
 	gpX.pressed.connect(_gpOnClosePressed.bind(gpIdx))
 	return gpX
@@ -212,8 +214,14 @@ func _gpOnClosePressed(gpIdx: int) -> void:
 
 func _gpOnTabPressed(gpSheetId: String) -> void:
 	gpSheetPicked.emit(gpSheetId)
+	var gpOk: bool = false
 	if gpActivateFn.is_valid():
-		gpActivateFn.call(gpSheetId)
+		gpOk = bool(gpActivateFn.call(gpSheetId))
+	# Console diagnostics for the click-switch chain (same [G-PID] family as the save
+	# chain): press seen -> activate verdict -> post-refresh active index.
+	# 点击切换链的 console 诊断（与保存链同族 [G-PID]）：按压 -> 激活裁决 -> 刷新后索引。
+	print("[G-PID] sheetbar press id=", gpSheetId, " activated=", gpOk,
+		" active_after=", int(gpActiveIdxFn.call()))
 	gpRefresh()
 
 
@@ -221,6 +229,11 @@ func _gpOnTabPressed(gpSheetId: String) -> void:
 # 双击在对应标签上启动行内重命名编辑器。
 func _gpOnTabInput(gpEvent: InputEvent, gpIdx: int) -> void:
 	var gpMb: InputEventMouseButton = gpEvent as InputEventMouseButton
+	# Hit-level diagnostics: the tab's gui_input is proof the engine's hit-test reached
+	# THIS button. / 命中层诊断：标签的 gui_input 即引擎命中测试到达**本按钮**的铁证。
+	if gpMb != null and gpMb.button_index == MOUSE_BUTTON_LEFT:
+		print("[G-PID] sheetbar tab input idx=", gpIdx, " pressed=", gpMb.pressed,
+			" double=", gpMb.double_click, " at=", gpMb.position)
 	if gpMb == null or not gpMb.pressed or not gpMb.double_click \
 			or gpMb.button_index != MOUSE_BUTTON_LEFT:
 		return

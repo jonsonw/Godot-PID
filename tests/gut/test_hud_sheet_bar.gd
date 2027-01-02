@@ -28,7 +28,9 @@ func before_each() -> void:
 	add_child_autofree(_gpBar)
 	_gpBar.gpSheetsFn = func() -> Array: return _gpSheets
 	_gpBar.gpActiveIdxFn = func() -> int: return 1
-	_gpBar.gpActivateFn = func(gpId: String) -> void: _gpActivateCalls.append(gpId)
+	_gpBar.gpActivateFn = func(gpId: String) -> bool:
+		_gpActivateCalls.append(gpId)
+		return true
 	_gpBar.gpCommitRenameFn = func(gpText: String, gpIdx: int) -> void:
 		_gpRenameCalls.append([gpText, gpIdx])
 	_gpBar.gpCloseFn = func(gpIdx: int) -> void:
