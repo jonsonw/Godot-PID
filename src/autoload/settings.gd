@@ -79,9 +79,24 @@ var gpShowMinimap: bool = false
 # HUD 模式（轨道2）：3A 式外壳为默认；`false` 整会话保留经典布局（装配期逃生舱）。
 var gpHudMode: bool = true
 
-# HUD-surface UI state (chip drag offsets, intro-seen flag) — one escape-hatch dictionary owned by HUD chrome; ConfigFile stores nested dictionaries natively. Keys: "chip_tl"/"chip_tr"/"chip_bl"/"chip_status" → Vector2, "intro_seen" → bool.
-# HUD 表面 UI 状态（角簇拖拽偏移、引导已读）—— 单个逃生舱字典，模式归 HUD chrome 所有。
+# HUD-surface UI state (chip drag offsets, intro-seen flag) — one escape-hatch dictionary owned by HUD chrome; ConfigFile stores nested dictionaries natively. Keys: "chip_bar"/"chip_bl"/"chip_status" → Vector2, "intro_seen" → bool.
+# HUD 表面 UI 状态（chip 拖拽偏移、引导已读标记）—— HUD chrome 持有的逃生舱字典；ConfigFile 原生存储嵌套字典。键："chip_bar"/"chip_bl"/"chip_status" → Vector2，"intro_seen" → bool。
 var gpHudUi: Dictionary = {}
+
+# Last opened archive: the web-refresh auto-resume key (recorded on every archive open; cleared on a deliberate exit to the manager). / 最后打开的存档：Web 刷新自动续开的键（每次打开存档记录；主动退回管理器时清除）。
+var gpLastArchive: String = ""
+
+
+# Record + persist in one call (open funnel). / 记录并持久化（打开漏斗一次完成）。
+func gpTouchLastArchive(gpPath: String) -> void:
+	gpLastArchive = gpPath
+	gpSave()
+
+
+# Clear + persist (deliberate exit to the manager = stay in the manager on refresh). / 清除并持久化（主动退回管理器＝刷新后仍停在管理器）。
+func gpClearLastArchive() -> void:
+	gpLastArchive = ""
+	gpSave()
 
 # Backpack favorites / recents (A11). Stored as "a,b,c" because ConfigFile is happiest with plain strings, and the lists are tiny.
 # 背包收藏 / 最近（A11）。以 "a,b,c" 存储：ConfigFile 最擅长纯字符串，而这两个列表都很小。
@@ -230,6 +245,7 @@ func gpLoad() -> void:
 	gpShowMinimap = bool(gpCfg.get_value("ui", "show_minimap", false))
 	gpHudMode = bool(gpCfg.get_value("ui", "hud_mode", true))
 	gpHudUi = gpCfg.get_value("ui", "hud_ui", {}) as Dictionary
+	gpLastArchive = str(gpCfg.get_value("ui", "last_archive", ""))
 	gpCanvasBg = str(gpCfg.get_value("ui", "canvas_bg", "212830"))
 	gpBagFavorites = _gpSplitList(str(gpCfg.get_value("ui", "bag_favorites", "")))
 	gpBagRecents = _gpSplitList(str(gpCfg.get_value("ui", "bag_recents", "")))
@@ -264,6 +280,7 @@ func gpSave() -> void:
 	gpCfg.set_value("ui", "show_minimap", gpShowMinimap)
 	gpCfg.set_value("ui", "hud_mode", gpHudMode)
 	gpCfg.set_value("ui", "hud_ui", gpHudUi)
+	gpCfg.set_value("ui", "last_archive", gpLastArchive)
 	gpCfg.set_value("ui", "canvas_bg", gpCanvasBg)
 	gpCfg.set_value("ui", "bag_favorites", ",".join(gpBagFavorites))
 	gpCfg.set_value("ui", "bag_recents", ",".join(gpBagRecents))

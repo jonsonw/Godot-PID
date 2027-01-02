@@ -69,8 +69,18 @@ func _ready() -> void:
 	var gpArgs: PackedStringArray = OS.get_cmdline_args()
 	if gpBootMode(gpArgs) == "editor":
 		gpEnterEditor(gpBootPath(gpArgs))
-	else:
-		gpEnterManager()
+		return
+	# Web refresh auto-resume (user request 2027-01-02): browsers have no boot args, so the
+	# last opened archive is recorded in Settings; when it still exists, resume straight
+	# into the editor instead of the manager. A deliberate exit to the manager clears it.
+	# Web 刷新自动续开（用户需求 2027-01-02）：浏览器没有启动参数，以 Settings 记录最后
+	# 打开的存档；文件仍在则直接续开进编辑器而非管理器。主动退回管理器时清除记录。
+	if OS.has_feature("web"):
+		var gpLast: String = Settings.gpLastArchive
+		if gpLast != "" and GPFileGateway.gpFileExists(gpLast):
+			gpEnterEditor(gpLast)
+			return
+	gpEnterManager()
 
 
 # Editor-side exit points (corner pill / 项目 menu) land here. The confirmation guard
@@ -99,6 +109,7 @@ func gpShowManager() -> void:
 # 弹窗仍保持会话绑定；解锁弹窗现在**每次**重进都出现）。
 func gpEnterManager() -> void:
 	GPCryptoContainer.gpLock()
+	Settings.gpClearLastArchive() # deliberate exit = no auto-resume. / 主动退出＝不再自动续开。
 	if gpEditor != null:
 		gpEditor.queue_free()
 		gpEditor = null
@@ -161,6 +172,7 @@ func gpEnterEditor(gpArchivePath: String) -> void:
 	add_child(gpEditorHost)
 	if not gpArchivePath.is_empty():
 		GPProjectLibrary.gpRecentTouch(gpArchivePath)
+		Settings.gpTouchLastArchive(gpArchivePath) # refresh auto-resume key. / 刷新续开键。
 		gpEditorHost.gpOpenProjectPath(gpArchivePath)
 
 

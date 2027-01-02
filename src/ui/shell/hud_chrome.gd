@@ -64,8 +64,7 @@ var _gpDragOrigin: Vector2 = Vector2.ZERO
 func gpBuild(gpStatusBar: Control, gpLeftDock: Control) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_gpBuildClusterTopLeft()
-	_gpBuildClusterTopRight()
+	_gpBuildClusterBar()
 	_gpBuildClusterBottomLeft()
 	_gpBuildStatusStrip(gpStatusBar)
 	_gpBuildLeftPanel(gpLeftDock)
@@ -79,8 +78,10 @@ func gpBuild(gpStatusBar: Control, gpLeftDock: Control) -> void:
 
 # ============================ corner clusters / 四角功能簇 ============================
 
-func _gpBuildClusterTopLeft() -> void:
-	var gpBox: HBoxContainer = _gpClusterBox("tl")
+# Merged action bar (user ruling 2027-01-02): ☰ ⌘K zoom/fit 视图▾ ⚙ in ONE chip, SCREEN-CENTRE
+# default; grip drag + persisted offset ("chip_bar") unchanged. / 合并动作条（用户裁定 2027-01-02）：☰ ⌘K 缩放/适图/视图▾ ⚙ 同一枚 chip，默认屏幕居中；拖拽与偏移持久化（"chip_bar"）照旧。
+func _gpBuildClusterBar() -> void:
+	var gpBox: HBoxContainer = _gpClusterBox("bar")
 	# ☰ — the HUD menu overlay (built by the coordinator). / ☰ —— HUD 菜单层（协调者构建）。
 	var gpMenuBtn: Button = _gpIconButton("hud.menu", "res://assets/icons/menu.svg")
 	gpMenuBtn.pressed.connect(func() -> void: gpMenuRequested.emit())
@@ -91,10 +92,6 @@ func _gpBuildClusterTopLeft() -> void:
 	var gpKBtn: Button = _gpTextButton("hud.palette", "⌘K")
 	gpKBtn.pressed.connect(func() -> void: gpPaletteRequested.emit())
 	gpBox.add_child(gpKBtn)
-
-
-func _gpBuildClusterTopRight() -> void:
-	var gpBox: HBoxContainer = _gpClusterBox("tr")
 	# Zoom trio reuses the menu action ids verbatim (the canvas handlers answer them).
 	# 缩放三键逐字复用菜单动作 id（画布处理器响应它们）。
 	for gpSpec: Array in [["menu.view_zoom_in", "res://assets/icons/zoom_in.svg"],
@@ -387,9 +384,10 @@ func _gpLayout() -> void:
 	# Four corner chips + the status strip: position AFTER the chips have their content,
 	# using each chip's own minimum size (see _gpChips comment for why presets are avoided).
 	# 四角簇 + 状态条：在 chip 有内容**之后**按各自最小尺寸定位（为何不用预设见 _gpChips 注）。
-	_gpPlaceChip("tl", Vector2(GP_MARGIN, GP_MARGIN), -1.0)
-	_gpPlaceChip("tr", Vector2(gpW - GP_MARGIN, GP_MARGIN), 1.0)
 	_gpPlaceChip("bl", Vector2(GP_MARGIN, gpH - GP_MARGIN), -1.0, true)
+	# Merged action bar: SCREEN CENTRE default (user ruling 2027-01-02); a persisted drag
+	# offset always wins. / 合并动作条：默认**屏幕居中**（用户裁定 2027-01-02）；持久化拖拽偏移恒优先。
+	_gpPlaceChip("bar", Vector2(gpW * 0.5, gpH * 0.5), 0.0, false, true)
 	_gpPlaceChip("status", Vector2(gpW * 0.5, gpH - 8.0), 0.0, true)
 	_gpLeftPanel.gpApplyGeometry(Rect2(0.0, GP_TOP_BAND, GP_LEFT_W,
 		gpH - GP_TOP_BAND - GP_BOTTOM_BAND))
@@ -398,10 +396,12 @@ func _gpLayout() -> void:
 		gpH - GP_TOP_BAND - GP_BOTTOM_BAND))
 
 
-# Place one corner chip: min size + PERSISTED drag offset (Settings.gpHudUi "chip_<key>"),
-# clamped on-screen. gpAnchorX: -1 left / +1 right / 0 centered; gpBottom = bottom edge.
-# 放置角 chip：最小尺寸 + 持久化偏移，钳制屏内。gpAnchorX：-1 左 / +1 右 / 0 居中；gpBottom = 底边。
-func _gpPlaceChip(gpKey: String, gpAt: Vector2, gpAnchorX: float, gpBottom: bool = false) -> void:
+# Place one chip: min size + PERSISTED drag offset (Settings.gpHudUi "chip_<key>"),
+# clamped on-screen. gpAnchorX: -1 left / +1 right / 0 centered; gpBottom = bottom edge;
+# gpCenterY = vertical centre (the merged action bar's default). / 放置一枚 chip：最小尺寸 +
+# 持久化偏移，钳制屏内。gpAnchorX：-1 左 / +1 右 / 0 居中；gpBottom = 底边；gpCenterY = 垂直居中（合并动作条的默认）。
+func _gpPlaceChip(gpKey: String, gpAt: Vector2, gpAnchorX: float, gpBottom: bool = false,
+		gpCenterY: bool = false) -> void:
 	var gpChip: Control = _gpChips.get(gpKey, null) as Control
 	if gpChip == null:
 		return
@@ -410,7 +410,8 @@ func _gpPlaceChip(gpKey: String, gpAt: Vector2, gpAnchorX: float, gpBottom: bool
 	var gpDrag: Vector2 = gpAll.get("chip_" + gpKey, Vector2.ZERO) as Vector2
 	var gpX: float = gpAt.x - (gpChip.size.x if gpAnchorX > 0.0
 		else gpChip.size.x * 0.5 if gpAnchorX == 0.0 else 0.0) + gpDrag.x
-	var gpY: float = gpAt.y - (gpChip.size.y if gpBottom else 0.0) + gpDrag.y
+	var gpY: float = gpAt.y - (gpChip.size.y if gpBottom
+		else gpChip.size.y * 0.5 if gpCenterY else 0.0) + gpDrag.y
 	# Clamp inside the window so a drag can never park a chip off-view.
 	# 钳制在窗口内，拖拽永远不会把 chip 停到屏外。
 	gpX = clampf(gpX, 0.0, maxf(0.0, size.x - gpChip.size.x))

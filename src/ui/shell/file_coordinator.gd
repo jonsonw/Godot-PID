@@ -435,6 +435,7 @@ func gpReadProject(gpPath: String) -> void:
 	gpHost.gpActiveCanvas().gpShapeSel.clear()
 	gpHost.gpActiveCanvas().queue_redraw()
 	gpHost.gpCurrentPath = gpPath; gpHost.gpIdentity.gpOnProjectLoaded(gpPath) # W14: login prompt on multi-member projects / 多人工程提示登录
+	Settings.gpTouchLastArchive(gpPath) # web refresh auto-resume key. / Web 刷新续开键。
 	gpHost.gpSetState("status.loaded_with_packs", [gpPath, gpNewGraph.gpUserSymbolPacks.size()])
 
 
