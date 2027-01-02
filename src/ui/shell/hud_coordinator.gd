@@ -60,6 +60,9 @@ var gpTutOverlay: GPTutorialOverlay = null
 # M-key all-sheets overview map (created on first press). / M 键全图纸概览地图（首次按下创建）。
 var gpSheetMap: GPHudSheetMap = null
 
+# The centred WPS-style sheet bar (2027-01-02). / 居中的 WPS 式图纸栏（2027-01-02）。
+var gpSheetBar: GPHudSheetBar = null
+
 # Drawing-readiness mini bar in the status strip (phase 5 increment 1) + its recompute
 # state: last ratio for the completion state-flip, and the 300ms debounce flag.
 # 状态条内的图纸就绪度迷你条（阶段5 增量1）及其重算状态：完成状态翻转用的上次比例，
@@ -139,17 +142,12 @@ func _ready() -> void:
 		var gpRow: Control = gpLayBtns[0].get_parent() as Control
 		if gpRow != null:
 			gpRow.visible = false
-	# ---- sheet-tab affordance (2027-01-02: the band must LOOK operable — switch by
-	# ---- click, rename by double-click, "+" adds a sheet; today it reads as decoration).
-	# ---- 图纸栏可供性（2027-01-02：色带要**看起来**可操作 —— 点击切换 / 双击重命名 /
-	# ---- 「+」新建；当前观感像装饰）。
-	gpHost.gpCenter.gpTabBar.tooltip_text = I18n.gpTr("hud.tabbar_tip")
-	for gpN: Node in gpHost.gpCenter.find_children("", "Button", true, false):
-		var gpB: Button = gpN as Button
-		if gpB != null and gpB.icon != null and gpB.icon.resource_path.ends_with("plus.svg"):
-			# The "+" IS the add-sheet entry: enlarge it so it reads as a real button.
-			# 「+」即新建图纸入口：放大到一眼读出按钮语义。
-			gpB.custom_minimum_size = Vector2(30.0, 26.0)
+	# ---- WPS-style sheet bar (2027-01-02 user design): centred [+|tabs|layout buttons];
+	# ---- the classic TabBar row hides inside gpAssemble. / WPS 式图纸栏（2027-01-02
+	# ---- 用户设计）：居中 [+|标签|分栏]；经典 TabBar 行在 gpAssemble 内隐藏。
+	gpSheetBar = GPHudSheetBar.new()
+	gpHost.add_child(gpSheetBar)
+	gpSheetBar.gpAssemble(gpHost.gpCenter, gpHost.gpCenter.gpTabOps)
 	# ---- wire the corner actions into the ONE funnel
 	# ---- 角部动作接入**同一条**漏斗
 	gpChrome.gpHudAction.connect(_gpOnHudAction)

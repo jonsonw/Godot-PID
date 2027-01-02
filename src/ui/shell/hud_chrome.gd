@@ -389,10 +389,10 @@ func _gpLayout() -> void:
 	# Four corner chips + the status strip: position AFTER the chips have their content,
 	# using each chip's own minimum size (see _gpChips comment for why presets are avoided).
 	# 四角簇 + 状态条：在 chip 有内容**之后**按各自最小尺寸定位（为何不用预设见 _gpChips 注）。
-	# Merged action bar: TOP-CENTRE, parked BELOW the 28px sheet-tab band so the tabs stay
-	# visible and clickable (2027-01-02); a persisted drag offset always wins. / 合并动作条：
-	# 顶部居中、停在 28px 图纸栏**下方** —— 标签保持可见可点；持久化偏移恒优先。
-	_gpPlaceChip("bar", Vector2(gpW * 0.5, 34.0), 0.0)
+	# Merged action bar: TOP-CENTRE, one row BELOW the sheet bar chip (2027-01-02: the
+	# WPS-style bar owns the top edge); a persisted drag offset always wins. / 合并动作条：
+	# 顶部居中、图纸栏 chip 之下一行（WPS 式图纸栏占据顶缘）；持久化偏移恒优先。
+	_gpPlaceChip("bar", Vector2(gpW * 0.5, 48.0), 0.0)
 	_gpPlaceChip("status", Vector2(gpW * 0.5, gpH - 8.0), 0.0, true)
 	_gpLeftPanel.gpApplyGeometry(Rect2(0.0, GP_TOP_BAND, GP_LEFT_W,
 		gpH - GP_TOP_BAND - GP_BOTTOM_BAND))

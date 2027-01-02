@@ -1,0 +1,249 @@
+class_name GPHudSheetBar
+extends Control
+# Copyright © 2026 Jonson Wang
+# WPS-style sheet bar for HUD mode (2027-01-02 user design): ONE centred chrome chip =
+# [+ add] [sheet tabs ...] [pane-layout buttons] — the "+" and the four layout buttons sit
+# TOGETHER, tabs fill the centre, and the chip grows SYMMETRICALLY from the middle as
+# sheets are added (the whole chip stays screen-centred). The ACTIVE sheet wears a bright
+# plate + accent underline (browser-tab look) while siblings stay dim; double-click a tab
+# = inline rename that REUSES the classic commit (tab title + GPSheet name + pickers sync).
+# The classic TabBar row is hidden in HUD mode (this bar replaces it).
+# HUD 模式的 WPS 式图纸栏（2027-01-02 用户设计）：一条居中 chrome chip ＝ [+ 新建]
+# [图纸标签…] [分栏按钮组] —— 「+」与分栏按钮贴在一起，标签填中心区，整条 chip 恒居中、
+# 随图纸增加**向两侧对称**扩充；当前图纸亮板 + accent 底线（浏览器标签观感），其余暗态；
+# 双击标签 = 行内重命名，**复用**经典提交逻辑（同步标签标题、GPSheet 名与选择器）。
+# 经典 TabBar 行在 HUD 模式隐藏（本栏取而代之）。
+# Seams: the four Callables make the bar GUT-testable with stubs (sheet-map pattern).
+# 缝口：四条 Callable 让本栏可用桩直测（图纸地图同款）。
+
+# A tab was pressed with its sheet id (emitted BEFORE the activate seam runs).
+# 标签被按下并携带图纸 id（在激活缝口运行**之前**发出）。
+signal gpSheetPicked(gpSheetId: String)
+
+# Callable seams (wired by gpAssemble; stubs replace them in GUT).
+# Callable 缝口（gpAssemble 接线；GUT 用桩替换）。
+var gpSheetsFn: Callable = Callable() # () -> Array[GPSheet]. / 取全部图纸。
+var gpActiveIdxFn: Callable = Callable() # () -> int. / 取活动索引。
+var gpActivateFn: Callable = Callable() # (sheet_id) -> bool. / 按 id 激活。
+var gpCommitRenameFn: Callable = Callable() # (text, idx). / 提交重命名。
+
+# The reparented classic "+" button (kept public for tests). / 重挂载的经典「+」按钮（公开供测试）。
+var gpAddBtn: Button = null
+
+var _gpChip: PanelContainer = null
+var _gpTabsBox: HBoxContainer = null
+var _gpRenameEdit: LineEdit = null
+var _gpRenameIdx: int = -1
+var _gpGroup: ButtonGroup = ButtonGroup.new()
+
+
+# Chrome only: the centred chip with EMPTY tab zone (assembly wiring lives in gpAssemble).
+# 仅 chrome：居中 chip 与空标签区（装配接线在 gpAssemble）。
+func gpBuild() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_gpChip = PanelContainer.new()
+	_gpChip.mouse_filter = Control.MOUSE_FILTER_PASS
+	_gpChip.tooltip_text = I18n.gpTr("hud.tabbar_tip")
+	_gpChip.add_theme_stylebox_override("panel", _gpChipStyle())
+	_gpChip.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	add_child(_gpChip)
+	var gpRow: HBoxContainer = HBoxContainer.new()
+	gpRow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gpRow.add_theme_constant_override("separation", 6)
+	_gpChip.add_child(gpRow)
+	# Zone 1: the "+" lands here at reparent time. / 区一：「+」重挂载时落位于此。
+	_gpTabsBox = HBoxContainer.new()
+	_gpTabsBox.add_theme_constant_override("separation", 2)
+	_gpTabsBox.name = "Tabs"
+	gpRow.add_child(_gpTabsBox)
+	# Zone 2: the four pane-layout buttons land here at reparent time. / 区二：四个分栏按钮重挂载时落位于此。
+	resized.connect(_gpReposition.call_deferred)
+
+
+# Full assembly: reparent the classic [+]/layout buttons, wire the seams, hide the
+# classic TabBar, bind the refresh signals, first paint. / 全量装配：重挂载经典「+」与
+# 分栏按钮、接缝口、隐藏经典 TabBar、绑刷新信号、首绘。
+func gpAssemble(gpCenter: GPCenterArea, gpTabOps: GPCenterTabOps) -> void:
+	gpBuild()
+	gpSheetsFn = Callable(gpCenter, "gpToSheets")
+	gpActiveIdxFn = func() -> int: return gpCenter.gpActive
+	gpActivateFn = Callable(gpCenter, "gpActivateSheet")
+	gpCommitRenameFn = Callable(gpTabOps, "gpCommitRename")
+	for gpN: Node in gpCenter.find_children("", "Button", true, false):
+		var gpB: Button = gpN as Button
+		if gpB != null and gpB.icon != null and gpB.icon.resource_path.ends_with("plus.svg"):
+			gpAddBtn = gpB
+	if gpAddBtn != null:
+		var gpOld: Node = gpAddBtn.get_parent()
+		if gpOld != null:
+			gpOld.remove_child(gpAddBtn)
+		gpAddBtn.custom_minimum_size = Vector2(30.0, 26.0)
+		_gpTabsBox.get_parent().add_child(gpAddBtn)
+		_gpTabsBox.get_parent().move_child(gpAddBtn, 0)
+	for gpB: Button in gpCenter.gpLayoutButtons:
+		if gpB == null:
+			continue
+		var gpOld2: Node = gpB.get_parent()
+		if gpOld2 != null:
+			gpOld2.remove_child(gpB)
+		gpB.custom_minimum_size = Vector2(26.0, 26.0)
+		_gpTabsBox.get_parent().add_child(gpB)
+	gpCenter.gpTabBar.visible = false
+	gpCenter.gpActiveChanged.connect(gpRefresh)
+	gpCenter.gpOnCanvasReady.connect(func(_gpC: GPCanvas2D) -> void: gpRefresh())
+	gpRefresh.call_deferred()
+
+
+# Live refresh from the seams. / 经缝口实时刷新。
+func gpRefresh() -> void:
+	gpRefreshSheets(gpSheetsFn.call() as Array, int(gpActiveIdxFn.call()))
+
+
+# Rebuild the tab buttons (PUBLIC: GUT drives it with stub sheets directly). Order =
+# gpTabs order, so the rename index maps 1:1 onto the classic commit index.
+# 重建标签按钮（**公开**：GUT 直接用桩图纸驱动）。顺序 = gpTabs 顺序，重命名索引与
+# 经典提交索引一一对应。
+func gpRefreshSheets(gpSheets: Array, gpActiveIdx: int) -> void:
+	for gpC: Node in _gpTabsBox.get_children():
+		_gpTabsBox.remove_child(gpC)
+		gpC.queue_free()
+	for gpI: int in range(gpSheets.size()):
+		var gpSheet: GPSheet = gpSheets[gpI] as GPSheet
+		if gpSheet == null:
+			continue
+		var gpBtn: Button = Button.new()
+		gpBtn.text = gpSheet.gpName
+		gpBtn.toggle_mode = true
+		gpBtn.button_group = _gpGroup
+		gpBtn.focus_mode = Control.FOCUS_NONE
+		gpBtn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		gpBtn.add_theme_font_size_override("font_size", 12)
+		gpBtn.custom_minimum_size = Vector2(0.0, 26.0)
+		gpBtn.tooltip_text = I18n.gpTr("hud.tabbar_tip")
+		gpBtn.button_pressed = gpI == gpActiveIdx
+		# Browser-tab look: the ACTIVE sheet gets a bright plate + accent underline;
+		# dim siblings hover brighten. / 浏览器标签观感：当前图纸亮板 + accent 底线；
+		# 其余暗态、悬停提亮。
+		gpBtn.add_theme_stylebox_override("normal", _gpTabStyle(gpI == gpActiveIdx))
+		gpBtn.add_theme_stylebox_override("hover", _gpTabStyle(gpI == gpActiveIdx, true))
+		gpBtn.add_theme_stylebox_override("pressed", _gpTabStyle(true))
+		gpBtn.add_theme_stylebox_override("hover_pressed", _gpTabStyle(true))
+		gpBtn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		gpBtn.add_theme_color_override("font_color",
+			Color.WHITE if gpI == gpActiveIdx else Color(1.0, 1.0, 1.0, 0.65))
+		gpBtn.pressed.connect(_gpOnTabPressed.bind(gpSheet.gpId))
+		# ⚠️ gui_input emits (event) FIRST — bind appends the index AFTER (W20 trap).
+		# ⚠️ gui_input 先发（event）—— bind 把索引追加在后（W20 教训）。
+		gpBtn.gui_input.connect(_gpOnTabInput.bind(gpI))
+		_gpTabsBox.add_child(gpBtn)
+	_gpReposition.call_deferred()
+
+
+# ---- handlers / 处理器 ----
+
+func _gpOnTabPressed(gpSheetId: String) -> void:
+	gpSheetPicked.emit(gpSheetId)
+	if gpActivateFn.is_valid():
+		gpActivateFn.call(gpSheetId)
+	gpRefresh()
+
+
+# Double-click starts the inline rename editor over the clicked tab.
+# 双击在对应标签上启动行内重命名编辑器。
+func _gpOnTabInput(gpEvent: InputEvent, gpIdx: int) -> void:
+	var gpMb: InputEventMouseButton = gpEvent as InputEventMouseButton
+	if gpMb == null or not gpMb.pressed or not gpMb.double_click \
+			or gpMb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	get_viewport().set_input_as_handled()
+	var gpSheets: Array = gpSheetsFn.call() as Array
+	if gpIdx < 0 or gpIdx >= gpSheets.size():
+		return
+	if _gpRenameEdit == null:
+		_gpRenameEdit = LineEdit.new()
+		_gpRenameEdit.set_as_top_level(true)
+		_gpRenameEdit.visible = false
+		_gpRenameEdit.text_submitted.connect(_gpOnRenameSubmitted)
+		_gpRenameEdit.gui_input.connect(_gpOnRenameKey)
+		_gpRenameEdit.focus_exited.connect(_gpEndRename.bind(false))
+		add_child(_gpRenameEdit)
+	_gpRenameIdx = gpIdx
+	var gpBtn: Button = _gpTabsBox.get_child(gpIdx) as Button
+	if gpBtn == null:
+		return
+	_gpRenameEdit.text = gpBtn.text
+	_gpRenameEdit.global_position = gpBtn.get_global_rect().position + Vector2(0.0, 1.0)
+	_gpRenameEdit.size = Vector2(maxf(gpBtn.size.x, 90.0), gpBtn.size.y - 2.0)
+	_gpRenameEdit.visible = true
+	_gpRenameEdit.grab_focus()
+	_gpRenameEdit.select_all()
+
+
+# Escape cancels (commits nothing). / Esc 取消（不提交）。
+func _gpOnRenameKey(gpEvent: InputEvent) -> void:
+	var gpKey: InputEventKey = gpEvent as InputEventKey
+	if gpKey != null and gpKey.pressed and gpKey.keycode == KEY_ESCAPE:
+		_gpEndRename(false)
+
+
+# Enter commits through the CLASSIC seam (title + GPSheet name + pickers sync), then
+# repaints this bar. / 回车经**经典**缝口提交（标题 + GPSheet 名 + 选择器同步），随后重绘本栏。
+func _gpOnRenameSubmitted(gpText: String) -> void:
+	var gpIdx: int = _gpRenameIdx
+	_gpEndRename(false)
+	if gpCommitRenameFn.is_valid() and gpIdx >= 0:
+		gpCommitRenameFn.call(gpText, gpIdx)
+	gpRefresh()
+
+
+func _gpEndRename(gpCommit: bool) -> void:
+	if _gpRenameEdit == null or not _gpRenameEdit.visible:
+		return
+	var gpText: String = _gpRenameEdit.text
+	var gpIdx: int = _gpRenameIdx
+	_gpRenameEdit.visible = false
+	_gpRenameIdx = -1
+	if gpCommit and gpCommitRenameFn.is_valid() and gpIdx >= 0:
+		gpCommitRenameFn.call(gpText, gpIdx)
+		gpRefresh()
+
+
+# Keep the chip centred: min size first, then centre on the CURRENT width (the tab zone
+# grows symmetrically as sheets are added). / chip 恒居中：先取最小尺寸，再按**当前**宽度
+# 居中（标签区随图纸增加向两侧对称生长）。
+func _gpReposition() -> void:
+	if _gpChip == null:
+		return
+	_gpChip.size = _gpChip.get_combined_minimum_size()
+	_gpChip.position = Vector2(maxf(0.0, (size.x - _gpChip.size.x) * 0.5), 6.0)
+
+
+# Same translucent chrome chip family as the action bar. / 与动作条同族的半透明 chrome 底。
+func _gpChipStyle() -> StyleBoxFlat:
+	var gpSb: StyleBoxFlat = StyleBoxFlat.new()
+	gpSb.bg_color = Color(GPChromeStyle.GP_CHROME_BG.r, GPChromeStyle.GP_CHROME_BG.g,
+		GPChromeStyle.GP_CHROME_BG.b, 0.92)
+	gpSb.border_color = GPChromeStyle.GP_BORDER
+	gpSb.set_border_width_all(1)
+	gpSb.set_corner_radius_all(8)
+	gpSb.set_content_margin_all(6.0)
+	return gpSb
+
+
+# Tab plate styles: active = bright plate + accent underline; inactive = transparent
+# (hover brightens). / 标签色块：当前 = 亮板 + accent 底线；非当前 = 透明（悬停提亮）。
+func _gpTabStyle(gpActive: bool, gpHover: bool = false) -> StyleBoxFlat:
+	var gpSb: StyleBoxFlat = StyleBoxFlat.new()
+	gpSb.set_corner_radius_all(4)
+	gpSb.content_margin_left = 10.0
+	gpSb.content_margin_right = 10.0
+	gpSb.content_margin_top = 3.0
+	gpSb.content_margin_bottom = 3.0
+	if gpActive:
+		gpSb.bg_color = GPChromeStyle.GP_SPLIT_HI
+		gpSb.border_color = GPChromeStyle.GP_ACCENT
+		gpSb.border_width_bottom = 2
+	elif gpHover:
+		gpSb.bg_color = GPChromeStyle.GP_SPLIT
+	return gpSb
