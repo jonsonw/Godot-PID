@@ -191,6 +191,7 @@ func _gpStageOne(gpName: String, gpB64: String) -> String:
 	var gpRes: GPIOResult = GPAtomicFile.gpWriteBytesAtomic(gpPath, gpBytes)
 	if not gpRes.gpIsOk():
 		return ""
+	GPWebMirror.gpMirrorFile(gpPath) # staged picks must survive a refresh too. / 暂存文件同样须在刷新后存活。
 	return gpPath
 
 

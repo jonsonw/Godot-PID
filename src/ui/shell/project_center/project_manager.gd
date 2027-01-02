@@ -399,6 +399,7 @@ func _gpOnDeleteConfirmed() -> void:
 	var gpRes: GPIOResult = GPProjectLibrary.gpDeleteArchiveV4(gpSelectedPath)
 	gpCountLabel.text = gpRes.gpText(I18n.gpTr)
 	if gpRes.gpOk:
+		GPWebMirror.gpDropFile(gpSelectedPath) # the mirror must not resurrect it. / 镜像不得让它复活。
 		gpSelectedPath = ""
 		gpRefreshCards()
 
@@ -435,6 +436,7 @@ func _gpOnFsCreated(gpName: String) -> void:
 	if not gpCreate.gpOk:
 		gpCountLabel.text = gpCreate.gpText(I18n.gpTr)
 		return
+	GPWebMirror.gpMirrorFile(gpPath) # survive refresh. / 刷新后存活。
 	gpSelectedPath = gpPath
 	gpRefreshCards()
 	gpWeb.gpFsWriteStaged(gpPath)
@@ -457,6 +459,7 @@ func _gpOnNewPathSelected(gpPath: String) -> void:
 	if not gpCreate.gpOk:
 		gpCountLabel.text = gpCreate.gpText(I18n.gpTr)
 		return
+	GPWebMirror.gpMirrorFile(gpPath) # survive refresh. / 刷新后存活。
 	gpSelectedPath = gpPath
 	gpRefreshCards()
 	gpOnCardOpen(gpPath)

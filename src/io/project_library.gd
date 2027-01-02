@@ -182,6 +182,7 @@ static func gpRecentTouch(gpArchivePath: String, gpStore: String = GP_RECENT_PAT
 	while gpKept.size() > GP_RECENT_CAP:
 		gpKept.pop_back()
 	gpRecentSave(gpKept, gpStore)
+	GPWebMirror.gpMirrorFile(gpStore) # web: recents must survive a refresh too. / Web：最近列表同样须在刷新后存活。
 	return gpKept
 
 

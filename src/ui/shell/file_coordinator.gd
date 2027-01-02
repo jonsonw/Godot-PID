@@ -368,6 +368,9 @@ func gpWriteProject(gpPath: String, gpIsAuto: bool = false) -> void:
 		return
 	gpHost.gpCurrentPath = gpFilePath
 	gpHost.gpRevisionGuard.gpRefreshAfterSave(gpFilePath) # W14: refresh session revision state / 刷新会话修订状态
+	# Web: mirror the archive out or the save dies with the tab (IDBFS syncs only at quit).
+	# Web：把存档镜像出去，否则保存随标签页消失（IDBFS 仅退出时同步）。
+	GPWebMirror.gpMirrorFile(gpFilePath)
 	# A successful save clears the unsaved-dirty flag (title bar / project tree sync). 保存成功清除脏标记，使标题栏/工程树同步。
 	gpHost.gpDocManager.gpClearDirty()
 	# W20 stage 1: a successful save unlocks the "first save" milestone card (idempotent). W20 阶段 1：保存成功解锁「首存」成就卡（幂等）。

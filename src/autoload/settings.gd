@@ -156,6 +156,13 @@ func gpResolveUiFont() -> Font:
 
 # Load settings from disk and apply them. / 从磁盘加载设置并应用。
 func _ready() -> void:
+	# Web: restore the mirrored user:// files FIRST — settings.cfg is among them and must
+	# exist before gpLoad reads it (Godot web syncs IDBFS only at a graceful quit, so a
+	# refresh would otherwise wipe every write; probe-pinned, see GPWebMirror).
+	# Web：**先**恢复镜像的 user:// 文件 —— settings.cfg 也在其中，必须在 gpLoad 读取前
+	# 落盘（Godot Web 仅在优雅退出时同步 IDBFS，否则刷新会清掉所有写入；模板探针实锤，
+	# 见 GPWebMirror）。
+	GPWebMirror.gpRestoreAll()
 	gpLoad()
 	# Web: repoint the engine fallback font (unstyled Controls share it; the Latin-only built-in caused web tofu) at the bundled CJK font, then attach the shared theme to the scene's top Controls (the plain-Node scene root blocks Window→Control propagation — see _gpWebFontFix).
 	# Web：兜底字体指向内置中文字体（无样式控件共用它），并把共享主题挂到场景顶层 Control （普通 Node 场景根阻断 Window→Control 传播——见 _gpWebFontFix）。
@@ -294,6 +301,9 @@ func gpSave() -> void:
 	gpCfg.set_value("pipe", "tag_rotate", gpPipeTagRotate)
 	gpCfg.set_value("pipe", "tag_font_size", gpPipeTagFontSize)
 	gpCfg.save(GP_CONFIG_PATH)
+	# Web: mirror the small set out or the write dies with the tab (IDBFS syncs only at quit).
+	# Web：把小集合镜像出去，否则写入随标签页消失（IDBFS 仅退出时同步）。
+	GPWebMirror.gpMirrorSettingsFiles()
 
 
 # Effective UI font size. The UI font is intentionally fixed and does NOT scale with the window size — only the dock widths adapt (see gpAutoScale). This keeps text crisp and predictable across resolutions and monitors.
