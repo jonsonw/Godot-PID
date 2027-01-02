@@ -139,6 +139,17 @@ func _ready() -> void:
 		var gpRow: Control = gpLayBtns[0].get_parent() as Control
 		if gpRow != null:
 			gpRow.visible = false
+	# ---- sheet-tab affordance (2027-01-02: the band must LOOK operable — switch by
+	# ---- click, rename by double-click, "+" adds a sheet; today it reads as decoration).
+	# ---- 图纸栏可供性（2027-01-02：色带要**看起来**可操作 —— 点击切换 / 双击重命名 /
+	# ---- 「+」新建；当前观感像装饰）。
+	gpHost.gpCenter.gpTabBar.tooltip_text = I18n.gpTr("hud.tabbar_tip")
+	for gpN: Node in gpHost.gpCenter.find_children("", "Button", true, false):
+		var gpB: Button = gpN as Button
+		if gpB != null and gpB.icon != null and gpB.icon.resource_path.ends_with("plus.svg"):
+			# The "+" IS the add-sheet entry: enlarge it so it reads as a real button.
+			# 「+」即新建图纸入口：放大到一眼读出按钮语义。
+			gpB.custom_minimum_size = Vector2(30.0, 26.0)
 	# ---- wire the corner actions into the ONE funnel
 	# ---- 角部动作接入**同一条**漏斗
 	gpChrome.gpHudAction.connect(_gpOnHudAction)

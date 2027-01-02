@@ -25,8 +25,7 @@ const GP_TOP_BAND: float = 44.0
 const GP_BOTTOM_BAND: float = 52.0
 const GP_LEFT_W: float = 248.0
 
-# The right slide-in property panel (built here; the coordinator drives it by selection).
-# 右侧滑入属性面板（在此构建；协调者按选中驱动它）。
+# Right slide-in property panel (built here, coordinator-driven). / 右滑入属性面板（此处构建，协调者驱动）。
 var gpPropPanel: GPHudPropertyPanel = null
 
 var gpStatusBox: HBoxContainer = null # Status strip inner box; the readiness mini bar parks here (phase 5). / 状态条内层盒；就绪度迷你条停于此（阶段5）。
@@ -44,19 +43,16 @@ var _gpViewsPopup: PopupMenu = null
 # The ☰ button, kept for the overlay's anchor. / ☰ 按钮，供菜单层锚定。
 var _gpMenuBtn: Button = null
 
-# Corner chips, positioned MANUALLY in _gpLayout (MINSIZE presets bake offsets while EMPTY).
-# 四角簇 chip，由 _gpLayout 手工定位（MINSIZE 预设会在 chip 为空时提前固化 offsets）。
+# Corner chips positioned MANUALLY in _gpLayout (MINSIZE presets bake offsets while EMPTY). / 四角簇由 _gpLayout 手工定位（预设会提前固化偏移）。
 var _gpChips: Dictionary = {}
 
-# Chip dragging: current chip, press position, offset-at-drag-start (Settings.gpHudUi).
-# 角簇拖拽：当前 chip、按下位置、起拖偏移（经 Settings.gpHudUi 持久化）。
+# Chip dragging: press pos + offset-at-start (Settings.gpHudUi). / 拖拽状态：按下位置与起拖偏移（经 Settings.gpHudUi 持久化）。
 var _gpDragKey: String = ""
 var _gpDragPressPos: Vector2 = Vector2.ZERO
 var _gpDragOrigin: Vector2 = Vector2.ZERO
 
 
-# Build every HUD surface. The two reparented classic nodes arrive ready-built.
-# 构建全部 HUD 表面。两个被重挂载的经典节点已就绪传入。
+# Build every HUD surface; the two reparented classic nodes arrive ready-built. / 构建全部 HUD 表面；两个重挂载节点已就绪传入。
 func gpBuild(gpStatusBar: Control, gpLeftDock: Control) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -73,8 +69,7 @@ func gpBuild(gpStatusBar: Control, gpLeftDock: Control) -> void:
 
 # ============================ corner clusters / 四角功能簇 ============================
 
-# Merged action bar (user ruling 2027-01-02): ☰ ⌘K zoom/fit 视图▾ ⚙ in ONE chip, SCREEN-CENTRE
-# default; grip drag + persisted offset ("chip_bar") unchanged. / 合并动作条（用户裁定 2027-01-02）：☰ ⌘K 缩放/适图/视图▾ ⚙ 同一枚 chip，默认屏幕居中；拖拽与偏移持久化（"chip_bar"）照旧。
+# Merged action bar (2027-01-02): one chip, top-centre; grip drag + persisted offset. / 合并动作条（2027-01-02）：一枚 chip，顶部居中；拖拽与偏移持久化照旧。
 func _gpBuildClusterBar() -> void:
 	var gpBox: HBoxContainer = _gpClusterBox("bar")
 	# ☰ — the HUD menu overlay (built by the coordinator). / ☰ —— HUD 菜单层（协调者构建）。
@@ -82,27 +77,20 @@ func _gpBuildClusterBar() -> void:
 	gpMenuBtn.pressed.connect(func() -> void: gpMenuRequested.emit())
 	gpBox.add_child(gpMenuBtn)
 	_gpMenuBtn = gpMenuBtn
-	# ⌘K — the command palette launcher (same funnel as the menu item tool_command_palette).
-	# ⌘K —— 命令面板入口（与菜单项 tool_command_palette 同一漏斗）。
+	# ⌘K — the command palette launcher (menu funnel). / ⌘K —— 命令面板入口（菜单漏斗）。
 	var gpKBtn: Button = _gpTextButton("hud.palette", "⌘K")
 	gpKBtn.pressed.connect(func() -> void: gpPaletteRequested.emit())
 	gpBox.add_child(gpKBtn)
-	# Zoom trio reuses the menu action ids verbatim (the canvas handlers answer them).
-	# 缩放三键逐字复用菜单动作 id（画布处理器响应它们）。
-	for gpSpec: Array in [["menu.view_zoom_in", "res://assets/icons/zoom_in.svg"],
-			["menu.view_zoom_out", "res://assets/icons/zoom_out.svg"],
-			["menu.view_fit", "res://assets/icons/fit.svg"]]:
-		var gpBtn: Button = _gpIconButton(str(gpSpec[0]), str(gpSpec[1]))
-		gpBtn.pressed.connect(_gpOnActionPressed.bind(str(gpSpec[0])))
-		gpBox.add_child(gpBtn)
-	# 视图▾ — grid / minimap / multi-view layouts, all existing action ids.
-	# 视图▾ —— 网格 / 小地图 / 多视图布局，全部既有动作 id。
+	# ⛶ BROWSER fullscreen (2027-01-02 ruling) — NOT canvas fit. / ⛶ 浏览器全屏 —— 非画布适图。
+	var gpFullBtn: Button = _gpIconButton("hud.fullscreen", "res://assets/icons/fullscreen.svg")
+	gpFullBtn.pressed.connect(_gpToggleFullscreen)
+	gpBox.add_child(gpFullBtn)
+	# 视图▾ — grid / minimap / multi-view layouts, all existing action ids. / 视图▾ ——
+	# 网格 / 小地图 / 多视图布局，全部既有动作 id。
 	var gpViewsBtn: Button = _gpTextButton("hud.views", I18n.gpTr("hud.views"))
 	gpViewsBtn.pressed.connect(_gpOpenViewsPopup.bind(gpViewsBtn))
 	gpBox.add_child(gpViewsBtn)
-	# 💾 save — ALWAYS-VISIBLE save entry (user report 2027-01-02: "nowhere to save"); the
-	# keyboard path (Ctrl/Cmd+S) stays parallel. / 💾 保存 —— **常显**保存入口（用户报告
-	# 2027-01-02「没地方保存」）；键盘路径（Ctrl/Cmd+S）并行保留。
+	# 💾 save — ALWAYS-VISIBLE entry (2027-01-02「没地方保存」). / 💾 常显保存入口。
 	var gpSaveBtn: Button = _gpIconButton("menu.file_save", "res://assets/icons/file_save.svg")
 	gpSaveBtn.pressed.connect(_gpOnActionPressed.bind("file_save"))
 	gpBox.add_child(gpSaveBtn)
@@ -110,16 +98,18 @@ func _gpBuildClusterBar() -> void:
 	var gpGearBtn: Button = _gpIconButton("menu.tool_settings", "res://assets/icons/gear.svg")
 	gpGearBtn.pressed.connect(_gpOnActionPressed.bind("tool_settings"))
 	gpBox.add_child(gpGearBtn)
-	# 图元库 / 背包 / 项目 — merged from the old bottom-left chip + corner pill (user ruling
-	# 2027-01-02); the whole bar stays grip-draggable. / 图元库 / 背包 / 项目 —— 自原左下芯片
-	# 与右下胶囊并入（用户裁定 2027-01-02）；整条仍可把手拖拽。
 	var gpLibBtn: Button = _gpTextButton("hud.library", I18n.gpTr("hud.library"))
 	gpLibBtn.pressed.connect(gpToggleLibrary)
 	gpBox.add_child(gpLibBtn)
 	var gpBagBtn: Button = _gpTextButton("hud.bag", I18n.gpTr("hud.bag"))
 	gpBagBtn.pressed.connect(func() -> void: gpBagRequested.emit())
 	gpBox.add_child(gpBagBtn)
-	var gpProjBtn: Button = _gpTextButton("hud.projects", I18n.gpTr("pc.switch_btn"))
+	# 导航 — the all-sheets map, M shortcut on the tooltip. / 导航 —— 全图地图，M 标在提示上。
+	var gpMapBtn: Button = _gpTextButton("hud.map", I18n.gpTr("hud.map"))
+	gpMapBtn.tooltip_text = I18n.gpTr("hud.map_tip")
+	gpMapBtn.pressed.connect(func() -> void: gpSheetMapRequested.emit())
+	gpBox.add_child(gpMapBtn)
+	var gpProjBtn: Button = _gpTextButton("hud.projects", I18n.gpTr("hud.projects"))
 	gpProjBtn.pressed.connect(func() -> void: gpManagerRequested.emit())
 	gpBox.add_child(gpProjBtn)
 
@@ -142,11 +132,11 @@ func _gpBuildStatusStrip(gpStatusBar: Control) -> void:
 	if gpOld != null:
 		gpOld.remove_child(gpStatusBar)
 	gpStatusBar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_gpCompactStatusBar(gpStatusBar)
 	gpBox.add_child(gpStatusBar)
 
 
-# The left floating palette hosts the REPARENTED left dock (toolbar block + symbol grid).
-# 左侧浮动图元库收纳**重挂载**的左栏（工具块 + 图元网格），开箱提供拖动/缩放/持久化/回位。
+# The left floating palette hosts the REPARENTED left dock. / 左浮板收纳重挂载的左栏（拖动/缩放/持久化/回位开箱即用）。
 func _gpBuildLeftPanel(gpLeftDock: Control) -> void:
 	_gpLeftPanel = GPHudFloatPanel.new()
 	_gpLeftPanel.name = "HudLeftPanel"
@@ -239,10 +229,8 @@ func _gpChipStyle() -> StyleBoxFlat:
 	return gpSb
 
 
-# Grip handle: the EXPLICIT drag affordance — 2x3 dot grid (custom draw); STOP filter +
-# cross cursor + tooltip. Drag arming lives ONLY here, so the chip frame stays PASS and
-# its padding never swallows canvas clicks. / 拖拽把手：**显式**拖拽可供性 —— 2×3 点阵
-#（自绘）；STOP + 十字光标 + tooltip。上膛仅在把手 —— chip 框保持 PASS，留白不吞画布点击。
+# Grip handle: the EXPLICIT drag affordance (2x3 dot grid); drag arming lives ONLY here, so
+# the chip frame stays PASS. / 拖拽把手：显式拖拽可供性（2×3 点阵）；上膛仅在把手，chip 框保持 PASS 不吞画布点击。
 func _gpMakeGrip(gpKey: String) -> Control:
 	var gpGrip: Control = Control.new()
 	gpGrip.custom_minimum_size = Vector2(12.0, 22.0)
@@ -259,6 +247,29 @@ func _gpDrawGrip(gpGrip: Control) -> void:
 		for gpRow: int in range(3):
 			gpGrip.draw_circle(Vector2(4.0 + gpCol * 4.0, 6.5 + gpRow * 4.5), 1.5,
 				GPChromeStyle.GP_BORDER)
+
+
+# Browser fullscreen (2027-01-02): Web calls the page's Fullscreen API within the button's
+# user activation; desktop toggles the OS window mode. / 浏览器全屏：Web 在按钮激活窗口内调 Fullscreen API；桌面切系统窗口模式。
+func _gpToggleFullscreen() -> void:
+	if OS.has_feature("web"):
+		var gpIn: bool = bool(JavaScriptBridge.eval("!!document.fullscreenElement"))
+		JavaScriptBridge.eval("document.documentElement.exitFullscreen()" if gpIn
+			else "document.documentElement.requestFullscreen()")
+	else:
+		var gpMode: int = DisplayServer.window_get_mode()
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED
+			if gpMode == DisplayServer.WINDOW_MODE_FULLSCREEN
+			else DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+
+# Compact the reparented status bar to the top-bar scale (2027-01-02: same visual size). / 状态栏压到顶栏观感（2027-01-02：视觉一致）。
+func _gpCompactStatusBar(gpBar: Control) -> void:
+	gpBar.custom_minimum_size = Vector2(0.0, 22.0)
+	for gpN: Node in gpBar.find_children("", "Label", true, false):
+		(gpN as Label).add_theme_font_size_override("font_size", 12)
+	for gpN: Node in gpBar.find_children("", "Button", true, false):
+		(gpN as Button).add_theme_font_size_override("font_size", 12)
 
 
 # ============================ views popup / 视图下拉 ============================
@@ -292,8 +303,7 @@ func _gpOpenViewsPopup(gpBtn: Button) -> void:
 	GPPopupHelper.gpPopupAtMouse(_gpViewsPopup, gpBtn)
 
 
-# id_pressed carries the ITEM INDEX, not the action id — resolve via metadata (menu-overlay
-# pattern). / id_pressed 传条目索引而非动作 id —— 经 metadata 解析（菜单层同款）。
+# id_pressed carries the ITEM INDEX — resolve via metadata. / id_pressed 传条目索引 —— 经 metadata 解析。
 func _gpOnViewsId(gpItem: int) -> void:
 	var gpAction: String = str(_gpViewsPopup.get_item_metadata(gpItem))
 	if gpAction == "":
@@ -303,8 +313,7 @@ func _gpOnViewsId(gpItem: int) -> void:
 
 # ============================ keyboard / 键盘 ============================
 
-# HUD-mode app shortcuts (_shortcut_input runs BEFORE gui input — the W19 guarantee);
-# classic mode never builds this node: one owner per mode. / HUD 模式快捷键（先于 gui input—— W19 保证）；经典模式不构建本节点 —— 每模式一个持有者。
+# HUD-mode app shortcuts (BEFORE gui input — the W19 guarantee); classic mode never builds this node. / HUD 模式快捷键（先于 gui input —— W19 保证）；经典模式不构建本节点。
 func _shortcut_input(gpEvent: InputEvent) -> void:
 	if not (gpEvent is InputEventKey):
 		return
@@ -324,7 +333,7 @@ func _shortcut_input(gpEvent: InputEvent) -> void:
 			KEY_B:
 				gpToggleLibraryAtMouse()
 				get_viewport().set_input_as_handled()
-			# M: all-sheets overview map. / M：全图纸概览地图。
+			# M: all-sheets map. / M：全图地图。
 			KEY_M:
 				gpSheetMapRequested.emit()
 				get_viewport().set_input_as_handled()
@@ -348,9 +357,7 @@ func gpToggleLibrary() -> void:
 	_gpSetLeftOpen(not _gpLeftOpen)
 
 
-# B-key path: open AT the mouse point (temporary placement — gpShowAt writes nothing to
-# the stored geo; dragging it afterwards persists normally). / B 键路径：在鼠标点打开
-#（临时落位 —— gpShowAt 不写存储几何；此后手动拖动照常持久化）。
+# B-key path: open AT the mouse (temporary placement — gpShowAt writes no stored geo). / B 键：在鼠标点打开（临时落位，不写存储几何）。
 func gpToggleLibraryAtMouse() -> void:
 	if _gpLeftOpen:
 		_gpSetLeftOpen(false)
@@ -359,8 +366,7 @@ func gpToggleLibraryAtMouse() -> void:
 	_gpSetLeftOpen(true)
 
 
-# F2 workbench: left palette open + property panel pinned = the temporary CAD-like state.
-# F2 工作台：左栏展开 + 属性面板钉住 = 临时回到类 CAD 形态。
+# F2 workbench: palette open + property panel pinned = temporary CAD state. / F2 工作台：左栏展开 + 属性板钉住 = 临时类 CAD 形态。
 func gpSetWorkbench(gpOn: bool) -> void:
 	_gpSetLeftOpen(gpOn)
 	gpPropPanel.gpSetPinned(gpOn)
@@ -374,9 +380,7 @@ func _gpSetLeftOpen(gpOn: bool) -> void:
 	_gpLeftPanel.visible = gpOn
 
 
-# Corner chips hug corners via manual placement; the two float panels take their geo
-# from GPHudFloatPanel.gpApplyGeometry (stored floating geo wins, else the default dock).
-# 角簇手工贴角定位；两块浮板几何交 gpApplyGeometry（存储浮动几何优先，否则默认停靠矩形）。
+# Chips hug corners manually; float panels take geo from gpApplyGeometry (stored wins). / 角簇手工贴角；浮板几何交 gpApplyGeometry（存储优先）。
 func _gpLayout() -> void:
 	if _gpLeftPanel == null or gpPropPanel == null:
 		return
@@ -385,9 +389,10 @@ func _gpLayout() -> void:
 	# Four corner chips + the status strip: position AFTER the chips have their content,
 	# using each chip's own minimum size (see _gpChips comment for why presets are avoided).
 	# 四角簇 + 状态条：在 chip 有内容**之后**按各自最小尺寸定位（为何不用预设见 _gpChips 注）。
-	# Merged action bar: TOP-CENTRE default (user ruling 2027-01-02, supersedes the earlier
-	# screen-centre); a persisted drag offset always wins. / 合并动作条：默认**顶部居中**（用户裁定 2027-01-02，取代此前屏幕居中）；持久化拖拽偏移恒优先。
-	_gpPlaceChip("bar", Vector2(gpW * 0.5, GP_MARGIN), 0.0)
+	# Merged action bar: TOP-CENTRE, parked BELOW the 28px sheet-tab band so the tabs stay
+	# visible and clickable (2027-01-02); a persisted drag offset always wins. / 合并动作条：
+	# 顶部居中、停在 28px 图纸栏**下方** —— 标签保持可见可点；持久化偏移恒优先。
+	_gpPlaceChip("bar", Vector2(gpW * 0.5, 34.0), 0.0)
 	_gpPlaceChip("status", Vector2(gpW * 0.5, gpH - 8.0), 0.0, true)
 	_gpLeftPanel.gpApplyGeometry(Rect2(0.0, GP_TOP_BAND, GP_LEFT_W,
 		gpH - GP_TOP_BAND - GP_BOTTOM_BAND))
@@ -396,9 +401,8 @@ func _gpLayout() -> void:
 		gpH - GP_TOP_BAND - GP_BOTTOM_BAND))
 
 
-# Place one chip: min size + PERSISTED drag offset (Settings.gpHudUi "chip_<key>"),
-# clamped on-screen. gpAnchorX: -1 left / +1 right / 0 centered; gpBottom = bottom edge.
-# 放置一枚 chip：最小尺寸 + 持久化偏移，钳制屏内。gpAnchorX：-1 左 / +1 右 / 0 居中；gpBottom = 底边。
+# Place one chip: min size + persisted offset, clamped on-screen. gpAnchorX: -1/0/+1 =
+# left/centre/right; gpBottom = bottom edge. / 放置 chip：最小尺寸 + 持久化偏移，钳屏内。gpAnchorX -1/0/+1 = 左/中/右；gpBottom = 底边。
 func _gpPlaceChip(gpKey: String, gpAt: Vector2, gpAnchorX: float, gpBottom: bool = false) -> void:
 	var gpChip: Control = _gpChips.get(gpKey, null) as Control
 	if gpChip == null:
@@ -416,8 +420,7 @@ func _gpPlaceChip(gpKey: String, gpAt: Vector2, gpAnchorX: float, gpBottom: bool
 	gpChip.position = Vector2(gpX, gpY)
 
 
-# The persisted chip-offset dictionary (copy — writes go through _gpSetChipOffset).
-# 持久化的 chip 偏移字典（副本 —— 写入一律经 _gpSetChipOffsets）。
+# The persisted chip-offset dictionary (copy; writes via _gpSetChipOffset). / 持久化偏移字典（副本；写入经 _gpSetChipOffset）。
 func _gpDragOffsets() -> Dictionary:
 	var gpSetObj: Object = get_node_or_null("/root/Settings")
 	if gpSetObj == null:
@@ -437,9 +440,7 @@ func _gpSetChipOffset(gpKey: String, gpOffset: Vector2) -> void:
 	gpSetObj.gpSave()
 
 
-# Chip drag: LEFT press arms, motion moves live, release persists. ⚠️ gui_input emits
-# (event) FIRST, bind appends AFTER — signature must be (event, key). / 拖拽：左键上膛、移动、
-# 松开持久化。⚠️ gui_input 先发（event）、bind 追加在后 —— 签名必须（event, key）。
+# Chip drag: press arms, motion moves, release persists (gui_input emits (event) FIRST). / 拖拽：按下上膛、移动、松开持久化（gui_input 先发 event）。
 func _gpOnChipInput(gpEvent: InputEvent, gpKey: String) -> void:
 	if gpEvent is InputEventMouseMotion:
 		if _gpDragKey != gpKey:
@@ -483,12 +484,10 @@ func _gpRefreshTexts(_gpLocale: String) -> void:
 		# The three text buttons mirror the locale onto their captions as well.
 		# 三个文本按钮的标题也随语言切换刷新。
 		var gpK: String = str(gpBtn.get_meta("gpKey"))
-		# The projects caption reads pc.switch_btn (key shared with the classic pill).
-		# 项目按钮文案读 pc.switch_btn（与经典胶囊共用键）。
-		if gpK == "hud.library" or gpK == "hud.bag" or gpK == "hud.views":
+		if gpK in ["hud.library", "hud.bag", "hud.views", "hud.projects", "hud.map"]:
 			gpBtn.text = I18n.gpTr(gpK)
-		elif gpK == "hud.projects":
-			gpBtn.text = I18n.gpTr("pc.switch_btn")
+		if gpK == "hud.map":
+			gpBtn.tooltip_text = I18n.gpTr("hud.map_tip")
 	if _gpViewsPopup != null:
 		for gpIdx: int in range(_gpViewsPopup.item_count):
 			var gpMeta: String = str(_gpViewsPopup.get_item_metadata(gpIdx))
