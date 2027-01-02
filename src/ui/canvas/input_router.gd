@@ -472,3 +472,24 @@ func gpOnGuiInput(gpEvent: InputEvent) -> void:
 		if gpActiveTool().gpOnMove(_gpLastMouseWorld):
 			gpHost.accept_event()
 			return
+
+
+# Public: force-release every gesture that owns a mouse button, WITHOUT committing results.
+# Used on APPLICATION_FOCUS_OUT: on web, a native save panel / overlay popup can swallow the
+# mouse-up, and a stuck gesture (pan / marquee / grip drag) eats EVERY motion event afterwards —
+# clicks keep working but the placement ghost never follows, which reads as "dragging shows no
+# ghost". Edge-grip drags are intentionally untouched: they have no cancel port today and their
+# misfire window is far smaller.
+# 公开：不提交结果地强制释放所有持有鼠标键的手势。用于应用失焦：Web 上原生保存面板 / 浮层
+# 可能吞掉鼠标抬起，卡死的手势（平移 / 框选 / 抓取拖拽）此后会吃掉**每一个**运动事件——
+# 点击仍可用而放置虚影不再跟随，读感即「拖动没有虚影」。边抓取拖拽刻意不动：其今日无取消
+# 端口，且误触发窗口小得多。
+func gpReleaseStuckGestures() -> void:
+	_gpPanning = false
+	gpHost.gpMarq.gpCancel()
+	gpHost.gpAnno.gpCancelDrag()
+	if gpHost.gpLabelGrips != null and gpHost.gpLabelGrips.gpIsDragging():
+		gpHost.gpLabelGrips.gpCancelDrag()
+	if gpHost.gpPortOps != null and gpHost.gpPortOps.gpIsDragging():
+		gpHost.gpPortOps.gpCancelDrag()
+	gpHost.queue_redraw()

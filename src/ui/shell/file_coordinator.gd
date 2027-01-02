@@ -371,6 +371,12 @@ func gpWriteProject(gpPath: String, gpIsAuto: bool = false) -> void:
 	# Web: mirror the archive out or the save dies with the tab (IDBFS syncs only at quit).
 	# Web：把存档镜像出去，否则保存随标签页消失（IDBFS 仅退出时同步）。
 	GPWebMirror.gpMirrorFile(gpFilePath)
+	# Web: stream the fresh bytes through the live FS Access handle too, or the REAL local
+	# file stays at its creation-time empty snapshot forever (the user-reported defect).
+	# Web：把新字节经存活的 FS Access 句柄同步流出，否则真实本地文件将永远停留在创建
+	# 时刻的空快照（用户报告的缺陷）。
+	if GPWebTransfer.gpDeliveryMode(gpFilePath) == "local":
+		gpWeb.gpFsWriteStaged(gpFilePath)
 	# A successful save clears the unsaved-dirty flag (title bar / project tree sync). 保存成功清除脏标记，使标题栏/工程树同步。
 	gpHost.gpDocManager.gpClearDirty()
 	# W20 stage 1: a successful save unlocks the "first save" milestone card (idempotent). W20 阶段 1：保存成功解锁「首存」成就卡（幂等）。

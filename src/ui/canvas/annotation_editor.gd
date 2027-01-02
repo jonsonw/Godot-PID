@@ -1,23 +1,8 @@
 class_name GPAnnotationEditor
 extends RefCounted
 
-# Annotation-shape editing for GPCanvas2D : grip drag / whole-shape move, polyline
-# vertex + Bézier-handle editing, and "promote shapes into a symbol". These used to live inline
-# in GPCanvas2D (the 1,640-line god-object). They are pure orchestration over the canvas's live
-# graph + transient drag state, so moving them here is a relocation with no behaviour change.
-# 主画布的注释图形编辑：锚点拖拽 / 整枚图形移动、折线顶点 + 贝塞尔手柄编辑，以及
-# 「把图形提升为图元」。这些原本内联在 GPCanvas2D（1640 行上帝对象）中。它们只是对画布实时图与
-# 瞬态拖拽状态的编排，故移至此文件属纯搬迁，行为零变更。
-#
-# Why a canvas delegate (not a free-standing pure module) / 为何是画布委托（而非独立纯模块）：
-# grip/vertex edits mutate gpGraph.gpShapes() IN PLACE and emit gpGraphChanged, so they still need
-# the canvas to redraw and broadcast. M3 change: the transient drag state itself now lives HERE
-# tool executes it, the canvas dispatches on it, and this editor consumes it) — the one party that
-# actually USES the data is this editor, so it now owns it and exposes start/move/end/query instead.
-# 锚点 / 顶点编辑就地改写 gpGraph.gpShapes() 并发出 gpGraphChanged，故仍需画布重绘与广播。
-# M3 变更：瞬态拖拽状态本身改由本类持有而非画布。此前它由四方共享（选择工具发起、抓取工具执行、
-# 画布据此分派、本编辑器消费）——真正「使用」这些数据的一方是本编辑器，故由它持有，并对外暴露
-# 开始 / 移动 / 结束 / 查询 四类操作，而非把内部字段敞开。
+# Annotation-shape editing for GPCanvas2D: grip drag / whole-shape move, polyline vertex + Bezier-handle editing, and "promote shapes into a symbol"; pure relocation from the old inline god-object, no behaviour change. / 主画布的注释图形编辑：锚点拖拽 / 整图形移动、折线顶点 + 贝塞尔手柄编辑、「提升为图元」；自旧内联上帝对象纯搬迁，行为零变更。
+# Canvas delegate (not a free pure module) because grip/vertex edits mutate gpGraph.gpShapes() IN PLACE and emit gpGraphChanged, so redraw + broadcast still flow through the canvas. M3: the transient drag state lives HERE (the one party that uses it), exposed as start/move/end/query. / 取画布委托形态因锚点/顶点编辑就地改写 gpGraph.gpShapes() 并发 gpGraphChanged，重绘与广播仍须经画布；M3 起瞬态拖拽状态归本类（真正的使用方），对外暴露 开始/移动/结束/查询。
 
 # The canvas we edit on. / 被编辑的画布。
 var gpCv: GPCanvas2D
@@ -60,6 +45,15 @@ func _init(gpCanvas: GPCanvas2D) -> void:
 # 锚点拖拽或整图形移动正在进行时返回真。
 func gpIsDragging() -> bool:
 	return (not _gpGrip.is_empty()) or _gpShapeIdx >= 0
+
+
+# Force-release an in-flight drag WITHOUT committing it (lost mouse-up self-heal: a stuck drag
+# eats every motion event, so the placement ghost dies while clicks keep working).
+# 不提交结果地强制放弃进行中的拖拽（丢鼠标抬起自愈：卡死的拖拽吃掉全部运动事件，
+# 表现为点击仍可用而放置虚影消失）。
+func gpCancelDrag() -> void:
+	_gpGrip = {}
+	_gpShapeIdx = -1
 
 
 func gpHasGripDrag() -> bool:

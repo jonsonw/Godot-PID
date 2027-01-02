@@ -529,15 +529,7 @@ var gpPortLinkHint: String = ""
 # 快照借用这个数（gpInputRouter.gpLastMouseWorld()）。理由与上面的绘图 / 图形拖拽状态一致：
 # 状态跟着**据它行动**的一方走，而不是跟着恰好是根类的那一方。
 
-# the annotation grip / whole-shape drag state (_gpShapeDragIdx / _gpShapeDragStart /
-# _gpShapeDragOrigPts / _gpShapeDragOrigR / _gpGripDrag) moved OUT of the canvas into
-# GPAnnotationEditor, which is the only party that consumes it. It is reached through the
-# gpIsDragging() / gpStartShapeDrag() / gpEnd*Drag port declared there.
-# 注释锚点 / 整图形拖拽状态（_gpShapeDragIdx / _gpShapeDragStart / _gpShapeDragOrigPts /
-# 状态的一方。外部经该文件声明的 gpIsDragging() / gpStartShapeDrag() / gpEnd*Drag 端口访问。
-# Note: _gpShapeDragOrigR was write-only (set and cleared, never read) — circle radius does not
-# change under translation — so it was dropped rather than moved.
-# 注：_gpShapeDragOrigR 只写不读（平移不改变圆半径），故删除而非搬迁。
+	# The annotation grip / whole-shape drag state moved OUT into GPAnnotationEditor (its sole consumer), reached via its gpIsDragging()/gpStartShapeDrag()/gpEnd*Drag port; write-only _gpShapeDragOrigR was dropped (radius never changes under translation). / 注释锚点 / 整图形拖拽状态迁出至 GPAnnotationEditor（唯一使用方），经其 gpIsDragging()/gpStartShapeDrag()/gpEnd*Drag 端口访问；只写不读的 _gpShapeDragOrigR 已删（平移不改圆半径）。
 
 
 # 四个实现类在**构造期**装配，而非只在 _ready() 中。
@@ -1836,9 +1828,14 @@ func gpResetView() -> void:
 	gpViewController.gpResetView()
 
 
-# Clean up cached references when the canvas leaves the tree.
-# 画布离开场景树时清理缓存引用。
+# Clean up cached references when the canvas leaves the tree; self-heal stuck gestures when the
+# application loses focus (web native dialogs / overlay popups can swallow the mouse-up, and a
+# stuck gesture eats every motion event — the placement ghost dies while clicks keep working).
+# 画布离开场景树时清理缓存引用；应用失焦时自愈卡死手势（Web 原生对话框 / 浮层可能吞掉
+# 鼠标抬起，卡死的手势吃掉全部运动事件——点击仍可用而放置虚影消失）。
 func _notification(gpWhat: int) -> void:
-	if gpWhat == NOTIFICATION_PREDELETE:
+	if gpWhat == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		gpInputRouter.gpReleaseStuckGestures()
+	elif gpWhat == NOTIFICATION_PREDELETE:
 		if gpBinder != null:
 			gpBinder.gpClear()
