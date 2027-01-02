@@ -143,6 +143,25 @@ static func gpSanitizeName(gpName: String) -> String:
 	return gpBase
 
 
+# Normalize a web archive name to the *.pid.json canonical spelling: "x" -> "x.pid.json",
+# "x.json" -> "x.pid.json"; already-canonical names pass through. WHY: the save funnel
+# enforces the suffix via gpEnsurePidExt (which APPENDS), so a creation at "user://x.json"
+# and a save at "user://x.json.pid.json" DIVERGED — the drawing landed in the sibling file
+# while the resume key kept pointing at the empty creation stub (2027-01-02 loss report).
+# Web-only callers; desktop real-disk names are never routed through here.
+# 把 Web 存档名归一到 *.pid.json 规范拼写："x" -> "x.pid.json"，"x.json" -> "x.pid.json"；
+# 已规范名称原样通过。为何存在：保存漏斗经 gpEnsurePidExt（**追加**式）强制后缀，于是
+# 创建落在 "user://x.json"、保存却写到 "user://x.json.pid.json" —— **分叉**：图纸进了
+# 兄弟文件，续开键仍指向创建时刻的空壳（2027-01-02 丢失报告）。仅 Web 调用；桌面真实
+# 磁盘文件名不经此路。
+static func gpNormalizeArchiveName(gpName: String) -> String:
+	if gpName.ends_with(GPProjectLibrary.GP_ARCHIVE_SUFFIX):
+		return gpName
+	if gpName.ends_with(".json"):
+		return gpName.trim_suffix(".json") + GPProjectLibrary.GP_ARCHIVE_SUFFIX
+	return gpName + GPProjectLibrary.GP_ARCHIVE_SUFFIX
+
+
 # Open the browser file picker; on success stage the bytes under user:// and emit gpStaged.
 # 打开浏览器文件选择器；成功则把字节暂存到 user:// 并发出 gpStaged。
 func gpPickAndStage(gpExts: PackedStringArray) -> void:

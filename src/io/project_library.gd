@@ -304,6 +304,18 @@ static func gpDeleteArchiveV4(gpArchivePath: String, gpForceRemove: bool = false
 	# user:// 协议路径会报「文件不存在」（探针 2026-11-11）。在缝口统一 globalize 一次，
 	# 让 user:// 回退扫描目录下的存档与 Documents 下的删法完全一致。
 	var gpAbsPath: String = ProjectSettings.globalize_path(gpArchivePath)
+	# Web: the browser sandbox has NO trash — OS.move_to_trash is a guaranteed failure
+	# there (2027-01-02 on-device report "删除失败：无法移除该存档"). The confirmation
+	# dialog already stood between the user and this call, so the honest web semantics are
+	# a direct remove on the virtual FS.
+	# Web：浏览器沙箱**没有废纸篓** —— OS.move_to_trash 在 Web 上必然失败（2027-01-02
+	# 实机报告「删除失败：无法移除该存档」）。确认对话框已站在用户与本次调用之间，故
+	# Web 的诚实语义是在虚拟 FS 上直接移除。
+	if GPWebTransfer.gpIsWeb():
+		var gpWebDir: DirAccess = DirAccess.open(gpArchivePath.get_base_dir())
+		if gpWebDir == null or gpWebDir.remove(gpArchivePath.get_file()) != OK:
+			return GPIOResult.gpFailure(GP_ERR_DELETE_FAIL, "pc.delete_failed", gpArchivePath)
+		return GPIOResult.gpSuccess("pc.deleted_web", gpArchivePath.get_file())
 	if not gpForceRemove:
 		# Godot 4.7 signature: returns an ERROR ENUM (OK = really landed in the trash),
 		# NOT a bool. A bare `not OK` is `not 0` == true, which misreports every SUCCESS

@@ -31,7 +31,6 @@ var gpRenameDialog: AcceptDialog
 var gpRenameEdit: LineEdit
 var gpDeleteDialog: ConfirmationDialog
 var gpCtxMenu: PopupMenu
-# Locale bindings for static texts: {node, prop, key, suffix?}. / 静态文案的语言绑定：{node, prop, key, suffix?}。
 var gpTextBindings: Array[Dictionary] = []
 
 
@@ -44,7 +43,6 @@ func _ready() -> void:
 	I18n.gpLocaleChanged.connect(_gpOnLocaleChanged)
 
 
-# Paint the chrome background, same tone family as the editor shell. / 画 chrome 背景，与编辑器外壳同一色调族。
 func _draw() -> void:
 	GPChromeStyle.gpDraw(self, GPChromeStyle.GP_CHROME_BG, 0)
 
@@ -73,7 +71,6 @@ func _gpBuildUi() -> void:
 	gpTop.add_child(gpTopSpacer)
 	gpTop.add_child(_gpTabLabel("pc.tab_projects", true, ""))
 	gpTop.add_child(_gpTabLabel("pc.tab_assets", false, " · W21+"))
-	# W16n: the manager session chip — the list finally shows WHO is signed in; sign-out lands the honest status line. / 管理器会话铭牌 —— 列表终于显示「谁在登录态」；退出登录如实上状态行。
 	gpSessionChip = GPManagerSessionChip.new()
 	gpTop.add_child(gpSessionChip)
 	gpSessionChip.gp_signed_out.connect(_gpOnSignedOut)
@@ -93,7 +90,6 @@ func _gpBuildUi() -> void:
 	gpBar.add_child(gpImportBtn)
 	gpTextBindings.append({"node": gpImportBtn, "prop": "text", "key": "pc.import"})
 	gpTextBindings.append({"node": gpImportBtn, "prop": "tooltip_text", "key": "pc.import_tip"})
-	# W17 D3 (ADR-51 D7) import entry + ADR-54 revision codex entry: self-contained subclasses, one-line mounts. / W17 D3（ADR-51 D7）导入入口 + ADR-54 修订图鉴入口：自包含子类，各一行挂载。
 	gpBar.add_child(GPManagerSymbolImportEntry.new())
 	gpBar.add_child(GPManagerKnowledgeEntry.new())
 	gpBar.add_child(GPManagerAtelierEntry.new())  # ADR-55 1A atelier tile / 工坊入口
@@ -114,7 +110,6 @@ func _gpBuildUi() -> void:
 	gpSortOpt.add_item(I18n.gpTr("pc.sort_name"), 1)
 	gpSortOpt.item_selected.connect(_gpOnSortChanged)
 	gpBar.add_child(gpSortOpt)
-	# --- body: card list + action rail / 主体：卡片列表 + 动作栏 ---
 	var gpBody: HSplitContainer = HSplitContainer.new()
 	gpBody.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	gpBody.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -151,18 +146,16 @@ func _gpBuildUi() -> void:
 	gpSideIdentityBtn.pressed.connect(_gpOnIdentitySelected)
 	gpRail.add_child(gpSideIdentityBtn)
 	gpTextBindings.append({"node": gpSideIdentityBtn, "prop": "text", "key": "pc.identity"})
-	# Delete = destructive on user data: own button + context entry. / 删除＝对用户数据的破坏性动作：独立按钮 + 右键项。
+	# Delete = destructive on user data: own button + context entry. / 删除＝破坏性动作：独立按钮 + 右键项。
 	gpSideDeleteBtn = Button.new()
 	gpSideDeleteBtn.pressed.connect(_gpOnDeleteSelected)
 	gpRail.add_child(gpSideDeleteBtn)
 	gpTextBindings.append({"node": gpSideDeleteBtn, "prop": "text", "key": "pc.delete"})
 	gpTextBindings.append({"node": gpSideDeleteBtn, "prop": "tooltip_text", "key": "pc.delete_tip"})
-	# Reserved slot for the future project-operations entry (A10). / 预留槽位：将来的项目运营管理入口（A10）。
 	var gpRailSpacer: Control = Control.new()
 	gpRailSpacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	gpRail.add_child(gpRailSpacer)
 	_gpSetRailEnabled(false)
-	# --- bottom bar: scan dir + count / 底栏：扫描目录 + 计数 ---
 	var gpBottom: HBoxContainer = HBoxContainer.new()
 	gpBottom.add_theme_constant_override("separation", 12)
 	gpRoot.add_child(gpBottom)
@@ -201,7 +194,6 @@ func _gpOnLocaleChanged(_gpLocale: String) -> void:
 	gpSessionChip.gpRefresh()
 
 
-# W16n sign-out: surface it on the honest status line. / W16n 退出登录：如实上状态行。
 func _gpOnSignedOut() -> void:
 	gpCountLabel.text = I18n.gpTr("identity.logged_out")
 
@@ -281,9 +273,10 @@ func gpOnCardSelected(gpPath: String) -> void:
 
 func _gpSetRailEnabled(gpOn: bool) -> void:
 	gpSideOpenBtn.disabled = not gpOn
-	# Rename/Delete are permission-gated mutations: a button may be enabled by selection but disabled by the gate (the real permission system only edits GPPermissions). / 改名/删除是受权限闸管控的变更动作：选中让它可用，闸门可以让它不可用（真正的权限系统落地时只改 GPPermissions）。
+	# Rename/Delete are permission-gated mutations: enabled by selection, disabled by the gate. / 改名/删除受权限闸管控：选中使其可用，闸门可使其不可用。
 	gpSideRenameBtn.disabled = not gpOn or not GPPermissions.gpCanRenameProject()
-	gpSideRevealBtn.disabled = not gpOn
+	# Web: reveal is meaningless in the browser sandbox — keep the button honest-disabled. / Web：浏览器沙箱内「显示文件夹」无意义 —— 按钮诚实禁用。
+	gpSideRevealBtn.disabled = not gpOn or GPWebTransfer.gpIsWeb()
 	gpSideDeleteBtn.disabled = not gpOn or not GPPermissions.gpCanDeleteProject()
 	gpSideIdentityBtn.disabled = not gpOn or not GPPermissions.gpCanManageMembers()
 
@@ -298,7 +291,6 @@ func _gpOnOpenSelected() -> void:
 	gpOnCardOpen(gpSelectedPath)
 
 
-# W14 T4b: identity entry on the SELECTED archive; rides _gpSetRailEnabled like siblings. / W14 T4b：身份入口作用于**选中**存档；随兄弟按钮走选中联动。
 func _gpOnIdentitySelected() -> void:
 	if gpSelectedPath.is_empty():
 		return
@@ -334,6 +326,10 @@ func _gpOnRenameConfirmed() -> void:
 
 
 func _gpOnRevealSelected() -> void:
+	# Web: no local folder exists (browser virtual FS) — honest message instead of a silent no-op (2027-01-02). / Web：无本地文件夹可显示（浏览器虚拟 FS）—— 诚实提示而非静默无响应（2027-01-02）。
+	if GPWebTransfer.gpIsWeb():
+		gpCountLabel.text = I18n.gpTr("pc.reveal_web")
+		return
 	if not gpSelectedPath.is_empty():
 		OS.shell_show_in_file_manager(gpSelectedPath)
 
@@ -431,7 +427,9 @@ func _gpPopupSaveDialog() -> void:
 
 # The panel returned a handle (the user may have renamed the file — the final name rules): create the canonical copy under user://, open it, then stream the bytes to the real local file; the JS write rides a window global, so the scene swap freeing the manager cannot abort it. / 面板返回句柄（用户可能已改名——以最终名为准）：先在 user:// 建正本并打开，再把字节流到真实本地文件；JS 写走 window 全局，场景切换释放管理器也不会中断落盘。
 func _gpOnFsCreated(gpName: String) -> void:
-	var gpPath: String = "user://" + GPWebTransfer.gpSanitizeName(gpName)
+	# Normalize FIRST: canonical copy and later saves share ONE spelling (gpEnsurePidExt appends — "x.json" diverged saves into "x.json.pid.json"). / 先归一：正本与后续保存共用**同一**拼写（gpEnsurePidExt 追加式 —— 在 "x.json" 创建会让保存分叉进 "x.json.pid.json"）。
+	var gpPath: String = GPWebTransfer.gpNormalizeArchiveName(
+		"user://" + GPWebTransfer.gpSanitizeName(gpName))
 	var gpCreate: GPIOResult = GPProjectLibrary.gpCreateArchiveV4(gpPath, gpPath.get_file().trim_suffix(GPProjectLibrary.GP_ARCHIVE_SUFFIX))
 	if not gpCreate.gpOk:
 		gpCountLabel.text = gpCreate.gpText(I18n.gpTr)
@@ -452,8 +450,10 @@ func _gpOnWebCreateFail(gpReason: String) -> void:
 
 
 func _gpOnNewPathSelected(gpPath: String) -> void:
-	# Web: collapse the IDBFS mount spelling (/home/web_user/...) to user:// — one spelling for every writer. / Web：把 IDBFS 挂载拼写（/home/web_user/...）收敛为 user:// —— 所有写方只认一种拼写。
+	# Web: collapse the IDBFS mount spelling to user:// + canonical *.pid.json — one spelling for every writer. / Web：把 IDBFS 挂载拼写收敛为 user:// 并归一到规范 *.pid.json 名 —— 所有写方只认一种拼写。
 	gpPath = GPWebTransfer.gpToStagedPath(gpPath)
+	if GPWebTransfer.gpIsWeb():
+		gpPath = GPWebTransfer.gpNormalizeArchiveName(gpPath)
 	var gpCreate: GPIOResult = GPProjectLibrary.gpCreateArchiveV4(
 		gpPath, gpPath.get_file().trim_suffix(GPProjectLibrary.GP_ARCHIVE_SUFFIX))
 	if not gpCreate.gpOk:

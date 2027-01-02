@@ -94,6 +94,13 @@ static func gpFileExists(gpPath: String) -> bool:
 	return FileAccess.file_exists(gpPath)
 
 
+# Modified-time accessor (io owns FileAccess). 0 when the file is missing. / 修改时间访问器（FileAccess 归 io）。文件缺失时为 0。
+static func gpModifiedMsec(gpPath: String) -> int:
+	if gpPath == "" or not FileAccess.file_exists(gpPath):
+		return 0
+	return FileAccess.get_modified_time(gpPath)
+
+
 # Whether a directory exists.
 # 目录是否存在。
 static func gpDirExists(gpDir: String) -> bool:

@@ -394,6 +394,12 @@ func gpWriteProject(gpPath: String, gpIsAuto: bool = false) -> void:
 		gpHost.gpSetState("status.save_fail", [gpFilePath])
 		return
 	gpHost.gpCurrentPath = gpFilePath
+	# Web: the refresh-resume key must follow the CANONICAL save spelling, or a refresh
+	# reopens the creation-time stub while the drawing lives in the ensured-ext file
+	# (2027-01-02 loss). / Web：刷新续开键必须跟随**规范**保存拼写，否则刷新会打开创建
+	# 时刻的空壳，而图纸在补全扩展名的文件里（2027-01-02 丢失）。
+	if GPWebTransfer.gpIsWeb():
+		Settings.gpTouchLastArchive(gpFilePath)
 	gpHost.gpRevisionGuard.gpRefreshAfterSave(gpFilePath) # W14: refresh session revision state / 刷新会话修订状态
 	# Web: mirror the archive out or the save dies with the tab (IDBFS syncs only at quit).
 	# Web：把存档镜像出去，否则保存随标签页消失（IDBFS 仅退出时同步）。

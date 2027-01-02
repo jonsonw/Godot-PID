@@ -77,6 +77,17 @@ func _ready() -> void:
 	# 打开的存档；文件仍在则直接续开进编辑器而非管理器。主动退回管理器时清除记录。
 	if OS.has_feature("web"):
 		var gpLast: String = Settings.gpLastArchive
+		# Divergence rescue (2027-01-02): sessions created before name normalization saved
+		# into gpLast + ".pid.json" (gpEnsurePidExt appends) while the resume key kept
+		# pointing at the creation-time stub. When both exist, the NEWER one is the user's
+		# drawing — resume it. / 分叉拯救（2027-01-02）：规范化之前创建的会话把内容存进
+		# gpLast + ".pid.json"（gpEnsurePidExt 追加式），而续开键仍指向创建时刻的空壳。
+		# 两者并存时，**较新**者才是用户的图纸 —— 续开较新者。
+		if gpLast != "" and not gpLast.ends_with(GPProjectLibrary.GP_ARCHIVE_SUFFIX):
+			var gpSibling: String = gpLast + GPProjectLibrary.GP_ARCHIVE_SUFFIX
+			if GPFileGateway.gpFileExists(gpSibling) and GPFileGateway.gpModifiedMsec(gpSibling) > GPFileGateway.gpModifiedMsec(gpLast):
+				print("[G-PID] web boot resume divergence -> ", gpSibling)
+				gpLast = gpSibling
 		print("[G-PID] web boot resume candidate=", gpLast,
 			" exists=", GPFileGateway.gpFileExists(gpLast) if gpLast != "" else false)
 		if gpLast != "" and GPFileGateway.gpFileExists(gpLast):
