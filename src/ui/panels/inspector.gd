@@ -628,7 +628,7 @@ func _gpAddAdhocRow(gpKey: String, gpVal: String) -> void:
 		_gpEmit(gpKey, gpV))
 	gpRow.add_child(gpValEdit)
 	var gpDel: Button = Button.new()
-	gpDel.text = "✕"
+	gpDel.text = "×"
 	gpDel.tooltip_text = I18n.gpTr("inspector.adhoc_delete_hint")
 	gpDel.pressed.connect(func() -> void:
 		if gpCurrentNode != null:
@@ -781,7 +781,7 @@ func _gpAddHead(gpText: String) -> void:
 		gpFormRoot.add_child(gpSep)
 	_gpHeadCount += 1
 	var gpLbl: Label = Label.new()
-	gpLbl.text = "▾ %s" % gpText
+	gpLbl.text = "▼ %s" % gpText
 	gpFormRoot.add_child(gpLbl)
 
 
@@ -1024,7 +1024,7 @@ func gpShowEdge(gpEdge: GPPIDEdge) -> void:
 	# Header with the line type name (localized line-type key).
 	# 带本地化线型名的标题。
 	var gpHead: Label = Label.new()
-	gpHead.text = "▾ %s" % I18n.gpTr(GPEdgeStyle.gpLineTypeKey(gpEdge.gpKind, gpEdge.gpSignalType))
+	gpHead.text = "▼ %s" % I18n.gpTr(GPEdgeStyle.gpLineTypeKey(gpEdge.gpKind, gpEdge.gpSignalType))
 	gpFormRoot.add_child(gpHead)
 	var gpSections: Dictionary = gpEdgeFieldSections(gpEdge, _gpEdgeStandard())
 	# Follow mode (user feedback 2026-11-04, round 2): when the B-side edge follows its source,

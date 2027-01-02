@@ -208,9 +208,9 @@ func gpTestPalettePreviewCap() -> void:
 	var gpBtn: Button = Button.new()
 	GPPaletteCategory.gpTogglePreview(gpGrid, "valve", gpExpanded, gpBtn)
 	gpEq(int(gpExpanded["valve"]), 0, "开关翻转回折叠 / toggle flips back to folded")
-	gpCheck(gpBtn.text.begins_with("▾ "), "折叠态文案以 ▾ 开头 / folded caption starts with ▾")
+	gpCheck(gpBtn.text.begins_with("▼ "), "折叠态文案以 ▼ 开头 / folded caption starts with ▼")
 	GPPaletteCategory.gpTogglePreview(gpGrid, "valve", gpExpanded, gpBtn)
-	gpCheck(gpBtn.text.begins_with("▸ "), "展开态文案以 ▸ 开头 / expanded caption starts with ▸")
+	gpCheck(gpBtn.text.begins_with("▶ "), "展开态文案以 ▶ 开头 / expanded caption starts with ▶")
 	# A gear-hidden symbol neither counts nor takes a preview slot: hiding sym_03 pulls
 	# sym_20 (the 21st allowed tile) INTO the visible preview.
 	# 齿轮隐藏的图元既不计入也不占名额：隐藏 sym_03 会把第 21 个未隐藏的 sym_20

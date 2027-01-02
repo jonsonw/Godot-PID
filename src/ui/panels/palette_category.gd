@@ -77,8 +77,8 @@ static func gpExpandButton(gpGrid: GPSymbolGrid, gpCat: String, gpExpanded: Dict
 # 按钮文案：折叠态「展开全部 (N)」/ 展开态「收起」—— 箭头沿用类目标题的 ▾ / ▸ 惯例。
 static func gpButtonText(gpShowAll: bool, gpTotal: int) -> String:
 	if gpShowAll:
-		return "▸ " + I18n.gpTr("symbol_lib.collapse_all")
-	return "▾ %s (%d)" % [I18n.gpTr("symbol_lib.expand_all"), gpTotal]
+		return "▶ " + I18n.gpTr("symbol_lib.collapse_all")
+	return "▼ %s (%d)" % [I18n.gpTr("symbol_lib.expand_all"), gpTotal]
 
 
 # Flip the category's expanded state, re-apply the preview and refresh the caption.

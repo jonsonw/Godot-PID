@@ -245,7 +245,7 @@ func _gpBuildToolBlock(gpBlock: Dictionary) -> Control:
 	gpHeader.flat = true
 	gpHeader.clip_text = true
 	gpHeader.add_theme_font_size_override("font_size", maxi(11, Settings.gpEffectiveFontSize() - 2))
-	gpHeader.text = ("▾ " if not gpFold else "▸ ") + I18n.gpTr(gpCat)
+	gpHeader.text = ("▼ " if not gpFold else "▶ ") + I18n.gpTr(gpCat)
 	gpHeader.set_meta("gpKey", gpCat)
 	# Same category-band look: slightly-lighter band + the AutoCAD category feel.
 	# 同类目色带观感：略亮色带 + AutoCAD 类目感。
@@ -282,7 +282,7 @@ func _gpToggleToolBlock(gpCat: String, gpGrid: HFlowContainer, gpHeader: Button)
 	var gpNow: bool = not gpCollapsed.get(gpCat, false)
 	gpCollapsed[gpCat] = gpNow
 	gpGrid.visible = not gpNow
-	gpHeader.text = ("▾ " if not gpNow else "▸ ") + I18n.gpTr(gpCat)
+	gpHeader.text = ("▼ " if not gpNow else "▶ ") + I18n.gpTr(gpCat)
 
 
 # Build one icon-only tool button (tooltip = localized name, like the AutoCAD tiles).
@@ -437,7 +437,7 @@ func _gpBuildTopGroup(gpGrpKey: String, gpItems: Array) -> Control:
 	gpHead.flat = true
 	gpHead.clip_text = true
 	gpHead.add_theme_font_size_override("font_size", Settings.gpEffectiveFontSize())
-	gpHead.text = ("▾ " if not gpFold else "▸ ") + I18n.gpTr(gpGrpKey)
+	gpHead.text = ("▼ " if not gpFold else "▶ ") + I18n.gpTr(gpGrpKey)
 	gpHead.set_meta("gpKey", gpGrpKey)
 	# One visual step ABOVE the category bands below: darker fill + an accent left edge, so the
 	# hierarchy (group > category > tiles) reads at a glance instead of only by indentation.
@@ -606,7 +606,7 @@ func _gpBuildCategoryHeader(gpCat: String, gpCollapsedNow: bool) -> Dictionary:
 	gpHeader.flat = true
 	gpHeader.clip_text = true
 	gpHeader.add_theme_font_size_override("font_size", Settings.gpEffectiveFontSize())
-	gpHeader.text = ("▾ " if not gpCollapsedNow else "▸ ") + I18n.gpTr(gpCat)
+	gpHeader.text = ("▼ " if not gpCollapsedNow else "▶ ") + I18n.gpTr(gpCat)
 	gpHeadRow.add_child(gpHeader)
 	# 类目标题：克制的浅背景（仅比 dock 略亮）+ 1px 发丝底线。
 	var gpHdrBg: StyleBoxFlat = StyleBoxFlat.new()
@@ -731,7 +731,7 @@ func _gpToggleCategory(gpCat: String, gpBody: Control, gpHeader: Button) -> void
 	var gpNow: bool = not gpCollapsed.get(gpCat, false)
 	gpCollapsed[gpCat] = gpNow
 	gpBody.visible = not gpNow
-	gpHeader.text = ("▾ " if not gpNow else "▸ ") + I18n.gpTr(gpCat)
+	gpHeader.text = ("▼ " if not gpNow else "▶ ") + I18n.gpTr(gpCat)
 
 
 # Refresh all locale-dependent texts.
@@ -741,7 +741,7 @@ func _gpRefreshLocale(gpLocale: String) -> void:
 	gpSearchBox.placeholder_text = I18n.gpTr("symbol_lib.search")
 	for gpH in _gpToolHeaders:
 		var gpCat: String = str(gpH.get_meta("gpKey"))
-		gpH.text = ("▸ " if bool(gpCollapsed.get(gpCat, false)) else "▾ ") + I18n.gpTr(gpCat)
+		gpH.text = ("▶ " if bool(gpCollapsed.get(gpCat, false)) else "▼ ") + I18n.gpTr(gpCat)
 	for gpB in _gpToolButtons:
 		gpB.tooltip_text = I18n.gpTr(str(gpB.get_meta("gpKey")))
 	_gpRender(_gpFilter(gpSearchBox.text))

@@ -121,7 +121,9 @@ func test_corner_close_routes_seam_with_index() -> void:
 	var gpBtns: Array = _gpTabBtns()
 	for gpI: int in range(3):
 		var gpX: Button = (gpBtns[gpI] as Button).get_child(0) as Button
-		assert_true(gpX != null and gpX.text == "✕", "tab %d should carry a ✕" % gpI)
+		# The close mark is a SELF-DRAWN icon (U+2715 is missing from the web font).
+		# 关闭标记是**自绘**图标（Web 字体缺 U+2715）。
+		assert_true(gpX != null and gpX.icon != null, "tab %d should carry a drawn X" % gpI)
 	(gpBtns[1] as Button).get_child(0).pressed.emit()
 	assert_eq(_gpCloseCalls.size(), 1)
 	assert_eq(_gpCloseCalls[0], 1)

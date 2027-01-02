@@ -153,6 +153,18 @@ func gpRefreshSheets(gpSheets: Array, gpActiveIdx: int) -> void:
 
 # ---- handlers / 处理器 ----
 
+# The X glyph painted on an ImageTexture (two diagonal lines) — the font-independent close
+# mark. / 画在 ImageTexture 上的 X 字形（两条对角线）—— 不依赖字体的关闭标记。
+static func gpMakeCloseIcon(gpSize: int) -> Texture2D:
+	var gpImg: Image = Image.create(gpSize, gpSize, false, Image.FORMAT_RGBA8)
+	gpImg.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var gpCol: Color = Color(0.92, 0.94, 0.98, 1.0)
+	for gpX: int in range(gpSize):
+		for gpY: int in range(gpSize):
+			if abs(gpX - gpY) <= 1 or abs(gpX + gpY - (gpSize - 1)) <= 1:
+				gpImg.set_pixel(gpX, gpY, gpCol)
+	return ImageTexture.create_from_image(gpImg)
+
 # The tab-corner ✕ HIDES the sheet view (never deletes the archive — the model moves to
 # the closed registry; real deletion belongs to project management). The last open sheet
 # keeps its ✕ but the classic guard inside _gpOnTabClose refuses it.
@@ -160,14 +172,18 @@ func gpRefreshSheets(gpSheets: Array, gpActiveIdx: int) -> void:
 # 最后一张开着的图纸同样有 ✕，但经典守卫（_gpOnTabClose 内）会拒绝。
 func _gpMakeClose(gpIdx: int, gpTotal: int) -> Button:
 	var gpX: Button = Button.new()
-	gpX.text = "✕"
+	# SELF-DRAWN X icon (fontTools probe: NotoSansSC has NO U+2715 — web has no system
+	# fallback, so a text ✕ rendered tofu). Same ImageTexture paint as gpMakeCloseIcon.
+	# 自绘 X 图标（fontTools 探针：NotoSansSC **没有** U+2715 —— Web 无系统回落，文字 ✕
+	# 即豆腐）。与 gpMakeCloseIcon 同款 ImageTexture 画法。
+	gpX.icon = gpMakeCloseIcon(10)
 	gpX.flat = true
+	gpX.expand_icon = true
 	gpX.focus_mode = Control.FOCUS_NONE
 	gpX.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	gpX.add_theme_font_size_override("font_size", 9)
-	gpX.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.6))
-	gpX.add_theme_color_override("font_hover_color", Color.WHITE)
-	gpX.add_theme_color_override("font_pressed_color", Color.WHITE)
+	gpX.add_theme_color_override("icon_normal_color", Color(1.0, 1.0, 1.0, 0.6))
+	gpX.add_theme_color_override("icon_hover_color", Color.WHITE)
+	gpX.add_theme_color_override("icon_pressed_color", Color.WHITE)
 	gpX.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	# Top-right corner overlay; STOP so the press never reaches the parent tab button.
 	# 右上角叠放；STOP —— 按压绝不落到父标签按钮上。
