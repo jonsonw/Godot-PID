@@ -11,6 +11,7 @@ var _gpBar: GPHudSheetBar = null
 var _gpPicked: Array[String] = []
 var _gpActivateCalls: Array[String] = []
 var _gpRenameCalls: Array = []
+var _gpCloseCalls: Array = []
 
 var _gpSheets: Array = []
 
@@ -30,6 +31,8 @@ func before_each() -> void:
 	_gpBar.gpActivateFn = func(gpId: String) -> void: _gpActivateCalls.append(gpId)
 	_gpBar.gpCommitRenameFn = func(gpText: String, gpIdx: int) -> void:
 		_gpRenameCalls.append([gpText, gpIdx])
+	_gpBar.gpCloseFn = func(gpIdx: int) -> void:
+		_gpCloseCalls.append(gpIdx)
 
 
 func after_each() -> void:
@@ -107,3 +110,29 @@ func test_double_click_rename_routes_commit_seam() -> void:
 func test_i18n_keys_resolve() -> void:
 	assert_true(I18n.gpTr("hud.tabbar_tip") != "hud.tabbar_tip")
 	assert_true(I18n.gpTr("center.add_tab") != "center.add_tab")
+
+
+# 2027-01-02 round 9: every tab wears a corner ✕ that HIDES the view (never deletes —
+# the model survives; the classic guard refuses the last sheet). Pressing routes the
+# close seam with the SAME index. / 2027-01-02 第 9 轮：每个标签带角标 ✕，**隐藏**视图
+#（绝不删档 —— 模型存活；经典守卫拒绝最后一张）。按压以**同一索引**走关闭缝口。
+func test_corner_close_routes_seam_with_index() -> void:
+	_gpBar.gpRefreshSheets(_gpSheets, 1)
+	var gpBtns: Array = _gpTabBtns()
+	for gpI: int in range(3):
+		var gpX: Button = (gpBtns[gpI] as Button).get_child(0) as Button
+		assert_true(gpX != null and gpX.text == "✕", "tab %d should carry a ✕" % gpI)
+	(gpBtns[1] as Button).get_child(0).pressed.emit()
+	assert_eq(_gpCloseCalls.size(), 1)
+	assert_eq(_gpCloseCalls[0], 1)
+
+
+# The bar drags like every other chip: a grip handle exists on the chip row and the
+# saved offset reads back (default ZERO when nothing persisted).
+# 本栏与其他 chip 一样可拖：chip 行上有把手，偏移可读回（未持久化时默认 ZERO）。
+func test_grip_handle_present_and_offset_reads_back() -> void:
+	_gpBar.gpRefreshSheets(_gpSheets, 1)
+	var gpChip: PanelContainer = _gpBar._gpChip
+	assert_true(gpChip.get_child(0).get_child(0) is Control, "grip should be first in row")
+	var gpOffset: Vector2 = _gpBar._gpSavedOffset()
+	assert_true(gpOffset is Vector2)

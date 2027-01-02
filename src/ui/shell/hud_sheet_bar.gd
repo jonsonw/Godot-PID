@@ -26,6 +26,9 @@ var gpSheetsFn: Callable = Callable() # () -> Array[GPSheet]. / 取全部图纸�
 var gpActiveIdxFn: Callable = Callable() # () -> int. / 取活动索引。
 var gpActivateFn: Callable = Callable() # (sheet_id) -> bool. / 按 id 激活。
 var gpCommitRenameFn: Callable = Callable() # (text, idx). / 提交重命名。
+# Close a sheet VIEW (hide — the model survives; real deletion lives in project mgmt).
+# 关闭图纸**视图**（隐藏 —— 模型存活；真删除归项目管理）。
+var gpCloseFn: Callable = Callable() # (idx). / 按索引关闭。
 
 # The reparented classic "+" button (kept public for tests). / 重挂载的经典「+」按钮（公开供测试）。
 var gpAddBtn: Button = null
@@ -52,6 +55,9 @@ func gpBuild() -> void:
 	gpRow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gpRow.add_theme_constant_override("separation", 6)
 	_gpChip.add_child(gpRow)
+	# Zone 0: the grip handle — the bar drags like every other chip (offset persisted
+	# under "chip_sheetbar"). / 区零：拖拽把手 —— 本栏与其他 chip 一样可拖（偏移持久化）。
+	gpRow.add_child(_gpMakeGrip())
 	# Zone 1: the "+" lands here at reparent time. / 区一：「+」重挂载时落位于此。
 	_gpTabsBox = HBoxContainer.new()
 	_gpTabsBox.add_theme_constant_override("separation", 2)
@@ -70,6 +76,7 @@ func gpAssemble(gpCenter: GPCenterArea, gpTabOps: GPCenterTabOps) -> void:
 	gpActiveIdxFn = func() -> int: return gpCenter.gpActive
 	gpActivateFn = Callable(gpCenter, "gpActivateSheet")
 	gpCommitRenameFn = Callable(gpTabOps, "gpCommitRename")
+	gpCloseFn = Callable(gpCenter, "_gpOnTabClose")
 	for gpN: Node in gpCenter.find_children("", "Button", true, false):
 		var gpB: Button = gpN as Button
 		if gpB != null and gpB.icon != null and gpB.icon.resource_path.ends_with("plus.svg"):
@@ -89,7 +96,10 @@ func gpAssemble(gpCenter: GPCenterArea, gpTabOps: GPCenterTabOps) -> void:
 			gpOld2.remove_child(gpB)
 		gpB.custom_minimum_size = Vector2(26.0, 26.0)
 		_gpTabsBox.get_parent().add_child(gpB)
-	gpCenter.gpTabBar.visible = false
+	# 2027-01-02 user ruling: the classic header ROW (tab band + its own add/fullscreen)
+	# goes away entirely — this bar IS the sheet strip now. / 2027-01-02 用户裁定：经典头部
+	# 行（标签带与其自带的新建/全屏）整体撤下 —— 本栏即图纸条。
+	gpCenter.gpTabBar.get_parent().visible = false
 	gpCenter.gpActiveChanged.connect(gpRefresh)
 	gpCenter.gpOnCanvasReady.connect(func(_gpC: GPCanvas2D) -> void: gpRefresh())
 	gpRefresh.call_deferred()
@@ -136,11 +146,53 @@ func gpRefreshSheets(gpSheets: Array, gpActiveIdx: int) -> void:
 		# ⚠️ gui_input emits (event) FIRST — bind appends the index AFTER (W20 trap).
 		# ⚠️ gui_input 先发（event）—— bind 把索引追加在后（W20 教训）。
 		gpBtn.gui_input.connect(_gpOnTabInput.bind(gpI))
+		gpBtn.add_child(_gpMakeClose(gpI, gpSheets.size()))
 		_gpTabsBox.add_child(gpBtn)
 	_gpReposition.call_deferred()
 
 
 # ---- handlers / 处理器 ----
+
+# The tab-corner ✕ HIDES the sheet view (never deletes the archive — the model moves to
+# the closed registry; real deletion belongs to project management). The last open sheet
+# keeps its ✕ but the classic guard inside _gpOnTabClose refuses it.
+# 标签角上的 ✕ **隐藏**图纸视图（绝不删档 —— 模型移入关闭注册表；真删除归项目管理）。
+# 最后一张开着的图纸同样有 ✕，但经典守卫（_gpOnTabClose 内）会拒绝。
+func _gpMakeClose(gpIdx: int, gpTotal: int) -> Button:
+	var gpX: Button = Button.new()
+	gpX.text = "✕"
+	gpX.flat = true
+	gpX.focus_mode = Control.FOCUS_NONE
+	gpX.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	gpX.add_theme_font_size_override("font_size", 9)
+	gpX.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.6))
+	gpX.add_theme_color_override("font_hover_color", Color.WHITE)
+	gpX.add_theme_color_override("font_pressed_color", Color.WHITE)
+	gpX.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	# Top-right corner overlay; STOP so the press never reaches the parent tab button.
+	# 右上角叠放；STOP —— 按压绝不落到父标签按钮上。
+	gpX.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Explicit anchors (a bare set_anchors_preset never resizes a fresh control).
+	# 显式锚点（裸 set_anchors_preset 不会让新控件落位）。
+	gpX.anchor_left = 1.0
+	gpX.anchor_right = 1.0
+	gpX.offset_left = -12.0
+	gpX.offset_top = 0.0
+	gpX.offset_right = -2.0
+	gpX.offset_bottom = 11.0
+	gpX.tooltip_text = I18n.gpTr("hud.tab_close_tip")
+	gpX.pressed.connect(_gpOnClosePressed.bind(gpIdx))
+	return gpX
+
+
+func _gpOnClosePressed(gpIdx: int) -> void:
+	# gpCloseFn fires gpActiveChanged -> gpRefresh repaints this bar; the extra explicit
+	# repaint covers stub seams in GUT. / gpCloseFn 触发 gpActiveChanged → gpRefresh 重绘；
+	# 显式再刷一次覆盖 GUT 的桩缝口。
+	if gpCloseFn.is_valid():
+		gpCloseFn.call(gpIdx)
+	gpRefresh()
+
 
 func _gpOnTabPressed(gpSheetId: String) -> void:
 	gpSheetPicked.emit(gpSheetId)
@@ -209,14 +261,86 @@ func _gpEndRename(gpCommit: bool) -> void:
 		gpRefresh()
 
 
-# Keep the chip centred: min size first, then centre on the CURRENT width (the tab zone
-# grows symmetrically as sheets are added). / chip 恒居中：先取最小尺寸，再按**当前**宽度
-# 居中（标签区随图纸增加向两侧对称生长）。
+# Keep the chip centred BY DEFAULT: min size first, then centre on the CURRENT width (the
+# tab zone grows symmetrically as sheets are added); a persisted drag offset ("chip_sheetbar")
+# rides on top and always wins, clamped on-screen. / chip **默认**恒居中：先取最小尺寸，再按
+# **当前**宽度居中（标签区随图纸增加向两侧对称生长）；持久化拖拽偏移（"chip_sheetbar"）
+# 叠加其上且恒优先，钳制屏内。
 func _gpReposition() -> void:
 	if _gpChip == null:
 		return
 	_gpChip.size = _gpChip.get_combined_minimum_size()
-	_gpChip.position = Vector2(maxf(0.0, (size.x - _gpChip.size.x) * 0.5), 6.0)
+	var gpDrag: Vector2 = _gpSavedOffset()
+	var gpX: float = clampf((size.x - _gpChip.size.x) * 0.5 + gpDrag.x,
+		0.0, maxf(0.0, size.x - _gpChip.size.x))
+	var gpY: float = clampf(6.0 + gpDrag.y, 0.0, maxf(0.0, size.y - _gpChip.size.y))
+	_gpChip.position = Vector2(gpX, gpY)
+
+
+# ---- drag / 拖拽 ----
+# Same grip + persisted-offset pattern as the action-bar chips (hud_chrome), self-contained
+# here because this bar owns its own layout. / 与动作条 chip 同款把手 + 偏移持久化模式
+#（hud_chrome），因本栏自持布局而在此自含。
+
+var _gpDragging: bool = false
+var _gpDragPressPos: Vector2 = Vector2.ZERO
+var _gpDragOrigin: Vector2 = Vector2.ZERO
+
+
+func _gpMakeGrip() -> Control:
+	var gpGrip: Control = Control.new()
+	gpGrip.custom_minimum_size = Vector2(12.0, 22.0)
+	gpGrip.mouse_filter = Control.MOUSE_FILTER_STOP
+	gpGrip.mouse_default_cursor_shape = Control.CURSOR_CROSS
+	gpGrip.tooltip_text = I18n.gpTr("hud.drag_hint")
+	gpGrip.gui_input.connect(_gpOnGripInput)
+	gpGrip.draw.connect(_gpDrawGrip.bind(gpGrip))
+	return gpGrip
+
+
+func _gpDrawGrip(gpGrip: Control) -> void:
+	for gpCol: int in range(2):
+		for gpRow: int in range(3):
+			gpGrip.draw_circle(Vector2(4.0 + gpCol * 4.0, 6.5 + gpRow * 4.5), 1.5,
+				GPChromeStyle.GP_BORDER)
+
+
+func _gpSavedOffset() -> Vector2:
+	var gpSetObj: Object = get_node_or_null("/root/Settings")
+	if gpSetObj == null:
+		return Vector2.ZERO
+	var gpAll: Dictionary = (gpSetObj.gpHudUi as Dictionary).get("chip_offsets", {}) as Dictionary
+	return gpAll.get("chip_sheetbar", Vector2.ZERO) as Vector2
+
+
+func _gpSaveOffset(gpOffset: Vector2) -> void:
+	var gpSetObj: Object = get_node_or_null("/root/Settings")
+	if gpSetObj == null:
+		return
+	var gpUi: Dictionary = gpSetObj.gpHudUi as Dictionary
+	var gpAll: Dictionary = gpUi.get("chip_offsets", {}) as Dictionary
+	gpAll["chip_sheetbar"] = gpOffset
+	gpUi["chip_offsets"] = gpAll
+	gpSetObj.gpSave()
+
+
+func _gpOnGripInput(gpEvent: InputEvent) -> void:
+	if gpEvent is InputEventMouseMotion:
+		if not _gpDragging:
+			return
+		var gpM: InputEventMouseMotion = gpEvent as InputEventMouseMotion
+		_gpSaveOffset(_gpDragOrigin + (gpM.global_position - _gpDragPressPos))
+		_gpReposition()
+		return
+	var gpMb: InputEventMouseButton = gpEvent as InputEventMouseButton
+	if gpMb == null or gpMb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if gpMb.pressed:
+		_gpDragging = true
+		_gpDragPressPos = gpMb.global_position
+		_gpDragOrigin = _gpSavedOffset()
+	elif _gpDragging:
+		_gpDragging = false
 
 
 # Same translucent chrome chip family as the action bar. / 与动作条同族的半透明 chrome 底。
@@ -237,7 +361,7 @@ func _gpTabStyle(gpActive: bool, gpHover: bool = false) -> StyleBoxFlat:
 	var gpSb: StyleBoxFlat = StyleBoxFlat.new()
 	gpSb.set_corner_radius_all(4)
 	gpSb.content_margin_left = 10.0
-	gpSb.content_margin_right = 10.0
+	gpSb.content_margin_right = 14.0 # clears the corner ✕. / 避让右上角 ✕。
 	gpSb.content_margin_top = 3.0
 	gpSb.content_margin_bottom = 3.0
 	if gpActive:
