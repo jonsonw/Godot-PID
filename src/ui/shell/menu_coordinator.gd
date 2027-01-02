@@ -63,10 +63,8 @@ func gpDeleteSelected() -> void:
 	gpCanvas.gpDeleteSelection()
 
 
-# ============================ state helper ============================
-# ============================ 状态栏辅助 ============================
-# Set the status bar text by i18n key and optional format arguments.
-# 通过 i18n 键与可选格式化参数设置状态栏文本。
+	# ============================ state helper / 状态栏辅助 ============================
+	# Set the status bar text by i18n key and optional format arguments. / 通过 i18n 键与可选格式化参数设置状态栏文本。
 
 # Menu 格式 / 图框样式…: open the drawing-frame + title-block editor for the active sheet.
 # 菜单「格式 / 图框样式…」：打开活动图纸的图框 + 标题栏编辑器。
@@ -115,9 +113,7 @@ func gpOpenImportLists() -> void:
 
 
 func gpOpenSettings() -> void:
-	# 刻意不写类型标注：一旦标注，编译器会在启动期解析该类并把它拉进启动依赖图，延迟加载便失效。
-	# Deliberately UNTYPED: annotating it would make the compiler resolve the class at startup,
-	# pulling it into the startup dependency graph and defeating the lazy load.
+	# Deliberately UNTYPED: a type annotation would make the compiler resolve the class at startup, pulling it into the startup dependency graph and defeating the lazy load. / 刻意不写类型标注：一旦标注，编译器会在启动期解析该类并把它拉进启动依赖图，延迟加载便失效。
 	var gpDlg = (load("res://scenes/settings_dialog.tscn") as PackedScene).instantiate()
 	gpHost.add_child(gpDlg)
 	# gpPopupOverHost() sizes the dialog against the area that actually contains it; the bare
@@ -315,6 +311,10 @@ func gpOnMenu(gpAction: String) -> void:
 		"file_new", "edit_clear":
 			_gpClearCanvas()
 		"file_save":
+			# Web diagnostic: distinguishes a direct write from the pick-dialog path at a glance.
+			# Web 诊断：一眼区分「直接写盘」与「弹选择器」两条路径。
+			if GPWebTransfer.gpIsWeb():
+				print("[G-PID] save action path='", gpHost.gpCurrentPath, "'")
 			gpHost.gpFileCoord.gpSaveProject(false)
 		"file_save_as":
 			gpHost.gpFileCoord.gpSaveProject(true)

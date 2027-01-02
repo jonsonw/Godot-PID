@@ -1,13 +1,8 @@
 class_name GPHudChrome
 extends Control
 # Copyright © 2026 Jonson Wang
-# HUD chrome (2026-12-29, W20 轨道2): the 3A-game-style shell — the classic CAD chrome
-# (menu bar / toolbar / docks / status bar) REPARENTED into floating surfaces: four
-# draggable corner clusters + a bottom status strip + slide-in panels. Zero re-routing:
-# corner buttons emit EXISTING menu action ids.
-# HUD chrome（2026-12-29，W20 轨道2）：3A 游戏式外壳 —— 经典 CAD chrome **重挂载**为浮层
-#（四可拖拽角簇 + 底部状态条 + 滑入面板）。零重路由：角簇按钮逐字发既有菜单动作 id。
-# LAYERING：root IGNORE；仅 chip（STOP）与面板 STOP，其余画布手势直通。规范：变量显式类型。
+# HUD chrome (2026-12-29, W20 track 2): the 3A-game-style shell — the classic CAD chrome REPARENTED into floating surfaces (four draggable corner clusters + bottom status strip + slide-in panels); zero re-routing, corner buttons emit EXISTING menu action ids; LAYERING: root IGNORE, only chips (STOP) and panels STOP so canvas gestures pass through.
+# HUD chrome（2026-12-29，W20 轨道2）：3A 游戏式外壳 —— 经典 CAD chrome **重挂载**为浮层（四可拖拽角簇 + 底部状态条 + 滑入面板）；零重路由，角簇按钮逐字发既有菜单动作 id；分层：root IGNORE，仅 chip（STOP）与面板 STOP，画布手势直通。
 
 # A generic menu action id was requested. / 请求了一个通用菜单动作 id（view_zoom_in / file_save 等）。
 signal gpHudAction(gpId: String)
@@ -105,6 +100,12 @@ func _gpBuildClusterBar() -> void:
 	var gpViewsBtn: Button = _gpTextButton("hud.views", I18n.gpTr("hud.views"))
 	gpViewsBtn.pressed.connect(_gpOpenViewsPopup.bind(gpViewsBtn))
 	gpBox.add_child(gpViewsBtn)
+	# 💾 save — ALWAYS-VISIBLE save entry (user report 2027-01-02: "nowhere to save"); the
+	# keyboard path (Ctrl/Cmd+S) stays parallel. / 💾 保存 —— **常显**保存入口（用户报告
+	# 2027-01-02「没地方保存」）；键盘路径（Ctrl/Cmd+S）并行保留。
+	var gpSaveBtn: Button = _gpIconButton("menu.file_save", "res://assets/icons/file_save.svg")
+	gpSaveBtn.pressed.connect(_gpOnActionPressed.bind("file_save"))
+	gpBox.add_child(gpSaveBtn)
 	# ⚙ settings. / ⚙ 设置。
 	var gpGearBtn: Button = _gpIconButton("menu.tool_settings", "res://assets/icons/gear.svg")
 	gpGearBtn.pressed.connect(_gpOnActionPressed.bind("tool_settings"))
